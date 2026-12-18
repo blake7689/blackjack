@@ -101,6 +101,8 @@
   .seat.sides { grid-template-columns: calc(var(--spot) + var(--chip) * 1.12 + 6px) auto calc(var(--spot) + var(--chip) * 1.12 + 6px); }
   .stage-in.multi .seat.sides { grid-template-columns: calc(var(--spot) + var(--chip) * 1.12 + 6px) auto 56px; }
   .seat.sides .spot-row, .seat.sides > .amt { justify-self: end; width: var(--spot); }
+  .seat.sides > .amt { width: max-content; min-width: var(--spot); max-width: none; flex-wrap: nowrap; } /* two tags (win + insurance lost) stay on one line, spilling left, so the row keeps its height (#232) */
+  .stage-in.spots .seat.sides > .amt .tag { white-space: nowrap; }
   .side-spot.dbl, .side-spot.ins { left: auto; right: calc(100% + 6px); top: 50%; bottom: auto; transform: translateY(-50%); }
   .spot-row:has(.ins) .dbl { transform: translateY(-100%); }
   .spot-row:has(.dbl) .ins { transform: none; }
