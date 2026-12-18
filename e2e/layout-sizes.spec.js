@@ -1,7 +1,7 @@
-import { test, expect, stubApi, seedRandom, login, placeBet, VEGAS } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, placeBet, sampleRounds, VEGAS } from './fixtures';
 
-// Layout at eight sizes (#168). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round and the six Settings
-// sections. The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
+// Layout at eight sizes (#168). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
+// sections and the three Analytics sections (#15). The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
 // After every step the page is audited, and a violation fails the test with every offender listed:
 //   - no sideways scroll; - nothing outside the viewport, cut by an overflow ancestor, or with its text cut in its own box;
 //   - no overlap between table pieces (or between controls on Settings); - top bar and dock heights per DESIGN section 4; - tap targets >= 44 px high.
@@ -38,7 +38,7 @@ function expected(w, h) {
 
 // Runs in the page. kind 'table' (no page scroll: all four edges) or 'settings' (an inner scroller: horizontal only). Returns plain violation lists.
 function auditInPage({ kind }) {
-  const INT = 'button,a[href],input,select,textarea,[role=button],[role=radio],[role=switch],[role=checkbox],[role=tab],[role=option],[role=menuitem],[role=slider]';
+  const INT = 'button,a[href],input,select,textarea,summary,[role=button],[role=radio],[role=switch],[role=checkbox],[role=tab],[role=option],[role=menuitem],[role=slider]';
   const PIECES = '.top,.bal,.count,.msg,.verdict,.pill,.spot,.side-spot,.dock,.rack-wrap,.shoe,.discard,.hand .card,.player-hand .card,.dealer-hand .card,.tag,.tip-line,.tip-text';
   const EXEMPT_CLIP = '.shoe,.discard,.cut-rest'; // meant to sit partly off the felt
   const SKIP = '.flight-layer,.riffle,.shuffle,[class*=shuffle]';
@@ -141,9 +141,9 @@ async function audit(page, size, step, kind = 'table') {
   expect.soft(offenders, `${size}, ${step}: ${offenders.length} layout violation(s)\n  ${offenders.join('\n  ')}\n`).toEqual([]);
 }
 
-async function start(page, seed, help, settings = {}) {
+async function start(page, seed, help, settings = {}, stub = {}) {
   helpOf.set(page, help);
-  await stubApi(page, { startCredits: 5000, settings: { ...VEGAS, playTimeout: 250, strategyHelp: help, ...settings } });
+  await stubApi(page, { startCredits: 5000, settings: { ...VEGAS, playTimeout: 250, strategyHelp: help, ...settings }, ...stub });
   await seedRandom(page, typeof seed === 'number' ? seed : SEEDS[seed]);
   await login(page);
 }
@@ -218,6 +218,82 @@ for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
         await expect(head).toHaveAttribute('aria-expanded', 'true');
         await audit(page, size, `S ${id}`, 'settings');
       }
+    });
+  });
+}
+
+// The audit only sees the page's own sideways scroll; Analytics also has its own scroller and the tables' scrollers (#15).
+async function noSideways(page, size, step) {
+  const wide = await page.evaluate(() => [...document.querySelectorAll('.settings-screen, .viz-scroll, .sec-b')]
+    .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.className} ${e.scrollWidth} in ${e.clientWidth}`));
+  expect.soft(wide, `${size}, ${step}: sideways scroll`).toEqual([]);
+  // a headline figure stays inside its tile (.net does not wrap, and the audit does not look at tiles)
+  const spilling = await page.evaluate(() => [...document.querySelectorAll('.tile dd')]
+    .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.textContent} needs ${e.scrollWidth} px of ${e.clientWidth}`));
+  expect.soft(spilling, `${size}, ${step}: figures spilling out of their tile`).toEqual([]);
+}
+
+// Analytics (#15), with stored rounds that stress it: seven figure amounts, a twelve hand round, 60 rounds (Load more). Every size, rounds tip line off.
+for (const [w, h] of SIZES) {
+  const size = `${w}x${h}`;
+  test.describe(`analytics at ${size} (#15)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+
+    test('the three sections, their charts, tables and an open round', async ({ page, hasTouch }) => {
+      await start(page, 'play', 'off', {}, { rounds: sampleRounds(60) });
+      await btn(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
+      await expect(page.getByRole('heading', { name: 'Analytics', level: 1 })).toBeVisible();
+      const step = async (name) => { await audit(page, size, name, 'settings'); await noSideways(page, size, name); };
+      const openSection = async (name) => {
+        const head = page.getByRole('button', { name: new RegExp(`^${name}`) });
+        await head.click();
+        await expect(head).toHaveAttribute('aria-expanded', 'true');
+      };
+      const tables = async () => { for (const summary of await page.locator('.viz-table summary').all()) await summary.click(); };
+      // Read the chart at both ends: the tooltip stays on the screen.
+      const tooltips = async (title) => {
+        const plot = page.getByRole('slider', { name: title });
+        await plot.scrollIntoViewIfNeeded();
+        const { width, height } = await plot.boundingBox();
+        for (const x of [1, width - 1]) {
+          await plot[hasTouch ? 'tap' : 'hover']({ position: { x, y: height / 2 } });
+          const tip = page.locator('.ln-plot .viz-tip');
+          await expect(tip).toBeVisible();
+          const box = await tip.boundingBox();
+          expect.soft(box.x >= 0 && box.x + box.width <= w, `${size}, ${title} tooltip at ${x}: ${JSON.stringify(box)}`).toBe(true);
+        }
+      };
+
+      await step('A0 closed, filters');
+      await openSection('Overview');
+      await expect(page.locator('.tiles')).toBeVisible();
+      await step('A1 overview');
+      await tooltips('Net by day');
+      const bar = page.locator('.bars li').last();
+      await bar[hasTouch ? 'tap' : 'hover']();
+      const barTip = await bar.locator('.viz-tip').boundingBox();
+      expect.soft(barTip.x >= 0 && barTip.x + barTip.width <= w, `${size}, bar tooltip: ${JSON.stringify(barTip)}`).toBe(true);
+      await tables();
+      await step('A2 overview, tables open');
+
+      await openSection('History');
+      await expect(page.locator('.rnd')).toHaveCount(50);
+      await step('A3 history');
+      await page.locator('.rnd-h').nth(1).click(); // three spots, twelve hands
+      await expect(page.locator('.rnd-hand')).toHaveCount(12);
+      await step('A4 history, a round open');
+      await page.getByRole('button', { name: 'Load more' }).click();
+      await expect(page.locator('.rnd')).toHaveCount(60);
+      await step('A5 history, all loaded');
+
+      await openSection('Strategy');
+      await expect(page.locator('.misses li').first()).toBeVisible();
+      await step('A6 strategy');
+      await tooltips('Accuracy by day');
+      await tables();
+      await step('A7 strategy, table open');
     });
   });
 }

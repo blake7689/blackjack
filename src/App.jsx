@@ -10,6 +10,7 @@ import { usePlayer } from "./hooks/usePlayer";
 import "./App.css";
 
 const Settings = lazyReload(() => import("./pages/Settings")); // #169: the biggest page, off the first-paint chunk
+const Stats = lazyReload(() => import("./pages/Stats/Stats"));
 
 export default function App() {
   const { restoring, restoreFailed, retryRestore, skipRestore } = usePlayer();
@@ -24,6 +25,7 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/game" element={<Game />} />
             <Route path="/settings" element={<Suspense fallback={<LoadingScreen />}><Settings /></Suspense>} />
+            <Route path="/stats" element={<Suspense fallback={<LoadingScreen />}><Stats /></Suspense>} />
             <Route path="/login" element={<Login key="login" />} />
             <Route path="/signup" element={<Login key="signup" signup />} />
           </Routes>

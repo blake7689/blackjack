@@ -13,8 +13,11 @@ const OFFERS = { insurance: ["Take insurance", "No insurance"], evenMoney: ["Tak
 const offerWords = (offer, action) => OFFERS[offer][action === "decline" ? 1 : 0];
 
 // A chart cell in words: "hard 11 vs 6", "soft 18 vs 9", "pair of 8s vs 10". `hard` is the word before a hard total.
-function describe(cell, hard) {
-  const [, type, row, up] = /^([hsp])(\d+|A)v(\d+|A)$/.exec(cell);
+// Anything else ("insurance", or an odd cell in a stored round) is returned as it is.
+export function describe(cell, hard) {
+  const parts = /^([hsp])(\d+|A)v(\d+|A)$/.exec(cell);
+  if (!parts) return cell;
+  const [, type, row, up] = parts;
   const hand = type === "p" ? `pair of ${row === "A" ? "ace" : row}s` : `${type === "s" ? "soft " : hard}${row}`;
   return `${hand} vs ${up}`;
 }

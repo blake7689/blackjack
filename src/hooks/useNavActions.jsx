@@ -6,7 +6,7 @@ import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { leaveGuard } from "../utils/leaveGuard";
 
-// The three moves Home, Settings' Table / Log out buttons and the table's top bar menu share: Home (asks first once cards are out), Settings (`goSettings("rules")`
+// The moves Home, Settings' Table / Log out buttons and the table's top bar menu share: Home (asks first once cards are out), Analytics, Settings (`goSettings("rules")`
 // opens that section: /settings#rules) and Log out (asks first). Each first asks Settings to confirm discarding unsaved changes. The asks are
 // styled confirms (#87: the safe button first, the danger outline): `confirm` is the dialog to render (null when none is open). //
 export function useNavActions() {
@@ -28,6 +28,8 @@ export function useNavActions() {
 
   const goSettings = (section) => nav(section ? `/settings#${section}` : "/settings");
 
+  const goStats = () => nav("/stats");
+
   const logOut = () => setAsking({
     title: "Log out?", body: "Your balance stays on your account.", safe: "Stay logged in", danger: "Log out",
     go: () => { resetGame(); logout(); nav("/"); },
@@ -38,5 +40,5 @@ export function useNavActions() {
     <ConfirmDialog title={asking.title} body={asking.body} safe={asking.safe} danger={asking.danger}
       onSafe={() => setAsking(null)} onDanger={() => { setAsking(null); asking.go(); }} />
   );
-  return { goHome: guarded(goHome), goSettings: guarded(goSettings), logOut: guarded(logOut), confirm };
+  return { goHome: guarded(goHome), goSettings: guarded(goSettings), goStats: guarded(goStats), logOut: guarded(logOut), confirm };
 }

@@ -244,7 +244,7 @@ describe("credits", () => {
     await act(async () => { bet.resolve({ credits: 990, openStake: 10 }); });
     await settleQueue();
 
-    expect(engine.settleRound).toHaveBeenCalledWith(25, expect.stringMatching(UUID));
+    expect(engine.settleRound).toHaveBeenCalledWith(25, expect.stringMatching(UUID), undefined); // no summary on the event, none sent
     expect(ctx.player.credits).toBe(1010); // server 1015 - 5 still on the table
   });
 
@@ -1865,11 +1865,11 @@ describe("multi-hand (#59): several alreadyDeducted bets from one deal", () => {
 });
 
 describe("the round summary on a settle event (#3)", () => {
-  it("is not sent yet: the ledger gets the amount and the request id only", async () => {
+  it("is sent with the settle, its shoe named by this sign-in's id and the shoe number (#15)", async () => {
     const { ctx } = await signedIn();
     engine.settleRound.mockResolvedValue({ credits: 1020 });
-    act(() => ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 20, round: { v: 1 } }, vi.fn()));
+    act(() => ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 20, round: { v: 1, shoeSeq: 3 } }, vi.fn()));
     await settleQueue();
-    expect(engine.settleRound.mock.calls).toEqual([[20, expect.stringMatching(UUID)]]);
+    expect(engine.settleRound.mock.calls).toEqual([[20, expect.stringMatching(UUID), { v: 1, shoeId: expect.stringMatching(/^[0-9a-f-]{36}:3$/) }]]);
   });
 });

@@ -1,0 +1,31 @@
+/* Analytics (#15): Settings' shell (SettingsControls.css) plus the filter row, the states, the history list and the misses. */
+.st-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+.st-filters > div { display: grid; gap: 4px; min-width: 0; }
+.st-filters label { font-size: 12px; color: var(--tx-3); }
+.st-filters select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--surf); color: var(--tx); font: 600 16px var(--font-ui); }
+.st-filters + .sec { margin-top: 16px; }
+
+.st-msg { margin: 16px 0 0; color: var(--tx-2); }
+.st-msg p { margin: 0 0 8px; }
+.st-loading { min-height: 50vh; } /* room for a deep link to scroll its section up before the data is in */
+.st-err { margin: 8px 0; color: var(--err-tx); font-size: 13px; font-weight: 600; }
+
+/* history: shoes, then their rounds */
+.shoe-grp { margin-top: 18px; }
+.shoe-grp h3 { margin: 0; font-size: 14px; }
+.shoe-sum { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 6px; font-size: 13px; color: var(--tx-2); }
+.rnds { list-style: none; margin: 0; padding: 0; }
+.rnd { border-top: 1px solid var(--line); }
+.rnd-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--tx); font: 600 14px var(--font-ui); text-align: left; }
+.rnd-cards { min-width: 0; overflow-wrap: anywhere; }
+.rnd-tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.stats .tag { animation: none; }
+.tag.refused { background: var(--surf-3); color: var(--tx); }
+.rnd-b { padding: 0 0 8px; font-size: 13px; color: var(--tx-2); }
+.rnd-hand b { color: var(--tx); }
+.rnd-hand ul { margin: 2px 0 8px; padding-left: 18px; }
+.rnd-hand p { margin: 2px 0 8px; }
+.btn.more { width: 100%; margin-top: 12px; }
+
+.misses { margin: 4px 0 0; padding-left: 22px; font-size: 14px; }
+.misses li { padding: 4px 0; }

@@ -96,6 +96,7 @@ export const initialGameState = {
   decisions: [], // this round's choices, one entry each (logDecisions); automatic steps add none
   strategy: STRATEGIES.basic, // the active strategy record (SET_STRATEGY); SIGN_OUT puts basic back
   betTc: 0, // the shown true count the round was bet at
+  betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
   session: { decisions: 0, misses: 0 }, // graded choices since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it)
 };
 
@@ -195,8 +196,8 @@ const refusedAndBroke = (payout, rebet) => `${money(payout)} payout refused, not
 //           again when the answer comes (null for the opening bet). Until the server answers it sits in pendingBets.
 //           side: "insurance" tells a refused insurance bet from a refused double or split, and side: "spot" a refused bet of a further
 //           spot at the deal (the API has no such field).
-//   settle: the round's payout for the server ledger ({ amount }, sent even when 0 to close the round; { round } is its summary,
-//           optional and not sent yet)
+//   settle: the round's payout for the server ledger ({ amount }, sent even when 0 to close the round; { round } is its summary for
+//           the history, optional: the settle goes without it)
 function credit(state, event) {
   const creditSeq = state.creditSeq + 1;
   const pending = event.kind === "bet" ? [{ seq: creditSeq, handTag: event.handTag, amount: event.amount, newRound: event.newRound, ...(event.side && { side: event.side }) }] : [];
@@ -500,6 +501,7 @@ export function gameReducer(state, action) {
         payoutNoticeOld: false,
         autoDealPending: false,
         betTc: shownTrueCount(state.runningCount, cardsRemaining(state.shoe)),
+        betShoe: state.shoeSeq,
         phase: GamePhases.DEALING, // DEAL_DONE picks the next phase once the cards have been on the table for a step
       };
       // The chips already left the shown balance; this stakes them on the server, one bet per spot in table order: the first opens the round.

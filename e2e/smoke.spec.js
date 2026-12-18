@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, submitLogin, login, VEGAS, placeBet } from './fixtures';
+import { test, expect, stubApi, seedRandom, submitLogin, login, VEGAS, placeBet, settleBody } from './fixtures';
 import { expectNoSeriousA11y } from './a11y';
 import { gameReducer, initialGameState } from '../src/utils/gameReducer';
 
@@ -89,7 +89,7 @@ test('the keys wait while cards move through a whole round (#72)', async ({ page
 
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: expect.any(Number), requestId: expect.stringMatching(V4) }]);
+  expect(api.settles).toEqual([settleBody(expect.any(Number))]);
   expect(api.bets[0].requestId).not.toBe(api.settles[0].requestId);
 });
 
@@ -112,7 +112,7 @@ test('surrendering a hand returns half the bet, in one settle (#91)', async ({ p
 
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: 5, requestId: expect.stringMatching(V4) }]);
+  expect(api.settles).toEqual([settleBody(5)]);
 });
 
 // Offers (#91). Seeds picked by script like seed 183 (same steps: 4 router keys, then the settings-load shoe and the game-start shoe, Vegas 6 decks), keeping the
@@ -153,7 +153,7 @@ test('insurance against an ace: half the bet is a separate ledger bet, the hole 
     { amount: 5, newRound: false, requestId: expect.stringMatching(V4) }, // an ordinary bet: no extra field for the API
   ]);
   expect(api.bets[1].requestId).not.toBe(api.bets[0].requestId);
-  expect(api.settles).toEqual([{ payout: 15, requestId: expect.stringMatching(V4) }]); // the lost hand pays nothing; the insurance pays 2:1 and its stake back
+  expect(api.settles).toEqual([settleBody(15)]); // the lost hand pays nothing; the insurance pays 2:1 and its stake back
   expect(api.failed).toEqual([]);
 });
 
@@ -174,7 +174,7 @@ test('"No thanks" at the offers: no insurance bet, the dealer checks, the hole c
 
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: 0, requestId: expect.stringMatching(V4) }]); // 13 against a soft 18
+  expect(api.settles).toEqual([settleBody(0)]); // 13 against a soft 18
 });
 
 test('early surrender is offered before the peek: the half bet is kept although the dealer has blackjack, and it is not offered again (#91)', async ({ page }) => {
@@ -194,7 +194,7 @@ test('early surrender is offered before the peek: the half bet is kept although 
 
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: 5, requestId: expect.stringMatching(V4) }]);
+  expect(api.settles).toEqual([settleBody(5)]);
 });
 
 // #196: the game-flow fixes, in a real browser (history, the retry timer, a held request, the 48 px line).

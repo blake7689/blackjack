@@ -155,7 +155,7 @@ describe("the menu", () => {
     fireEvent.click(menuButton());
     expect(menuButton().getAttribute("aria-expanded")).toBe("true");
     expect(menu().hidden).toBe(false);
-    expect(within(menu()).getAllByRole("button").map((b) => b.textContent.trim())).toEqual(["Home", "Table rules", "Analytics Soon", "Settings", "Log out"]);
+    expect(within(menu()).getAllByRole("button").map((b) => b.textContent.trim())).toEqual(["Home", "Table rules", "Analytics", "Settings", "Log out"]);
     fireEvent.click(menuButton());
     expect(menu().hidden).toBe(true);
   });
@@ -206,14 +206,12 @@ describe("the menu", () => {
     expect(menu().hidden).toBe(true);
   });
 
-  it("Analytics says Soon and does nothing", () => {
-    renderUI(<TopBar />);
+  it("Analytics opens /stats and closes the menu", () => {
+    renderUI(<TopBar />, { path: "/game" });
     fireEvent.click(menuButton());
-    const analytics = screen.getByRole("button", { name: /Analytics/ });
-    expect(analytics.getAttribute("aria-disabled")).toBe("true");
-    fireEvent.click(analytics);
-    expect(menu().hidden).toBe(false);
-    expect(screen.getByTestId("location").textContent).toBe("/");
+    fireEvent.click(screen.getByRole("button", { name: "Analytics" }));
+    expect(menu().hidden).toBe(true);
+    expect(screen.getByTestId("location").textContent).toBe("/stats");
   });
 
   it("Home resets the game and goes Home (asking first, in a dialog, once cards are out)", () => {

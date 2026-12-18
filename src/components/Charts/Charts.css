@@ -1,0 +1,60 @@
+/* The charts (#15): hand-made, one look. Money wears the diverging pair (--money-up / --money-down, grey on zero), a lone series the accent;
+   colour is on the marks only, text stays in the text tokens. */
+.chart { margin: 18px 0 0; min-width: 0; }
+.chart figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; margin-bottom: 8px; font-size: 14px; font-weight: 600; }
+.chart figcaption b { font-size: 16px; }
+
+/* headline figures */
+.tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
+@media (min-width: 520px) { .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.tile { container-type: inline-size; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surf); }
+.tile dt { font-size: 12px; color: var(--tx-3); }
+.tile dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+
+.net { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.tile .net { white-space: normal; font-size: clamp(16px, 18cqi, 22px); } /* shrinks, then wraps, inside a narrow tile; History's stay on one line */
+.net i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.net i.up { background: var(--money-up); }
+.net i.down { background: var(--money-down); }
+.net i.zero { background: var(--tx-3); }
+
+/* line: the y figures in a gutter, the plot, the first and last x labels under it */
+.ln { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 8px; }
+.ln-y { display: flex; flex-direction: column; justify-content: space-between; align-items: flex-end; font-size: 12px; color: var(--tx-3); font-variant-numeric: tabular-nums; }
+.ln-plot { position: relative; height: 160px; margin-right: 6px; cursor: crosshair; touch-action: pan-y; }
+.ln-plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.ln-plot path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+.ln-grid { stroke: var(--line); stroke-width: 1; }
+.ln-base, .ln-cross { stroke: var(--line-2); stroke-width: 1; }
+.ln-line { stroke-width: 2; }
+.ln-ring { stroke: var(--sec-body); stroke-width: 12; }
+.ln-dot { stroke-width: 8; }
+.ln-plot path.up { stroke: var(--money-up); }
+.ln-plot path.down { stroke: var(--money-down); }
+.ln-plot path.zero { stroke: var(--tx-3); }
+.ln-plot path.series { stroke: var(--accent); }
+.ln-x { grid-column: 2; display: flex; justify-content: space-between; gap: 8px; margin-top: 4px; font-size: 12px; color: var(--tx-3); }
+
+/* tooltip: values lead, labels follow */
+.viz-tip { position: absolute; z-index: var(--z-list); box-sizing: border-box; width: max-content; max-width: 100%; padding: 4px 8px; border-radius: var(--r1); background: var(--surf-3); color: var(--tx); font-size: 13px; box-shadow: 0 8px 24px rgb(0 0 0 / .35); pointer-events: none; }
+.ln-plot .viz-tip { top: 0; }
+.viz-tip span { color: var(--tx-2); }
+
+/* bars: label, track, share */
+.bars { list-style: none; margin: 0; padding: 0; }
+.bars li { position: relative; display: grid; grid-template-columns: 6.5em minmax(0, 1fr) 3em; align-items: center; gap: 8px; min-height: 44px; font-size: 13px; }
+.bars li b { text-align: right; }
+.bar-track { height: 12px; }
+.bar-track i { display: block; height: 100%; border-radius: 0 4px 4px 0; background: var(--accent); }
+.bars .viz-tip { display: none; right: 0; bottom: calc(100% - 8px); }
+.bars li:is(:hover, :focus) .viz-tip { display: block; }
+
+/* the same figures as a table */
+.viz-table summary { display: flex; align-items: center; min-height: 44px; width: max-content; font-size: 13px; font-weight: 600; color: var(--accent-tx); cursor: pointer; }
+.viz-scroll { max-height: 240px; overflow: auto; }
+.viz-table table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.viz-table :is(th, td) { padding: 4px 6px; border-bottom: 1px solid var(--line); text-align: right; font-weight: 400; }
+.viz-table thead th { color: var(--tx-3); font-weight: 600; }
+.viz-table :is(th, td):first-child { text-align: left; }
+
+@media (max-height: 520px) { .ln-plot { height: 120px; } }

@@ -7,12 +7,13 @@ const RANKS = { ace: "A", king: "K", queen: "Q", jack: "J" };
 const SUITS = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" };
 const short = (c) => `${RANKS[c.rank] ?? c.rank}${SUITS[c.suit]}`;
 
-export function roundSummary({ hands, dealer, decisions, strategy, settings, shoeSeq, betTc }) {
+export function roundSummary({ hands, dealer, decisions, strategy, settings, betShoe, betTc }) {
   // Graded here, against the strategy active now.
   const graded = decisions.map((d) => ({
     tag: d.tag,
     ...gradeDecision(d, strategy, settings),
     a: d.action,
+    offer: d.offer, // names what was declined; absent on a turn's decision, so not stored
     cell: recommendDecision(d, strategy, settings).cell,
   }));
   // A hand whose stake the server refused (a spot or a split, BET_REJECTED) never played for anything: not counted, its decisions still are.
@@ -20,7 +21,7 @@ export function roundSummary({ hands, dealer, decisions, strategy, settings, sho
   const count = (...results) => played.filter((h) => results.includes(h.result)).length;
   return {
     v: 1,
-    shoeSeq,
+    shoeSeq: betShoe,
     preset: rulePresetOf(settings),
     spots: new Set(played.map((h) => h.spot)).size,
     hands: played.length,
@@ -31,6 +32,7 @@ export function roundSummary({ hands, dealer, decisions, strategy, settings, sho
     decisions: graded.length,
     misses: graded.filter((g) => !g.match).length,
     detail: {
+      decks: settings.deckCount,
       dealer: { cards: dealer.cards.map(short), total: dealer.total },
       hands: hands.map((h) => ({
         spot: h.spot,
@@ -39,7 +41,7 @@ export function roundSummary({ hands, dealer, decisions, strategy, settings, sho
         insurance: h.insurance ?? 0,
         result: h.bet > 0 ? h.result : "refused",
         payout: h.bet > 0 ? h.payout : 0,
-        d: graded.filter((g) => g.tag === h.tag).map(({ a, wanted, cell }) => ({ a, want: wanted, cell })),
+        d: graded.filter((g) => g.tag === h.tag).map(({ a, wanted, cell, offer }) => ({ a, want: wanted, cell, offer })),
       })),
       tc: betTc,
     },

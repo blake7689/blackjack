@@ -1,9 +1,11 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
 import { useNavActions } from "../hooks/useNavActions";
 import { useTheme } from "../hooks/useTheme";
+import { useSections } from "../hooks/useSections";
+import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
 import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, STRATEGY_HELP, CURRENCIES, resetsTable } from "../utils/ruleCatalog";
@@ -20,7 +22,7 @@ import { money, symbolOf } from "../utils/money";
 import { Chip } from "../components/Chip/Chip";
 import RulesSection from "../components/RulesSection/RulesSection";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
-import { HintLayer, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
+import { HintLayer, PageHead, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
 import "./pages.css";
 
 // Settings (#84): one page, no tabs. Every section is an accordion card (closed on arrival, one open at a time; a deep link such as
@@ -93,19 +95,8 @@ export default function Settings() {
   const { changeSettings, resetGame } = useGameActions();
   const { logOut, confirm } = useNavActions();
   const nav = useNavigate();
-  const { hash } = useLocation();
   const [edits, setEdits] = useState({}); // only unsaved edits, so settings that load after the page opens (#36) still show
-  const [open, setOpen] = useState(() => (SECTIONS.includes(hash.slice(1)) ? hash.slice(1) : null));
-  // A deep link or a #section change while here, and a Save that sends the player back to Account, scroll that section to the top of the page (the mockup's deep link does;
-  // here the page is the scroll container, L1-22). A tap on a header does not. Always at once: a smooth scroll runs on for ~300 ms and the hint bubble hides on any scroll
-  // (HintLayer, L1-38). `toScroll` waits until the section is open: the body must be there, or the page is too short to scroll that far.
-  const toScroll = useRef(null);
-  useEffect(() => { if (SECTIONS.includes(hash.slice(1))) { toScroll.current = hash.slice(1); setOpen(hash.slice(1)); } }, [hash]);
-  useEffect(() => {
-    if (!toScroll.current || toScroll.current !== open) return;
-    document.getElementById(`sec-${open}`)?.scrollIntoView({ block: "start", behavior: "auto" });
-    toScroll.current = null;
-  });
+  const { open, toggle: toggleSection, reveal } = useSections(SECTIONS); // a Save that sends the player back to Account reveals it
   const [asking, setAsking] = useState(null); // the confirm on screen: { kind: "leave" | "reset" | "delete", go? }
   const [notice, setNotice] = useState(null); // one status line for the page's results
   const [profileError, setProfileError] = useState("");
@@ -115,7 +106,7 @@ export default function Settings() {
   const [identityPassword, setIdentityPassword] = useState("");
   const [needPassword, setNeedPassword] = useState(false); // Save was pressed without it
   const passwordField = useRef(null);
-  const toFocus = useRef(false); // like toScroll: the field can be focused only once Account is open
+  const toFocus = useRef(false); // like the reveal: the field can be focused only once Account is open
   useEffect(() => {
     if (!toFocus.current || open !== "account") return;
     // Centred by hand: focus() counts a field under the fixed save bar as visible and leaves it there (a phone).
@@ -155,12 +146,11 @@ export default function Settings() {
     return () => { leaveGuard.ask = null; window.removeEventListener("beforeunload", warn); };
   }, [dirty]);
 
-  if (!player) return <div className="page-bg"><div className="page-message">{signInNotice && <p className="alert" role="alert">{signInNotice}</p>}<p>Please log in to manage settings.</p><p className="signed"><Link to="/login">Log in</Link> · <Link to="/">Home</Link></p></div></div>; // no header any more: a visitor still needs a way out
+  if (!player) return <SignedOut notice={signInNotice} to="manage settings" />;
 
   const edit = (patch) => { setNotice(null); setEdits((e) => ({ ...e, ...patch })); };
   const editProfile = (name) => (e) => { setProfileError(""); edit({ [name]: e.target.value }); };
   const discard = () => { setNotice(null); setProfileError(""); setEdits({}); };
-  const toggleSection = (id) => () => setOpen((o) => (o === id ? null : id));
   // What was saved stops being an edit (an edit made while it saved stays).
   const forget = (sent) => setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k, v]) => !(k in sent) || v !== sent[k])));
   const pick = (keys) => Object.fromEntries(keys.map((k) => [k, draft[k]]));
@@ -198,8 +188,7 @@ export default function Settings() {
       if (failed || missing || invalid.length) {
         problems.push("Your profile isn't saved yet.");
         toFocus.current = missing || wrong;
-        toScroll.current = "account";
-        setOpen("account");
+        reveal("account");
       }
     }
     if (settingsChanged.length) {
@@ -254,11 +243,9 @@ export default function Settings() {
 
   return (
     <HintLayer className="settings-screen">
-      <header className="s-head">
-        <button type="button" className="back" onClick={back}><svg aria-hidden="true" focusable="false"><use href="#i-back" /></svg><span>Table</span></button>
-        <h1 className="s-title">Settings</h1>
+      <PageHead title="Settings" onBack={back}>
         {notice && <div role="status" className={`s-note${notice.error ? " error" : ""}`}>{notice.text}</div>}
-      </header>
+      </PageHead>
       <div className="s-body">
         {section("rules", <RulesSection settings={draft} onApply={edit} />)}
 

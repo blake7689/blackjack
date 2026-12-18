@@ -16,6 +16,57 @@ export const ACCOUNT_PASSWORD = 'e2e-account-password';
 
 export { VEGAS }; // the Vegas rules live in ./vegas.js (no Playwright import, so vitest can load them)
 
+const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const SHOE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:\d+$/;
+// A settle body as the app sends it: exactly the payout, the request id and the round's summary for the history (#15).
+export const settleBody = (payout) => ({ payout, requestId: expect.stringMatching(V4), round: expect.objectContaining({ v: 1, shoeId: expect.stringMatching(SHOE_ID), detail: expect.any(Object) }) });
+
+// Stored rounds for the history (#15), newest first, a few per shoe: a split with a refused hand, three spots and twelve hands, a surrender, seven
+// figure amounts (only in the newest four, so the net of any sample stays at the 1,234,567.50 the app must fit), both presets, one miss each. Dates count back from now, one round an hour.
+export function sampleRounds(n, now = Date.now()) {
+  const card = (i) => ['A♠', '10♥', '8♦', '6♣', 'K♠', '5♥'][i % 6];
+  const hand = (spot, cards, result, d = [{ a: 'stand', want: 'hit', cell: 'h16v10' }]) => ({ spot, cards, stake: 10, insurance: 0, result, payout: 0, d });
+  const shapes = [
+    { spots: 1, stake: 10, payout: 20, hands: [hand(0, ['10♠', '6♥'], 'Win')] },
+    { spots: 3, stake: 120, payout: 45, hands: Array.from({ length: 12 }, (_, i) => hand(Math.floor(i / 4), [0, 1, 2, 3, 4].map((c) => card(i + c)), ['Win', 'Lose', 'Push', 'Surrendered'][i % 4])) },
+    { spots: 1, stake: 1234567.5, payout: 0, hands: [hand(0, ['8♠', '8♥', '10♦'], 'Lose', [{ a: 'split', want: 'split', cell: 'p8v10' }, { a: 'stand', want: 'stand', cell: 'h18v10' }]), hand(0, ['8♦'], 'refused', [])] },
+    { spots: 1, stake: 10, payout: 2469145, hands: [hand(0, ['10♣', '5♦'], 'Surrendered', [{ a: 'surrender', want: 'surrender', cell: 'h15v10' }])] },
+  ];
+  return Array.from({ length: n }, (_, i) => {
+    const { spots, hands, ...shape } = shapes[i % shapes.length];
+    const [stake, payout] = i >= 4 && shape.stake + shape.payout > 1000 ? [10, 0] : [shape.stake, shape.payout];
+    const count = (...results) => hands.filter((h) => results.includes(h.result)).length;
+    const graded = hands.flatMap((h) => h.d);
+    return {
+      id: n - i, createdAt: new Date(now - i * 3_600_000).toISOString(), shoeId: `00000000-0000-4000-8000-000000000000:${Math.ceil((n - i) / 7)}`, preset: i % 5 === 4 ? 'Europe' : 'Vegas',
+      spots, hands: hands.length, wins: count('Win'), losses: count('Lose', 'Surrendered'), pushes: count('Push'), blackjacks: 0, decisions: graded.length, misses: graded.filter((d) => d.a !== d.want).length,
+      stake, payout, detail: { decks: 6, dealer: { cards: ['10♦', '9♣'], total: 19 }, hands, tc: 0 },
+    };
+  });
+}
+
+// GET /player/me/rounds and /rounds/stats over the stored rounds, as the API answers them (from, preset, keyset paging by id).
+function history(rounds, url) {
+  const q = url.searchParams;
+  const found = rounds.filter((r) => (!q.get('from') || r.createdAt >= q.get('from')) && (!q.get('preset') || r.preset === q.get('preset')));
+  if (!url.pathname.endsWith('/stats')) {
+    const limit = Number(q.get('limit') ?? 50);
+    const left = found.filter((r) => !q.get('before') || r.id < Number(q.get('before')));
+    const items = left.slice(0, limit);
+    return { items, nextBefore: left.length > limit ? items.at(-1).id : null };
+  }
+  const sum = (rows, key) => rows.reduce((total, r) => total + r[key], 0);
+  const net = (rows) => Math.round((sum(rows, 'payout') - sum(rows, 'stake')) * 100) / 100;
+  const days = [...new Set(found.map((r) => r.createdAt.slice(0, 10)))].sort();
+  return {
+    rounds: found.length, ...Object.fromEntries(['hands', 'wins', 'losses', 'pushes', 'blackjacks', 'decisions', 'misses', 'stake'].map((k) => [k, sum(found, k)])), net: net(found),
+    daily: days.map((date) => {
+      const rows = found.filter((r) => r.createdAt.startsWith(date));
+      return { date, rounds: rows.length, net: net(rows), decisions: sum(rows, 'decisions'), misses: sum(rows, 'misses') };
+    }),
+  };
+}
+
 const stubs = new WeakMap(); // page -> stub, so the auto fixture below can check it after the test
 
 // Answers every API call the app makes. The deliberate holds live here, in the handler, not in the tests.
@@ -36,12 +87,17 @@ const stubs = new WeakMap(); // page -> stub, so the auto fixture below can chec
 // settings: what GET /player/me/settings answers with (the fastest Rate of Play by default, so a round runs quickly but the flights are real). Whatever is passed,
 // the account's saved settings carry tableMessages "all" (every prompt shows at once, so the specs can wait on "Place your bets" and "Your move", L2-1) and currency "USD"
 // (the "$10 chip" names do not depend on the runner's locale, L2-2) unless a spec sets its own.
-export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 } } = {}) {
+// Round history (#15): a settle carrying a `round` stores one row (stake from the ledger), as the API does. `rounds`: rows already stored, newest first
+// (sampleRounds). roundsFailures: how many history reads answer 503 first. `history` records each read's query.
+export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 }, rounds = [], roundsFailures = 0 } = {}) {
   let credits = startCredits;
+  const stored = [...rounds];
+  let openStake = 0;
+  let roundsFailuresLeft = roundsFailures;
   let meFailuresLeft = meFailures;
   let settingsFailuresLeft = settingsFailures;
   const replies = [...topUps];
-  const stub = { bets: [], settles: [], topups: [], saves: [], logins: [], passwords: [], profiles: [], deletes: [], requests: [], failed: [], unknown: [] };
+  const stub = { bets: [], settles: [], topups: [], saves: [], logins: [], passwords: [], profiles: [], deletes: [], requests: [], failed: [], unknown: [], history: [] };
   let profile = { ...PLAYER };
   stubs.set(page, stub);
   page.on('requestfailed', (r) => { if (r.url().startsWith('http://api.e2e.test')) stub.failed.push(`${r.method()} ${r.url()} ${r.failure()?.errorText}`); });
@@ -102,6 +158,7 @@ export async function stubApi(page, { loginDelayMs = 0, loginError = null, relog
         const body = req.postDataJSON();
         stub.bets.push(body);
         credits -= body.amount;
+        openStake = (body.newRound ? 0 : openStake) + body.amount;
         return json({ credits });
       }
       case 'POST /ledger/settle': {
@@ -112,7 +169,19 @@ export async function stubApi(page, { loginDelayMs = 0, loginError = null, relog
           return json({ message: settleRefusal.message }, settleRefusal.status);
         }
         credits += body.payout;
+        if (body.round) {
+          const { v: _v, ...round } = body.round;
+          stored.unshift({ ...round, id: (stored[0]?.id ?? 0) + 1, createdAt: new Date().toISOString(), stake: openStake, payout: body.payout });
+        }
+        openStake = 0;
         return json({ credits });
+      }
+      case 'GET /player/me/rounds':
+      case 'GET /player/me/rounds/stats': {
+        const url = new URL(req.url());
+        stub.history.push({ endpoint, ...Object.fromEntries(url.searchParams) });
+        if (roundsFailuresLeft-- > 0) return json({ message: 'e2e stub: the history is unavailable' }, 503);
+        return json(history(stored, url));
       }
       case 'POST /ledger/topup': {
         const reply = replies.shift();
