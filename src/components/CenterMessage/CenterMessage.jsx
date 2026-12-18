@@ -62,8 +62,9 @@ function useIdle(key, active) {
 // This line is the board's ONE polite live region (#85): `heard` (utils/verdict.js `resultsLine`) rides in it, hidden from the eye, with the verdict.
 // `messages` (L2-1, the tableMessages setting): "all" shows every line; "hints" (default) leaves a status line out and a prompt out until the player has been idle
 // 5 s (it fades in); "results" shows no prompt or status. Results and notices (reconnecting, a refused bet, Out of credits, the last hand) show in every mode.
+// `announce` (#3): the Check miss to read out; the tip line shows it in other words. undefined unless Strategy help is Check.
 // `hand` (the selected hand) is part of the wait's key: the turn moving to another split hand starts it again. A line that is not shown is not rendered at all, so screen readers do not hear it either; the .msg element and its height stay. //
-function CenterMessage({ gamePhase, waiting, reconnecting, notice, offers, bet = 0, broke = false, autoDealing = false, lastHand = false, verdict = null, shuffling = false, peek = null, heard = null, messages = "all", hand = 0, askSpot = 0 }) {
+function CenterMessage({ gamePhase, waiting, reconnecting, notice, offers, bet = 0, broke = false, autoDealing = false, lastHand = false, verdict = null, shuffling = false, peek = null, heard = null, messages = "all", hand = 0, askSpot = 0, announce, announceKey }) {
   const [text, kind] = waiting ? ["Waiting for the server...", STATUS] : shuffling ? ["Shuffling", STATUS]
     : peek === "clear" ? ["No blackjack", STATUS] : peek === "checking" ? ["Dealer checks for blackjack", STATUS]
     : phaseMessage({ gamePhase, offers, askSpot, bet, autoDealing, lastHand, broke });
@@ -85,7 +86,9 @@ function CenterMessage({ gamePhase, waiting, reconnecting, notice, offers, bet =
             <span className="sr-only">{heard}</span>
           </>
         )
-        : line}
+        : announce !== undefined && line ? <span>{line}</span> : line /* its own element beside the announcer, so the line is still found by its exact words */}
+      {/* Check's miss (#3), heard only: mounted whatever else the line says; a new key reads the same words again */}
+      {announce !== undefined && <span className="sr-only"><span key={announceKey}>{announce}</span></span>}
     </div>
   );
 }

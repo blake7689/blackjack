@@ -9,6 +9,7 @@ import { getToken } from "../utils/api";
 import { getSettings, saveSettings } from "../utils/playerEngine";
 import { stepWait } from "../utils/cardAnimation";
 import { useTheme } from "../hooks/useTheme";
+import { StrategyProvider } from "./StrategyProvider";
 import { readLook, saveLook } from "../utils/theme";
 import { setCurrency } from "../utils/money";
 
@@ -178,7 +179,7 @@ export function GameProvider({ children }) {
   return (
     <GameActionsContext.Provider value={actions}>
       <GameStateContext.Provider value={shown}>
-        {children}
+        <StrategyProvider strategyId={state.settings.strategyId} active={state.strategy} dispatch={dispatch}>{children}</StrategyProvider>
       </GameStateContext.Provider>
     </GameActionsContext.Provider>
   );

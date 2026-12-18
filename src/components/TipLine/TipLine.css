@@ -1,0 +1,14 @@
+/* The tip line with Strategy help on (#3): --tip-h (GameBoard.css) whatever it says, one line. The slot itself is 0 px (GameBoard.css). */
+.tip-line.on {
+  height: var(--tip-h); overflow: visible; position: relative; z-index: var(--z-list); /* over the felt and the dock (the bubble and the button's hit area), under the top bar and its menu */
+  display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; padding: 0 4px; /* 4 px: the longest Check line fits at 320 px */
+  font-size: 12px; font-weight: 600; color: var(--tx-2); font-variant-numeric: tabular-nums;
+}
+.tip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.why { flex: none; position: relative; height: 20px; padding: 0 4px; border: 0; background: none; color: var(--accent-tx); font: 700 12px/20px var(--font-ui); text-decoration: underline; cursor: pointer; }
+.why::before { content: ""; position: absolute; inset: -18px -12px -6px; } /* a 44 px hit area, mostly up over the felt: the dock's keys are just below */
+.why-pop {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 12px; border-radius: var(--r1); background: var(--surf-3); color: var(--tx); font-size: 13px; line-height: 1.4; text-align: center;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .35);
+}

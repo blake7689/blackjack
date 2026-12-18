@@ -122,14 +122,17 @@ export const APP_SETTINGS = {
   tableMessages: { label: "Table messages", hint: "What the line on the felt says" },
   showKeyHints: { label: "Show keyboard shortcuts", sub: "Key hints on the controls", hint: "Shortcut keys on the buttons" },
   currency: { label: "Currency", hint: "Symbol on every amount (play money)" },
+  strategyHelp: { label: "Strategy help", hint: "Tips on the right move" },
+  strategyId: { label: "Strategy", hint: "What tips and grading follow" },
 };
 
-// The choices of the two list settings above (label, and for Table messages a line of what it does): Settings' radio groups read them.
+// The choices of the list settings above (label, and for Table messages a line of what it does): Settings' radio groups read them.
 export const TABLE_MESSAGES = [
   { value: "all", label: "All", hint: "Every message, as it happens" },
   { value: "hints", label: "Hints", hint: "Prompts after a few idle seconds, plus results and notices" },
   { value: "results", label: "Celebrations only", hint: "Only results and notices" },
 ];
+export const STRATEGY_HELP = [{ value: "off", label: "Off" }, { value: "coach", label: "Coach" }, { value: "check", label: "Check" }];
 export const CURRENCIES = [{ value: "auto", label: "Auto" }, { value: "USD", label: "$" }, { value: "GBP", label: "£" }, { value: "EUR", label: "€" }];
 
 // The rules that apply to these settings (a rule that does not apply has no effect and is not shown).

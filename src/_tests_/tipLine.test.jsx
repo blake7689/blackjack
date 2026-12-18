@@ -1,0 +1,216 @@
+// The tip line, Coach's ring and Check's announcement on the table (#3 phase 2; criteria 5-8).
+import { describe, it, expect, vi } from "vitest";
+import { screen, fireEvent, render, act } from "@testing-library/react";
+import TipLine from "../components/TipLine/TipLine";
+import Dock from "../components/Dock/Dock";
+import GameBoard from "../components/GameBoard/GameBoard";
+import { StrategyProvider } from "../providers/StrategyProvider";
+import { STRATEGIES } from "../utils/strategy/recommend";
+import { renderUI } from "./testUtils";
+import { gameReducer, initialGameState } from "../utils/gameReducer";
+import { RULE_PRESETS } from "../utils/rulePresets";
+import { GamePhases } from "../utils/constants/gamePhases";
+import { stackedShoe, outOfCards, confirmBets } from "../utils/_tests_/stackedShoe";
+
+const TIP = { text: "Double · hard 11 vs 6", why: "Because.", key: "1:2:Double", rec: ["double"] };
+const why = () => screen.getByRole("button", { name: "why" });
+const bubble = () => screen.queryByRole("note");
+
+describe("TipLine", () => {
+  it("is an empty slot with help off", () => {
+    const { container } = render(<TipLine tip={null} />);
+    expect(container.innerHTML).toBe('<div class="tip-line"></div>');
+  });
+
+  it("keeps its line when there is nothing to say, with no why", () => {
+    const { container } = render(<TipLine tip={{ text: "", rec: [] }} />);
+    expect(container.querySelector(".tip-line").className).toBe("tip-line on");
+    expect(container.querySelector(".tip-text").textContent).toBe("");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("why opens a bubble, takes focus into it, and closes on a second tap", () => {
+    render(<TipLine tip={TIP} />);
+    expect(why().getAttribute("aria-expanded")).toBe("false");
+    expect(bubble()).toBeNull();
+    fireEvent.click(why());
+    expect(why().getAttribute("aria-expanded")).toBe("true");
+    expect(bubble().textContent).toBe("Because.");
+    expect(document.activeElement).toBe(bubble());
+    fireEvent.click(why());
+    expect(bubble()).toBeNull();
+  });
+
+  it("closes on Escape, giving focus back to why, and ignores other keys", () => {
+    render(<TipLine tip={TIP} />);
+    fireEvent.click(why());
+    fireEvent.keyDown(document.body, { key: "x" });
+    expect(bubble()).not.toBeNull();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(bubble()).toBeNull();
+    expect(document.activeElement).toBe(why());
+  });
+
+  it("closes on a tap outside, not on a tap on the bubble or the button, and lets go of the page when closed", () => {
+    const remove = vi.spyOn(document, "removeEventListener");
+    render(<><TipLine tip={TIP} /><p>outside</p></>);
+    fireEvent.click(why());
+    fireEvent.pointerDown(bubble());
+    fireEvent.pointerDown(why());
+    expect(bubble()).not.toBeNull();
+    fireEvent.pointerDown(screen.getByText("outside"));
+    expect(bubble()).toBeNull();
+    expect(remove.mock.calls.map(([type]) => type)).toEqual(["keydown", "pointerdown"]);
+    remove.mockRestore();
+  });
+
+  it("closes when focus leaves both why and the bubble, not between them or to nowhere", () => {
+    render(<><TipLine tip={TIP} /><button type="button">next</button></>);
+    const next = screen.getByRole("button", { name: "next" });
+    fireEvent.click(why());
+    act(() => why().focus());
+    act(() => bubble().focus());
+    act(() => bubble().blur());
+    expect(bubble()).not.toBeNull();
+    act(() => bubble().focus());
+    act(() => next.focus());
+    expect(bubble()).toBeNull();
+    fireEvent.click(why());
+    act(() => why().focus());
+    act(() => next.focus());
+    expect(bubble()).toBeNull();
+  });
+
+  it("closes when the advice changes (its key), and stays open while it does not", () => {
+    const { rerender } = render(<TipLine tip={TIP} />);
+    fireEvent.click(why());
+    rerender(<TipLine tip={{ ...TIP }} />);
+    expect(bubble()).not.toBeNull();
+    rerender(<TipLine tip={{ ...TIP, key: "1:3:Hit", why: "Now this." }} />);
+    expect(bubble()).toBeNull();
+    expect(why().getAttribute("aria-expanded")).toBe("false");
+  });
+});
+
+// ---- the Dock's ring ----
+
+const run = (state, ...actions) => actions.reduce((s, a) => gameReducer(s, { refill: outOfCards, credits: 1000, ...a }), state);
+// A dealt round past the deal step, one spot. Cards: player, up, player, hole.
+function dealt(codes, { help = "coach", rules = {} } = {}) {
+  let s = run(initialGameState, { type: "START_GAME", shoe: stackedShoe(codes) });
+  s = run(s, { type: "SET_SETTING", values: { ...RULE_PRESETS.Vegas, strategyHelp: help, ...rules } });
+  s = run(s, { type: "ADD_BET", amount: 10 }, { type: "DEAL" });
+  s = confirmBets(s);
+  return { ...run(s, { type: "DEAL_DONE" }), seenIds: ["x"] };
+}
+const key = (name) => screen.getByRole("button", { name: new RegExp(`^${name.replace("$", "\\$")}`) });
+const description = (el) => document.getElementById(el.getAttribute("aria-describedby") ?? "")?.textContent ?? null;
+const ringed = (c) => [...c.querySelectorAll(".key.rec")].map((k) => k.querySelector("span").textContent);
+
+describe("Coach's ring on the dock keys", () => {
+  const dock = (game, recs) => renderUI(<Dock busy={false} recs={recs} />, { game, player: { player: { userName: "tester", credits: 1000 } } });
+
+  it.each([["hit", "Hit"], ["stand", "Stay"], ["double", "Double"], ["surrender", "Surrender"]])("rings %s on the %s key and describes it as Recommended", (move, label) => {
+    const { container } = dock(dealt(["6", "6", "5", "7"]), [move]);
+    expect(ringed(container)).toEqual([label]);
+    expect(description(key(label))).toBe("Recommended");
+    expect(document.querySelectorAll("[aria-describedby]")).toHaveLength(1);
+  });
+
+  it("rings Split", () => {
+    const { container } = dock(dealt(["8", "6", "8", "7"]), ["split"]);
+    expect(ringed(container)).toEqual(["Split"]);
+  });
+
+  it("never marks a dimmed key", () => {
+    const { container } = dock(dealt(["10", "6", "6", "7"]), ["split"]); // not a pair
+    expect(ringed(container)).toEqual([]);
+    expect(key("Split").hasAttribute("aria-describedby")).toBe(false);
+  });
+
+  it.each([["insurance", "Insurance $5"], ["surrender", "Surrender"], ["decline", "No thanks"]])("at the offers rings %s", (move, label) => {
+    const { container } = dock(dealt(["10", "A", "6", "7"], { rules: { surrender: "early" } }), [move]);
+    expect(ringed(container)).toEqual([label]);
+    expect(description(key(label))).toBe("Recommended");
+  });
+
+  it("rings every offer the strategy takes, Even money included", () => {
+    const { container } = dock(dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } }), ["evenMoney"]);
+    expect(ringed(container)).toEqual(["Even money"]);
+  });
+
+  it("with no recommendation there is no ring and no hidden description", () => {
+    const { container } = dock(dealt(["6", "6", "5", "7"]));
+    expect(container.querySelector(".rec")).toBeNull();
+    expect(screen.queryByText("Recommended")).toBeNull();
+    expect(container.querySelector("footer [hidden]")).toBeNull();
+  });
+});
+
+// ---- on the table ----
+
+const board = (game) => renderUI(<GameBoard />, { game, player: { player: { userName: "tester", credits: 1000 } } });
+const tipText = (c) => c.querySelector(".tip-text")?.textContent;
+
+describe("the table with Strategy help", () => {
+  it("off: the slot is empty, nothing is ringed and the board has no tips class", () => {
+    const { container } = board(dealt(["6", "6", "5", "7"], { help: "off" }));
+    expect(container.querySelector(".tip-line").childNodes).toHaveLength(0);
+    expect(container.querySelector(".tip-line.on, .rec, .board.tips")).toBeNull();
+    expect(screen.queryByText("Recommended")).toBeNull();
+    expect(container.querySelector(".msg .sr-only")).toBeNull();
+  });
+
+  it("Coach: the line, the ring and the why; the words stay out of the one live region", () => {
+    const { container } = board(dealt(["6", "6", "5", "7"]));
+    expect(tipText(container)).toBe("Double · hard 11 vs 6");
+    expect(ringed(container)).toEqual(["Double"]);
+    expect(container.querySelector(".board.tips")).not.toBeNull();
+    expect(container.querySelectorAll("[aria-live], [role=status], [role=alert]")).toHaveLength(1);
+    expect(container.querySelector(".msg").textContent).not.toContain("hard 11");
+    fireEvent.click(why());
+    expect(bubble().textContent).toContain("get more money in");
+    expect(container.querySelectorAll("[aria-live]")).toHaveLength(1);
+  });
+
+  it("Check: a miss shows on the line and is read, in other words, from the message line; the prompt is found once", () => {
+    let s = dealt(["10", "10", "6", "7"], { help: "check", rules: { surrender: "none" } });
+    const { container, gameState, rerender } = board(s);
+    expect(tipText(container)).toBe("");
+    expect(container.querySelector(".msg").textContent).toBe("Your move");
+    s = run(s, { type: "STAND", handIdx: 0 });
+    Object.assign(gameState, s, { phase: GamePhases.PLAYER_TURN }); // still on screen while the next decision waits
+    rerender(<GameBoard />);
+    expect(tipText(container)).toBe("Basic strategy: Hit · 16 vs 10");
+    const heard = "Strategy miss. Basic strategy says hit for 16 against 10.";
+    expect(container.querySelector(".msg .sr-only").textContent).toBe(heard);
+    expect(screen.getByText(heard)).toBeTruthy();
+    expect(screen.getByText("Your move")).toBeTruthy();
+    expect(screen.getByText("Basic strategy: Hit · 16 vs 10")).toBeTruthy();
+    expect(container.querySelectorAll("[aria-live], [role=status], [role=alert]")).toHaveLength(1);
+    expect(container.querySelector(".rec")).toBeNull();
+  });
+});
+
+describe("StrategyProvider", () => {
+  const mount = (strategyId, active = STRATEGIES.basic) => {
+    const dispatch = vi.fn();
+    const ui = (id, record) => <StrategyProvider strategyId={id} active={record} dispatch={dispatch}>table</StrategyProvider>;
+    const view = render(ui(strategyId, active));
+    return { dispatch, rerender: (id, record) => view.rerender(ui(id, record)) };
+  };
+
+  it("puts the chosen built-in in the reducer, once", () => {
+    const { dispatch, rerender } = mount("basic-dev");
+    expect(dispatch.mock.calls).toEqual([[{ type: "SET_STRATEGY", strategy: STRATEGIES["basic-dev"] }]]);
+    rerender("basic-dev", STRATEGIES["basic-dev"]);
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    rerender("basic-dev", STRATEGIES.basic); // SIGN_OUT put basic back
+    expect(dispatch).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["basic", "0f8fad5b-d9cb-469f-a165-70867728950e", "constructor", "__proto__", "", undefined])("%s plays basic", (id) => {
+    expect(mount(id).dispatch).not.toHaveBeenCalled();
+    expect(mount(id, STRATEGIES["basic-dev"]).dispatch.mock.calls).toEqual([[{ type: "SET_STRATEGY", strategy: STRATEGIES.basic }]]);
+  });
+});

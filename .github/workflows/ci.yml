@@ -33,9 +33,12 @@ jobs:
       fail-fast: false
       matrix:
         # One leg per Playwright project; the deploy gate waits for all (#146, #167).
-        # webkit is 2 shards: unsharded it ran up to the 14-min globalTimeout (#208).
+        # chromium (#3) and webkit (#208) are 2 shards each: unsharded they run up to the 14-min globalTimeout.
         include:
           - project: chromium
+            shard: 1
+          - project: chromium
+            shard: 2
           - project: phone
           - project: webkit
             shard: 1

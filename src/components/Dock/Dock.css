@@ -27,6 +27,13 @@
 .key.primary:hover { filter: brightness(1.06); background: var(--accent); }
 .key.solid { background: var(--tx); color: var(--bg); border-color: transparent; }
 .key.solid:hover { background: var(--tx); filter: brightness(.94); }
+/* Coach's key (#3): told by shape, not colour: a dashed ring inside the key (the focus ring is solid and outside it) and a diamond in its corner */
+.key.rec::after { content: ""; position: absolute; inset: 2px; border: 2px dashed var(--accent-tx); border-radius: calc(var(--r3) - 2px); pointer-events: none; }
+.key.rec::before { content: ""; position: absolute; top: 8px; left: 9px; width: 6px; height: 6px; background: var(--accent-tx); transform: rotate(45deg); }
+.key.rec.primary::after { border-color: var(--accent-ink); }
+.key.rec.primary::before { background: var(--accent-ink); }
+.key.rec.solid::after { border-color: var(--bg); }
+.key.rec.solid::before { background: var(--bg); }
 .key.offer { border-color: rgb(var(--accent-rgb) / .55); color: var(--accent-tx); background: rgb(var(--accent-rgb) / .08); font-size: 15px; }
 .key small { font-size: 12px; font-weight: 500; color: var(--tx-3); }
 .key kbd { display: none; position: absolute; top: 6px; right: 7px; font: 600 12px/1 var(--font-ui); color: var(--tx-2); } /* the shortcut: shown by the Show keyboard shortcuts setting (.hints, below) */

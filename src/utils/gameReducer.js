@@ -6,7 +6,7 @@ import { BlackjackPayouts, DoubleOn, NoHoleCardLoss, SurrenderOptions } from "./
 import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranceStake, spotHands } from "./blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "./cards";
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
-import { STRATEGIES } from "./strategy/recommend";
+import { gradeDecision, STRATEGIES } from "./strategy/recommend";
 import { roundSummary } from "./strategy/roundSummary";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
 import { money } from "./money";
@@ -58,6 +58,8 @@ export const initialGameState = {
     tableMessages: "hints", // the message line (L2-1, CenterMessage): "all", "hints" (prompts after 5 s idle, results and notices) or "results" (results and notices only)
     currency: "auto", // the symbol on every amount (L2-2, utils/money.js): "auto" follows the device's language; play money, so only the symbol changes
     showKeyHints: false, // the keyboard shortcut hints on the dock keys and the rack (L2-3, 900 px and wider; the keys work either way)
+    strategyHelp: "off", // the tip line (#3): "coach" says the move and rings its key, "check" speaks up only after a move that differs
+    strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
   },
   phase: GamePhases.NONE,
   shoe: [],
@@ -94,6 +96,7 @@ export const initialGameState = {
   decisions: [], // this round's choices, one entry each (logDecisions); automatic steps add none
   strategy: STRATEGIES.basic, // the active strategy record (SET_STRATEGY); SIGN_OUT puts basic back
   betTc: 0, // the shown true count the round was bet at
+  session: { decisions: 0, misses: 0 }, // graded choices since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it)
 };
 
 // Saved settings carry a version (`v`). Version 2 (#91) added the table rules above, version 3 added surrender, version 4
@@ -124,7 +127,10 @@ const ENUM_SETTINGS = {
   mode: ["dark", "light", "system"],
   tableMessages: ["all", "hints", "results"],
   currency: ["auto", "USD", "GBP", "EUR"],
+  strategyHelp: ["off", "coach", "check"],
 };
+
+const STRATEGY_ID = /^(basic(-dev)?|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/; // built-ins exact, a GUID in either case
 
 // Settings saved on the server (#36) are untrusted: keep known keys of the right type, clamp numbers into range,
 // fall back to the default (or, for an older object, the legacy rule) for anything else, and fill what's missing.
@@ -136,6 +142,7 @@ export function sanitizeSettings(saved) {
     const value = saved?.[key];
     if (typeof value !== typeof fallback) return [key, fallback];
     if (key in ENUM_SETTINGS) return [key, ENUM_SETTINGS[key].includes(value) ? value : fallback];
+    if (key === "strategyId") return [key, STRATEGY_ID.test(value) ? value : fallback];
     if (key === "chipValues") return [key, parseChipValues(value).join(",") || fallback];
     const range = SETTING_RANGES[key];
     if (!range || (key === "maxSplitHands" && value === 0)) return [key, value];
@@ -376,7 +383,8 @@ function logDecisions(before, after, action) {
     // credits unknown = affordable, like offersAtDeal
     legal: handActions(hand, before.dealer, spotHands(before.hands, hand.spot), action.credits ?? Infinity, before.settings),
   };
-  const offers = name ? [name] : ["insurance", "evenMoney", "surrender"].filter((offer) => before.offers[offer]);
+  // "No thanks" to insurance that could not be paid was no choice, so it is not graded.
+  const offers = name ? [name] : ["insurance", "evenMoney", "surrender"].filter((offer) => before.offers[offer] && !(offer === "insurance" && action.credits < insuranceStake(hand.bet)));
   const made = offering ? offers.map((offer) => ({ ...entry, offer, action: name ?? "decline" })) : [{ ...entry, action: name }];
   return { ...after, decisions: [...after.decisions, ...made] };
 }
@@ -390,6 +398,16 @@ function roundFor(state) {
     return JSON.stringify(round).length > ROUND_LIMIT ? undefined : round;
   } catch {
     return undefined;
+  }
+}
+
+// The session's running total (#3): apart from the summary, so a summary left off still counts. Like it, grading must never block the payout.
+function addToSession(session, { decisions, strategy, settings }) {
+  try {
+    const misses = decisions.filter((d) => !gradeDecision(d, strategy, settings).match).length;
+    return { decisions: session.decisions + decisions.length, misses: session.misses + misses };
+  } catch {
+    return session;
   }
 }
 
@@ -597,7 +615,7 @@ export function gameReducer(state, action) {
       // Always settle, even a total loss, so the server closes the round.
       const payout = cents(state.hands.reduce((sum, h) => sum + h.payout, 0));
       const round = roundFor(state);
-      return credit({ ...state, phase: GamePhases.POST_ROUND }, { kind: "settle", amount: payout, ...(round && { round }) });
+      return credit({ ...state, phase: GamePhases.POST_ROUND, session: addToSession(state.session, state) }, { kind: "settle", amount: payout, ...(round && { round }) });
     }
 
     case "CONTINUE":

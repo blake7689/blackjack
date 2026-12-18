@@ -1,9 +1,8 @@
 // What a strategy says about a hand (#3). Pure, and fed only what the player can see: their cards, the dealer's up card and the
 // shown true count. A strategy is { id, name, chart, deviations, betRamp }; chart null = basic strategy for the table's rules.
 import { getHandTotals } from "../blackjackLogic";
-import { SurrenderOptions } from "../constants/ruleOptions";
 import { basicChart } from "./charts";
-import { DEVIATIONS, INSURANCE } from "./deviations";
+import { appliesTo, DEVIATIONS, INSURANCE } from "./deviations";
 
 export const STRATEGIES = {
   basic: { id: "basic", name: "Basic strategy", chart: null, deviations: false, betRamp: null },
@@ -55,12 +54,12 @@ export function recommend(hand, upCard, legal, strategy, tc, settings) {
 
   // A pair that is not being split (fives, or "p" without double after split) is also its hard total.
   const cells = pair && !soft && basic !== "split" ? [cell, `h${total}v${up}`] : [cell];
-  const rules = DEVIATIONS.filter((d) => cells.includes(d.cell));
+  const rules = DEVIATIONS.filter((d) => cells.includes(d.cell) && appliesTo(d, settings));
   const chartSurrenders = can.surrender && "Rrq".includes(code);
   const surrender = can.surrender && rules.find((d) => d.action === "surrender");
   if (surrender) {
     if (tc >= surrender.index) return answer("surrender", surrender);
-    if (surrender.noneBelow && chartSurrenders && settings.surrender === SurrenderOptions.LATE) return answer(fallback("H", can, settings), { ...surrender, action: "hit", below: true });
+    if (surrender.noneBelow && chartSurrenders) return answer(fallback("H", can, settings), { ...surrender, action: "hit", below: true });
   }
   // A surrender the chart makes wins over the count's hit, stand or double.
   const play = !chartSurrenders && rules.find((d) => d.action !== "surrender" && (d.below ? tc < d.index : tc >= d.index) && can[d.action]);

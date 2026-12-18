@@ -123,6 +123,13 @@
   .print { width: calc(100% - 32px); height: 44px; padding: 10px 0; box-sizing: border-box; margin: -6px 0 -10px; }
   .mid { height: 30px; margin: 0 0 4px; }
 }
+/* Strategy help (#3): on short screens (320 x 568, 568 x 320) the tip line would push the hands or their chips off the felt even at the
+   smallest card, so the felt print gives up its room there; the rules stay in the table menu. Under 900 px wide the insurance chip under
+   three tight seats is still cut at 622 px high; wide screens need it only up to about 540. */
+@media (max-height: 340px), (max-width: 899px) and (min-height: 521px) and (max-height: 623px), (min-width: 900px) and (min-height: 521px) and (max-height: 540px) {
+  .board.tips .print { display: none; }
+  .board.tips .mid { margin-top: auto; }
+}
 /* wide screens: the message line has 56 px */
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) { .mid { height: 56px; } }
 /* wide screens between rounds: the dealer's card place is printed faintly, so a big empty felt still has a centre */
@@ -148,13 +155,14 @@
    --gutter is the felt's side margin. */
 .table-screen {
   --top: 48px; --dock: 134px; --rail: 10px; --rc: 44px; --gutter: 0px; --rowA: 54px; --rowB: 50px;
+  --tip-h: 28px; /* the tip line with Strategy help on (TipLine.css) */
   --col: 1240px; /* the top bar, the felt and the dock share one column */
 }
 @media (max-height: 740px) { .table-screen { --top: 44px; --dock: 126px; --rail: 8px; --rowA: 52px; --rowB: 46px; } }
 @media (min-width: 600px) { .table-screen { --gutter: 14px; } }
 @media (min-width: 900px) { .table-screen { --top: 52px; --dock: 92px; --rail: 12px; --rc: 50px; --gutter: 22px; } }
 @media (min-width: 900px) and (max-height: 740px) { .table-screen { --top: 46px; --dock: 84px; --rc: 46px; } }
-@media (max-height: 520px) { .table-screen { --top: 40px; --dock: 64px; --rail: 8px; --rc: 44px; --gutter: 10px; } }
+@media (max-height: 520px) { .table-screen { --top: 40px; --dock: 64px; --rail: 8px; --rc: 44px; --gutter: 10px; --tip-h: 24px; } }
 
 /* .stage is the size container (cqi / cqb); .stage-in holds the card width. --cwr is the formula's result; useCardWidth
    floors it into whole-pixel --cw (at least 40) and --ch (cw x 1.452, ch - cw even). Until it has run --cw is --cwr itself.
