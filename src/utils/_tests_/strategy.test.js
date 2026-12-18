@@ -4,6 +4,7 @@ import { handActions } from "../blackjackLogic";
 import { RULE_PRESETS } from "../rulePresets";
 import { recommend, recommendOffer, recommendDecision, gradeDecision, STRATEGIES } from "../strategy/recommend";
 import { explain } from "../strategy/explain";
+import { appliesTo, DEVIATIONS } from "../strategy/deviations";
 import { initialGameState } from "../gameReducer";
 
 const basic = STRATEGIES.basic;
@@ -119,9 +120,9 @@ describe("count deviations", () => {
     // hand, up, index, at or above, below, settings
     ["10 6", "10", 1, "stand", "hit"], ["10 5", "10", 4, "stand", "hit"], ["10 10", "5", 5, "split", "stand"], ["10 10", "6", 4, "split", "stand"],
     ["6 4", "10", 4, "double", "hit"], ["10 2", "3", 2, "stand", "hit"], ["10 2", "2", 3, "stand", "hit"], ["6 5", "ace", 1, "double", "hit", s17],
-    ["4 5", "2", 1, "double", "hit"], ["6 4", "ace", 4, "double", "hit"], ["4 5", "7", 3, "double", "hit"], ["10 6", "9", 5, "stand", "hit"],
+    ["4 5", "2", 1, "double", "hit"], ["6 4", "ace", 4, "double", "hit", s17], ["4 5", "7", 3, "double", "hit"], ["10 6", "9", 5, "stand", "hit"],
     // the "below" indexes: the chart's stand holds at the index and above, hit under it
-    ["10 3", "2", -1, "stand", "hit"], ["10 2", "4", 0, "stand", "hit"], ["10 2", "5", -2, "stand", "hit"], ["10 2", "6", -1, "stand", "hit"],
+    ["10 3", "2", -1, "stand", "hit"], ["10 2", "4", 0, "stand", "hit"], ["10 2", "5", -2, "stand", "hit"], ["10 2", "6", -1, "stand", "hit", s17],
     ["10 3", "3", -2, "stand", "hit"],
   ])("%s against %s turns at TC %i", (ranks, up, index, atOrAbove, under, settings = noSurrender) => {
     const at = (tc) => action(ranks, up, { strategy: counting, settings, tc });
@@ -139,6 +140,73 @@ describe("count deviations", () => {
 
   it("a legal surrender beats the 16 vs 10 stand, at any count", () => {
     for (const tc of [-5, 0, 1, 4, 9]) expect(action("10 6", "10", { strategy: counting, tc })).toBe("surrender");
+  });
+
+  it("leaves a double out where a dealer blackjack would take the added stake", () => {
+    const enhc = { ...s17, dealerHoleBehaviour: "drawAfter", noHoleCardLoss: "all" };
+    for (const tc of [1, 4, 20]) {
+      expect(action("6 5", "ace", { strategy: counting, settings: enhc, tc })).toBe("hit");
+      expect(action("6 4", "10", { strategy: counting, settings: enhc, tc })).toBe("hit");
+    }
+    expect(action("6 4", "10", { strategy: counting, settings: { ...enhc, noHoleCardLoss: "original" }, tc: 4 })).toBe("double");
+    expect(action("4 5", "2", { strategy: counting, settings: enhc, tc: 1 })).toBe("double"); // no dealer blackjack behind a 2
+  });
+
+  it("leaves the ace and 12 vs 6 indexes out when the dealer hits soft 17", () => {
+    expect(action("6 4", "ace", { strategy: counting, settings: noSurrender, tc: 9 })).toBe("hit");
+    expect(action("10 2", "6", { strategy: counting, settings: noSurrender, tc: -9 })).toBe("stand");
+  });
+
+  it("uses a surrender index against a ten or an ace with late surrender only, against a 9 with any", () => {
+    const early = { ...vegas, surrender: "early", dealerHoleBehaviour: "drawAfter" };
+    expect(ask("8 6", "10", { strategy: counting, settings: early, tc: 9 }).deviation).toBeUndefined();
+    expect(ask("10 5", "9", { strategy: counting, settings: early, tc: 2 }).deviation).toMatchObject({ cell: "h15v9" });
+  });
+
+  // Each gate of appliesTo on its own (which rules a published index assumes).
+  const gate = (cell, move, patch) => appliesTo({ cell, action: move }, { ...vegas, dealerHitsSoft17: false, ...patch });
+  const europeanAll = [{ dealerHoleBehaviour: "drawAfter", noHoleCardLoss: "all" }, { dealerHoleBehaviour: "drawEarly_NoCheck", noHoleCardLoss: "all" }];
+  const nothingExtraLost = [{}, { noHoleCardLoss: "all" }, { dealerHoleBehaviour: "drawAfter", noHoleCardLoss: "original" }];
+
+  it.each(["h11vA", "h10vA", "h15vA", "h12v6"])("the %s index needs a dealer who stands on soft 17", (cell) => {
+    const move = cell === "h15vA" ? "surrender" : cell === "h12v6" ? "hit" : "double";
+    expect(gate(cell, move, {})).toBe(true);
+    expect(gate(cell, move, { dealerHitsSoft17: true })).toBe(false);
+  });
+
+  it("H17 leaves every other index in", () => {
+    for (const d of DEVIATIONS.filter((x) => !/vA$|h12v6/.test(x.cell))) expect([d.cell, gate(d.cell, d.action, { dealerHitsSoft17: true })]).toEqual([d.cell, true]);
+  });
+
+  it.each(["h14v10", "h15v10", "h15vA"])("the %s surrender index needs late surrender", (cell) => {
+    expect(gate(cell, "surrender", { surrender: "late" })).toBe(true);
+    for (const surrender of ["none", "early", "earlyNoAce"]) expect(gate(cell, "surrender", { surrender })).toBe(false);
+  });
+
+  it("the 15 vs 9 surrender index holds with any surrender rule", () => {
+    for (const surrender of ["late", "early", "earlyNoAce"]) expect(gate("h15v9", "surrender", { surrender })).toBe(true);
+  });
+
+  it.each([["h10v10", "double"], ["h10vA", "double"], ["h11vA", "double"], ["p10v10", "split"], ["p8vA", "split"]])(
+    "the %s %s index needs a dealer blackjack that cannot take the added stake", (cell, move) => {
+      for (const patch of europeanAll) expect(gate(cell, move, patch)).toBe(false);
+      for (const patch of nothingExtraLost) expect(gate(cell, move, patch)).toBe(true);
+    });
+
+  it("hit, stand and insurance indexes, and doubles or splits against other cards, survive ENHC", () => {
+    const [enhc] = europeanAll;
+    expect(gate("h16v10", "stand", enhc)).toBe(true);
+    expect(gate("h15v10", "stand", enhc)).toBe(true);
+    expect(gate("p10v5", "split", enhc)).toBe(true);
+    expect(gate("h9v7", "double", enhc)).toBe(true);
+    expect(gate("insurance", "insurance", { ...enhc, dealerHitsSoft17: true, surrender: "none" })).toBe(true);
+    expect(recommendOffer("insurance", { cards: cards("10 7") }, card("ace"), {}, counting, 3, { ...vegas, ...enhc }).action).toBe("insurance");
+  });
+
+  it("15 vs 10: the don't-surrender side of the index is for late surrender only", () => {
+    expect(ask("10 5", "10", { strategy: counting, tc: -1 })).toMatchObject({ action: "hit", deviation: { below: true } });
+    const early = { ...vegas, surrender: "early", dealerHoleBehaviour: "drawAfter" };
+    expect(ask("10 5", "10", { strategy: counting, settings: early, tc: -1 })).toEqual({ action: "surrender", cell: "h15v10" });
   });
 
   it("basic strategy ignores the count", () => {

@@ -20,6 +20,7 @@ import { usePeek } from "../../hooks/usePeek";
 import { centrePrint } from "../../utils/centrePrint";
 import { discardCount } from "../../utils/cards";
 import { severalSpots } from "../../utils/blackjackLogic";
+import { tipFor } from "../../utils/strategy/advice";
 import { DEFAULT_CHIP, effectiveChip, visibleChips } from "../../utils/chips";
 import TopBar from "../TopBar/TopBar";
 import DealerArea from "../DealerArea/DealerArea";
@@ -28,6 +29,7 @@ import FeltPrintBase from "../FeltPrint/FeltPrint";
 import CenterMessage from "../CenterMessage/CenterMessage";
 import PlayerHand from "../Playerhand/PlayerHand";
 import Dock from "../Dock/Dock";
+import TipLine from "../TipLine/TipLine";
 import ShuffleFx from "./ShuffleFx";
 import CardWidthSync from "./CardWidthSync";
 import "./GameBoard.css";
@@ -42,8 +44,9 @@ const subscribeLanded = (l) => { landed.listeners.add(l); return () => landed.li
 const ROUND_SOUND = { win: "win", bj: "win", even: "win", lose: "lose", bust: "lose", surrender: "lose" }; // verdict kind -> sound and buzz (a push has neither)
 
 export default function GameBoard() {
+  const state = useGameState();
   const { dealer, dealerHole, shoe, hands, selectedHandIndex, phase, betCircle, betSpots, settings, pendingBets, notice, offers, autoDealPending, cutCardFound,
-    seenIds, shoeSeq, shoeMid, nextHandTag, payoutNotice, payoutNoticeOld, settingsUnloaded } = useGameState();
+    seenIds, shoeSeq, shoeMid, nextHandTag, payoutNotice, payoutNoticeOld, settingsUnloaded } = state;
   const { continueRound, addBet } = useGameActions();
   const { player, reconnecting } = usePlayer();
   const [rules, setRules] = useState(false); // the Table rules sheet (#87)
@@ -128,6 +131,8 @@ export default function GameBoard() {
     playSound(result);
     vibrate(result);
   }, [kind]);
+  // Strategy help (#3): the tip line's words and the keys Coach rings, worked out once for both. null when it is off.
+  const tip = tipFor(state, { credits: player ? player.credits : 0, busy });
   const shownDiscard = shuf && !shuf.emptied ? shuf.pile : swept ? discard + onTable : discard;
 
   // Layout reads (#140): useSeatsScroll's overflow check and useCentrePrint measure boxes only when this string changes (a re-render that changes none of
@@ -156,7 +161,7 @@ export default function GameBoard() {
 
   return (
     <FlightContext.Provider value={flight}>
-    <div className={`board table-screen${busy ? " busy" : ""}`}>
+    <div className={`board table-screen${busy ? " busy" : ""}${tip ? " tips" : ""}`}>
       <ShuffleFx set={setShuf} seq={shoeSeq} mid={shoeMid} speed={speed} enter={phase === GamePhases.PRE_DEAL && seenIds.length === 0} pile={discard + onTable} />
       <TopBar tapEnabled={tapEnabled} onRules={() => setRules(true)} />
 
@@ -195,6 +200,8 @@ export default function GameBoard() {
               messages={settings.tableMessages}
               hand={selectedHandIndex}
               askSpot={several && phase === GamePhases.OFFERS ? hands[selectedHandIndex].spot + 1 : 0}
+              announce={tip?.announce}
+              announceKey={tip?.announceKey}
             />
           </div>
 
@@ -223,10 +230,10 @@ export default function GameBoard() {
        </div>
       </div>
 
-      {/* #3: the tips slot, 0 px tall while empty */}
-      <div className="tip-line" />
+      {/* #3: the tips slot, 0 px tall with Strategy help off */}
+      <TipLine tip={tip} />
 
-      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} />
+      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={tip?.rec} />
       <div className="flight-layer" ref={layerRef} />
       {rules && <Suspense fallback={null}><RulesSheet settings={settings} onClose={() => setRules(false)} /></Suspense>}
     </div>

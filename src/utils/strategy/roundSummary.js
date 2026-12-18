@@ -15,17 +15,19 @@ export function roundSummary({ hands, dealer, decisions, strategy, settings, sho
     a: d.action,
     cell: recommendDecision(d, strategy, settings).cell,
   }));
-  const count = (...results) => hands.filter((h) => results.includes(h.result)).length;
+  // A hand whose stake the server refused (a spot or a split, BET_REJECTED) never played for anything: not counted, its decisions still are.
+  const played = hands.filter((h) => h.bet > 0);
+  const count = (...results) => played.filter((h) => results.includes(h.result)).length;
   return {
     v: 1,
     shoeSeq,
     preset: rulePresetOf(settings),
-    spots: new Set(hands.map((h) => h.spot)).size,
-    hands: hands.length,
+    spots: new Set(played.map((h) => h.spot)).size,
+    hands: played.length,
     wins: count(HandResult.WIN),
     losses: count(HandResult.LOSE, HandResult.SURRENDER),
     pushes: count(HandResult.PUSH),
-    blackjacks: hands.filter((h) => h.isBlackjack).length,
+    blackjacks: played.filter((h) => h.isBlackjack).length,
     decisions: graded.length,
     misses: graded.filter((g) => !g.match).length,
     detail: {
@@ -35,8 +37,8 @@ export function roundSummary({ hands, dealer, decisions, strategy, settings, sho
         cards: h.cards.map(short),
         stake: h.bet,
         insurance: h.insurance ?? 0,
-        result: h.result,
-        payout: h.payout,
+        result: h.bet > 0 ? h.result : "refused",
+        payout: h.bet > 0 ? h.payout : 0,
         d: graded.filter((g) => g.tag === h.tag).map(({ a, wanted, cell }) => ({ a, want: wanted, cell })),
       })),
       tc: betTc,

@@ -1,7 +1,8 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, VEGAS } from './fixtures';
 
 // Layout at eight sizes (#168). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round and the six Settings
-// sections. After every step the page is audited, and a violation fails the test with every offender listed:
+// sections. The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
+// After every step the page is audited, and a violation fails the test with every offender listed:
 //   - no sideways scroll; - nothing outside the viewport, cut by an overflow ancestor, or with its text cut in its own box;
 //   - no overlap between table pieces (or between controls on Settings); - top bar and dock heights per DESIGN section 4; - tap targets >= 44 px high.
 // Chromium project only (the sizes are set here, not by Playwright projects). Reduced motion keeps every step still when it is measured.
@@ -9,7 +10,8 @@ import { test, expect, stubApi, seedRandom, login, placeBet, VEGAS } from './fix
 const SEEDS = { insurance: 18128, pair: 1522024, play: 1149 }; // 9 vs ace (insurance offered) / 8,8 vs 6 / 10,9 vs 6
 const SIZES = [[320, 568], [375, 667], [414, 760], [568, 320], [844, 390], [412, 915], [768, 1024], [1024, 768], [1920, 1080]];
 const SECTIONS = { rules: /^Table rules/, play: /^Gameplay/, chips: /^Chips/, look: /^Appearance/, sound: /^Sound/, account: /^Account/ };
-
+// 1024x600 (a short desktop window) is inside the 521-620 px band where the felt print gives up its room to the tip line.
+const RUNS = [['off', SIZES], ['coach', [...SIZES, [1024, 600]]]];
 // Known, accepted findings. Each is matched by its kind, its sizes and the text of the offender; keep this list minimal, one line of reason each.
 // A waiver that matches nothing in a run is not an error (the finding may be fixed); delete it then.
 const WAIVERS = [
@@ -23,6 +25,8 @@ const WAIVERS = [
   { name: 'split-lose-tag-text-568x320', kind: 'text', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,/, reason: 'split results at 568x320: the LOSE tag text is 52 px in a 44 px box (pre-existing)' },
   { name: 'split-lose-tag-dock-568x320', kind: 'overlap', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,.* x footer\.dock/, reason: 'split results at 568x320: the LOSE tag overlaps the dock by 2.4 px (pre-existing)' },
 ];
+const helpOf = new WeakMap(); // page -> the Strategy help its test signed in with
+test.describe.configure({ mode: 'parallel' }); // 66 rounds: one worker alone takes about 11 min, past the leg's 14 min limit on CI
 
 // DESIGN section 4: top bar and dock heights per mode, and the two dock rows on a phone (rack / keys).
 function expected(w, h) {
@@ -35,7 +39,7 @@ function expected(w, h) {
 // Runs in the page. kind 'table' (no page scroll: all four edges) or 'settings' (an inner scroller: horizontal only). Returns plain violation lists.
 function auditInPage({ kind }) {
   const INT = 'button,a[href],input,select,textarea,[role=button],[role=radio],[role=switch],[role=checkbox],[role=tab],[role=option],[role=menuitem],[role=slider]';
-  const PIECES = '.top,.bal,.count,.msg,.verdict,.pill,.spot,.side-spot,.dock,.rack-wrap,.shoe,.discard,.hand .card,.player-hand .card,.dealer-hand .card,.tag';
+  const PIECES = '.top,.bal,.count,.msg,.verdict,.pill,.spot,.side-spot,.dock,.rack-wrap,.shoe,.discard,.hand .card,.player-hand .card,.dealer-hand .card,.tag,.tip-line,.tip-text';
   const EXEMPT_CLIP = '.shoe,.discard,.cut-rest'; // meant to sit partly off the felt
   const SKIP = '.flight-layer,.riffle,.shuffle,[class*=shuffle]';
   const vis = (e) => { const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.visibility !== 'hidden' && c.display !== 'none' && +c.opacity > 0.01; };
@@ -87,14 +91,14 @@ function auditInPage({ kind }) {
     const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
     if (w > 1.5 && h > 1.5) { const k = desc(a) + '|' + desc(b); if (shown.has(k)) continue; shown.add(k); out.overlaps.push(`${desc(a)} ${R(a)} x ${desc(b)} ${R(b)} by ${Math.round(w * 10) / 10}x${Math.round(h * 10) / 10}`); }
   }
-  // tap targets: height >= 44 (a checkbox or radio is its label row; the "i" counts its ::before)
+  // tap targets: height >= 44 (a checkbox or radio is its label row; the "i" and Coach's "why" count their ::before)
   const tapSet = new Set([...document.querySelectorAll(INT + ',.hint-i')].filter((e) => vis(e) || e.matches('.hint-i')));
   for (const e of tapSet) {
     if (e.closest(SKIP) || e.closest('[hidden]')) continue;
     if (e.matches('input[type=checkbox],input[type=radio]') && e.closest('label') && !vis(e)) continue;
     const t = e.matches('input[type=checkbox],input[type=radio]') ? (e.closest('label') ?? e) : e;
     const r = t.getBoundingClientRect(); let h = r.height;
-    if (e.matches('.hint-i')) h = Math.max(h, parseFloat(getComputedStyle(e, '::before').height) || 0);
+    if (e.matches('.hint-i,.why')) h = Math.max(h, parseFloat(getComputedStyle(e, '::before').height) || 0);
     if (!(r.width > 0)) continue;
     if (h < 44 - 0.5) out.taps.push(`${desc(e)} ${Math.round(h * 10) / 10} px high (${Math.round(r.width)} wide)`);
   }
@@ -104,7 +108,7 @@ function auditInPage({ kind }) {
   const shoe = document.querySelector('.shoe')?.getBoundingClientRect();
   if (kind === 'table' && shoe) for (const pill of document.querySelectorAll('.dealer-hand .pill')) { const p = pill.getBoundingClientRect(); const w = Math.min(shoe.right, p.right) - Math.max(shoe.left, p.left), h = Math.min(shoe.bottom, p.bottom) - Math.max(shoe.top, p.top); if (w > 0 && h > 0) out.strict.push(`${desc(pill)} overlaps the shoe box by ${Math.round(w * 10) / 10}x${Math.round(h * 10) / 10}`); }
   const q = (s) => { const e = document.querySelector(s); return e && vis(e) ? Math.round(e.getBoundingClientRect().height * 10) / 10 : null; };
-  out.heights = { top: q('.top'), dock: q('.dock'), rows: [...document.querySelectorAll('.dock-row')].filter(vis).map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10) };
+  out.heights = { top: q('.top'), dock: q('.dock'), tip: document.querySelector('.tip-line')?.getBoundingClientRect().height, rows: [...document.querySelectorAll('.dock-row')].filter(vis).map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10) };
   return out;
 }
 
@@ -121,10 +125,13 @@ async function audit(page, size, step, kind = 'table') {
   const a = await page.evaluate(auditInPage, { kind });
   const [w, h] = size.split('x').map(Number);
   const ex = expected(w, h);
+  const help = helpOf.get(page) ?? 'off';
   const bad = [];
   if (a.hscroll) bad.push(['hscroll', a.hscroll]);
   for (const [k, list] of [['clipped', a.clipped], ['text', a.text], ['overlap', a.overlaps], ['tap', a.taps], ['strict', a.strict]]) for (const t of list) bad.push([k, t]);
   if (kind === 'table') {
+    const tip = help === 'off' ? 0 : h <= 520 ? 24 : 28;
+    if (a.heights.tip !== tip) bad.push(['height', `tip line ${a.heights.tip} px (${tip} with help ${help})`]);
     if (a.heights.top !== ex.top) bad.push(['height', `top bar ${a.heights.top} px (DESIGN ${ex.top}, ${ex.mode})`]);
     if (a.heights.dock !== ex.dock) bad.push(['height', `dock ${a.heights.dock} px (DESIGN ${ex.dock}, ${ex.mode})`]);
     if (ex.rows && a.heights.rows.length === 2 && !step.includes('offers') && a.heights.rows.join() !== ex.rows.join()) bad.push(['height', `dock rows ${a.heights.rows.join('/')} px (DESIGN ${ex.rows.join('/')})`]);
@@ -134,22 +141,23 @@ async function audit(page, size, step, kind = 'table') {
   expect.soft(offenders, `${size}, ${step}: ${offenders.length} layout violation(s)\n  ${offenders.join('\n  ')}\n`).toEqual([]);
 }
 
-async function start(page, seed, credits = 5000) {
-  await stubApi(page, { startCredits: credits, settings: { ...VEGAS, playTimeout: 250 } });
-  await seedRandom(page, SEEDS[seed]);
+async function start(page, seed, help, settings = {}) {
+  helpOf.set(page, help);
+  await stubApi(page, { startCredits: 5000, settings: { ...VEGAS, playTimeout: 250, strategyHelp: help, ...settings } });
+  await seedRandom(page, typeof seed === 'number' ? seed : SEEDS[seed]);
   await login(page);
 }
 const hitReady = (page) => expect(btn(page, 'Hit')).toBeEnabled({ timeout: 20_000 });
 const nextReady = (page) => expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 25_000 });
 
-for (const [w, h] of SIZES) {
+for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
-  test.describe(`layout at ${size} (#168)`, () => {
+  test.describe(`layout at ${size}${help === 'off' ? '' : ', Coach'} (#168)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes'); // (the phone project does not match this file; a guard only)
     test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
 
     test('round: bet, offers, insurance, play, results, next hand', async ({ page }) => {
-      await start(page, 'insurance');
+      await start(page, 'insurance', help);
       await audit(page, size, '1 betting (empty)');
       await placeBet(page, 50);
       await audit(page, size, '2 betting (chip in the circle)');
@@ -160,6 +168,12 @@ for (const [w, h] of SIZES) {
       await offers.getByRole('button', { name: /^Insurance/ }).click();
       await hitReady(page);
       await audit(page, size, '4 your move (insurance taken)');
+      if (help === 'coach') { // the why bubble, over the felt, stays on the screen
+        await btn(page, 'why').click();
+        const box = await page.getByRole('note').boundingBox();
+        expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, JSON.stringify(box)).toBe(true);
+        await page.keyboard.press('Escape');
+      }
       await btn(page, 'Stay').click();
       await nextReady(page);
       await audit(page, size, '5 results');
@@ -169,7 +183,7 @@ for (const [w, h] of SIZES) {
     });
 
     test('split round: split, double, results', async ({ page }) => {
-      await start(page, 'pair');
+      await start(page, 'pair', help);
       await placeBet(page, 25);
       await btn(page, 'Deal').click();
       await hitReady(page);
@@ -193,8 +207,8 @@ for (const [w, h] of SIZES) {
       await audit(page, size, '10 split results');
     });
 
-    test('settings: the six sections in turn', async ({ page }) => {
-      await start(page, 'play');
+    if (help === 'off') test('settings: the six sections in turn', async ({ page }) => {
+      await start(page, 'play', help);
       await btn(page, 'Settings').click();
       await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
       await audit(page, size, 'S0 settings (all closed)', 'settings');
@@ -210,16 +224,14 @@ for (const [w, h] of SIZES) {
 
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.
-for (const [w, h] of SIZES) {
+for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
-  test.describe(`three spots at ${size} (#59)`, () => {
+  test.describe(`three spots at ${size}${help === 'off' ? '' : ', Coach'} (#59)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
     test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
 
     test('betting, offers, a split and the results', async ({ page }) => {
-      await stubApi(page, { startCredits: 5000, settings: { ...VEGAS, handSpots: 3, playTimeout: 250 } });
-      await seedRandom(page, 8956);
-      await login(page);
+      await start(page, 8956, help, { handSpots: 3 });
       await audit(page, size, 'M1 three empty circles');
       await btn(page, '$25 chip').click();
       for (const n of [1, 2, 3]) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();

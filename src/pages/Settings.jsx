@@ -6,12 +6,13 @@ import { useNavActions } from "../hooks/useNavActions";
 import { useTheme } from "../hooks/useTheme";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
-import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, CURRENCIES, resetsTable } from "../utils/ruleCatalog";
+import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, STRATEGY_HELP, CURRENCIES, resetsTable } from "../utils/ruleCatalog";
 import { rulePresetOf } from "../utils/rulePresets";
 import { houseEdge, formatEdge } from "../utils/houseEdge";
 import { SPEED_STOPS, posToMs, msToPos, speedName, speedText } from "../utils/gameSpeed";
 import { FELTS, ACCENTS, applyTheme } from "../utils/theme";
 import { leaveGuard } from "../utils/leaveGuard";
+import { STRATEGIES } from "../utils/strategy/recommend";
 import { validateField } from "../utils/validation";
 import { ALLOWED_CHIPS } from "../utils/constants/chips";
 import { parseChipValues, formatChipValues } from "../utils/chips";
@@ -33,7 +34,7 @@ const PROFILE = ["userName", "email", "firstName", "lastName"];
 const IDENTITY = ["userName", "email"]; // changing one needs the current password
 const WRONG_PASSWORD = "Incorrect password."; // the API's words, for a wrong password and a lockout alike
 const PROFILE_FIELDS = { userName: ["Username", "username"], email: ["Email", "email"], firstName: ["First name", "given-name"], lastName: ["Last name", "family-name"] };
-const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints"];
+const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "strategyId"];
 const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
@@ -279,6 +280,12 @@ export default function Settings() {
           )}
           <Row id="tableMessages" label={text("tableMessages").label} hint={text("tableMessages").hint}>
             {TABLE_MESSAGES.map(({ value, label, hint }) => <Radio key={value} checked={draft.tableMessages === value} data-pick-messages={value} title={hint} onClick={() => edit({ tableMessages: value })}><span>{label}</span></Radio>)}
+          </Row>
+          <Row id="strategyHelp" label={text("strategyHelp").label} hint={text("strategyHelp").hint}>
+            {STRATEGY_HELP.map(({ value, label }) => <Radio key={value} checked={draft.strategyHelp === value} data-pick-help={value} onClick={() => edit({ strategyHelp: value })}><span>{label}</span></Radio>)}
+          </Row>
+          <Row id="strategyId" label={text("strategyId").label} hint={text("strategyId").hint}>
+            {Object.values(STRATEGIES).map(({ id, name }) => <Radio key={id} checked={draft.strategyId === id} data-pick-strategy={id} onClick={() => edit({ strategyId: id })}><span>{name}</span></Radio>)}
           </Row>
           <div className="pc-only">{flag("showKeyHints")}</div>
         </>)}

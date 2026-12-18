@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { GamePhases } from "../../utils/constants/gamePhases";
 import { HandStatus } from "../../utils/constants/handStatus";
 import { SurrenderOptions } from "../../utils/constants/ruleOptions";
@@ -25,9 +25,11 @@ const Icon = ({ id }) => <svg aria-hidden="true" focusable="false"><use href={`#
 // shortcut: its `aria-keyshortcuts`, and the hint shown on desktop) are decoration: the label or `name` is the accessible name. A `name` that does not hold the
 // label's words (2x) gets the label as generated content (.glyph), so axe's label-content-name-mismatch has no visible text to compare. The hotkey hint is
 // generated content too (kbd[data-text]): as real text it would count as visible label text and mismatch `name` (Deal). //
-function Key({ label, name, sub, kind = "", off = false, focus = false, icon, hotkey, bar, onClick }) {
+// `rec`: the id of the hidden "Recommended" when Coach suggests this key (#3); a dimmed key is never marked.
+function Key({ label, name, sub, kind = "", off = false, focus = false, icon, hotkey, bar, rec, onClick }) {
+  const marked = off ? undefined : rec;
   return (
-    <button type="button" className={`key ${kind}`} aria-label={name} aria-keyshortcuts={hotkey} aria-disabled={off || undefined} data-focus={focus || undefined}
+    <button type="button" className={`key ${kind}${marked ? " rec" : ""}`} aria-label={name} aria-describedby={marked} aria-keyshortcuts={hotkey} aria-disabled={off || undefined} data-focus={focus || undefined}
       onClick={off ? undefined : onClick}>
       {icon && <Icon id={icon} />}
       <span>{label}</span>
@@ -98,12 +100,14 @@ function ChipRack({ chips, chip, onTap, off }) {
 // While auto deal waits to deal or to continue, GameProvider's `autoBar` ({ type, ms, at }) gives Deal or Next hand a bar that fills over that wait (L2-4);
 // the keyboard hints show only with the `showKeyHints` setting (L2-3, the `hints` class: Dock.css).
 // Several spots (#59): a double tap and the keys 1-9 bet into `spot`, the circle selected on the table; Rebet restores every spot and 2x doubles every spot. //
-export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling = false, spot = 0 }) {
+export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling = false, spot = 0, recs = [] }) {
   const { player } = usePlayer();
   const state = useGameState();
   const { phase, hands, dealer, offers, selectedHandIndex, betCircle, betSpots, betHistory, settings, autoDealPaused, autoBar, payoutNotice, payoutNoticeOld } = state;
   const actions = useGameActions();
   const ref = useRef(null);
+  const recId = useId();
+  const rec = (move) => (recs.includes(move) ? recId : undefined); // Coach's key or keys (#3)
   const credits = player ? player.credits : 0; // a signed-out player has nothing to bet or double with
   // The betting face is up from the first moment of Next hand (#147), but nothing bets while the table shuffles or the cards are swept (END_ROUND): `wait`.
   // It is the one place that refuses a bet, so the rack, the keys 1-9, a double tap, Rebet and 2x all obey it (the bet circle gets `canBet` from GameBoard).
@@ -200,8 +204,8 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
       offers.evenMoney && { id: "evenMoney", hotkey: "E", label: "Even money", icon: "i-money", run: actions.evenMoney },
       offers.surrender && { id: "surrender", hotkey: "R", label: "Surrender", icon: "i-surrender", sub: `${money(half)} back`, run: () => actions.surrender(selectedHandIndex) },
     ].filter(Boolean);
-    rowA = open.map((o, i) => <Key key={o.id} label={o.label} icon={o.icon} sub={o.sub} kind="offer" focus={i === 0} {...bind(o.hotkey, busy || !!o.short, o.run)} />);
-    rowB = <Key label="No thanks" kind="solid big" {...bind("N", busy, actions.declineOffers)} />;
+    rowA = open.map((o, i) => <Key key={o.id} label={o.label} icon={o.icon} sub={o.sub} kind="offer" focus={i === 0} rec={rec(o.id)} {...bind(o.hotkey, busy || !!o.short, o.run)} />);
+    rowB = <Key label="No thanks" kind="solid big" rec={rec("decline")} {...bind("N", busy, actions.declineOffers)} />;
   } else if (phase === GamePhases.POST_ROUND) {
     face = "results";
     const net = roundNet(hands);
@@ -230,16 +234,16 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     const can = yours ? handActions(hands[sel], dealer, spotHands(hands, hands[sel].spot), credits, settings) : NOTHING;
     rowA = (
       <>
-        <Key label="Double" icon="i-double" {...bind("D", !can.double, () => actions.double(sel))} />
-        <Key label="Split" icon="i-split" {...bind("P", !can.split, () => actions.split(sel))} />
-        {settings.surrender !== SurrenderOptions.NONE && <Key label="Surrender" icon="i-surrender" {...bind("R", !can.surrender, () => actions.surrender(sel))} />}
+        <Key label="Double" icon="i-double" rec={rec("double")} {...bind("D", !can.double, () => actions.double(sel))} />
+        <Key label="Split" icon="i-split" rec={rec("split")} {...bind("P", !can.split, () => actions.split(sel))} />
+        {settings.surrender !== SurrenderOptions.NONE && <Key label="Surrender" icon="i-surrender" rec={rec("surrender")} {...bind("R", !can.surrender, () => actions.surrender(sel))} />}
         {settings.tripleDown && <Key label="Triple" icon="i-triple" {...bind("T", !can.triple, () => actions.triple(sel))} />}
       </>
     );
     rowB = (
       <>
-        <Key label="Stay" icon="i-stay" kind="solid big" {...bind("S", !yours, () => actions.stand(sel))} />
-        <Key label="Hit" icon="i-hit" kind="primary big" focus={phase === GamePhases.PLAYER_TURN} {...bind("H", !can.hit, () => actions.hit(sel))} />
+        <Key label="Stay" icon="i-stay" rec={rec("stand")} kind="solid big" {...bind("S", !yours, () => actions.stand(sel))} />
+        <Key label="Hit" icon="i-hit" rec={rec("hit")} kind="primary big" focus={phase === GamePhases.PLAYER_TURN} {...bind("H", !can.hit, () => actions.hit(sel))} />
       </>
     );
   }
@@ -252,6 +256,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
         <div className="dock-row">{rowA}</div>
         <div className="dock-row">{rowB}</div>
       </div>
+      {recs.length > 0 && <span id={recId} hidden>Recommended</span>}
     </footer>
   );
 }

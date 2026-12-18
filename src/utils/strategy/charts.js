@@ -60,11 +60,14 @@ const EARLY_ACE = [0, 1, 2, 7, 8, 9, 10, 11, 12, 25, 28, 29, PAIR_8]; // hard 5-
 const NO_SURRENDER = { R: "H", r: "S", q: "P" };
 const OR_SURRENDER = { H: "R", S: "r", P: "q" };
 
-export function basicChart({ deckCount, dealerHitsSoft17, doubleAfterSplit, dealerHoleBehaviour, noHoleCardLoss, surrender }) {
+// A dealer blackjack takes added stakes only with no peek and noHoleCardLoss "all"; only then does a missing peek change the play.
+export const blackjackTakesAll = ({ dealerHoleBehaviour, noHoleCardLoss }) => dealerHoleBehaviour !== DealerHoleOptions.US_PEEK && noHoleCardLoss === NoHoleCardLoss.ALL;
+
+export function basicChart(settings) {
+  const { deckCount, dealerHitsSoft17, doubleAfterSplit, surrender } = settings;
   const table = 2 * Math.min(deckCount, 3) - 2 + (dealerHitsSoft17 ? 0 : 1);
   const rows = ROWS.map((line) => line.split(" ")[table]);
-  // Only when a dealer blackjack takes added stakes does a missing peek change the play.
-  const european = dealerHoleBehaviour !== DealerHoleOptions.US_PEEK && noHoleCardLoss === NoHoleCardLoss.ALL;
+  const european = blackjackTakesAll(settings);
   const early = surrender === SurrenderOptions.EARLY || surrender === SurrenderOptions.EARLY_NO_ACE;
 
   const surrenders = (r, c, move) => {

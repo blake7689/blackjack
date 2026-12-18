@@ -118,6 +118,17 @@ describe("decisions", () => {
     expect(run(offering, { type: "TAKE_INSURANCE", credits: 1 })).toBe(offering);
   });
 
+  it("does not log declining insurance that could not be paid, but still logs the offers that were a choice", () => {
+    const offered = dealt(["10", "A", "6", "7"], { rules: { surrender: "early" } });
+    const broke = run(offered, { type: "DECLINE_OFFERS", credits: 4 });
+    expect(broke.decisions.map((d) => d.offer)).toEqual(["surrender"]);
+    expect(run(offered, { type: "DECLINE_OFFERS", credits: 5 }).decisions.map((d) => d.offer)).toEqual(["insurance", "surrender"]);
+    expect(run(offered, { type: "DECLINE_OFFERS", credits: undefined }).decisions.map((d) => d.offer)).toEqual(["insurance", "surrender"]); // unknown = affordable
+    const only = run(dealt(["10", "A", "6", "7"], { rules: { surrender: "none" } }), { type: "DECLINE_OFFERS", credits: 0 });
+    expect(only.decisions).toEqual([]);
+    expect(only.phase).toBe(GamePhases.PEEK);
+  });
+
   it("keeps each spot's tag, and counts the split limit per spot", () => {
     let s = dealt(["8", "9", "10", "8", "9", "7", "3"], { bets: [10, 10], rules: { maxSplitHands: 2 } });
     const [a, b] = s.hands.map((h) => h.tag);
@@ -144,6 +155,43 @@ describe("decisions", () => {
     expect(s.strategy).toBe(custom);
     expect(run(s, { type: "RESET_GAME", shoe: stackedShoe(["2"]), phase: GamePhases.PRE_DEAL }).strategy).toBe(custom);
     expect(run(s, { type: "SIGN_OUT" })).toMatchObject({ strategy: STRATEGIES.basic, decisions: [] });
+  });
+});
+
+describe("session accuracy", () => {
+  // Stands on 16 against a ten (a miss with no surrender) and runs the round to its settle.
+  const playToSettle = (s) => {
+    let next = act(s, "STAND");
+    while (nextAutoAction(next)) next = run(next, { type: nextAutoAction(next) });
+    return next;
+  };
+  const miss = () => playToSettle(dealt(["10", "10", "6", "7"], { rules: { surrender: "none" } }));
+
+  it("adds the round's graded choices at the settle, whatever the help mode", () => {
+    expect(initialGameState.session).toEqual({ decisions: 0, misses: 0 });
+    const s = miss();
+    expect(s.settings.strategyHelp).toBe("off");
+    expect(s.session).toEqual({ decisions: 1, misses: 1 });
+  });
+
+  it("keeps counting across rounds and table resets, and is cleared by sign-out", () => {
+    const first = miss();
+    const table = run(first, { type: "CONTINUE" }, { type: "END_ROUND" });
+    expect(table.session).toEqual({ decisions: 1, misses: 1 });
+    const reset = run(table, { type: "RESET_GAME", shoe: stackedShoe(["10", "10", "9", "7"]), phase: GamePhases.PRE_DEAL });
+    expect(reset.session).toEqual({ decisions: 1, misses: 1 });
+    let again = run(reset, { type: "ADD_BET", amount: 10 }, { type: "DEAL" });
+    again = again.pendingBets.reduce((acc, { seq }) => run(acc, { type: "BET_CONFIRMED", seq }), again);
+    again = playToSettle(run(again, { type: "DEAL_DONE" }));
+    expect(again.session).toEqual({ decisions: 2, misses: 1 }); // standing on 19 is right
+    expect(run(again, { type: "SIGN_OUT" }).session).toEqual({ decisions: 0, misses: 0 });
+  });
+
+  it("is not touched by a grading failure, and the settle still goes out", () => {
+    const s = miss();
+    const broken = gameReducer({ ...s, strategy: null }, { type: "FINISH_RESULTS" });
+    expect(broken.session).toBe(s.session);
+    expect(broken.creditEvents.at(-1)).toMatchObject({ kind: "settle" });
   });
 });
 
@@ -177,6 +225,37 @@ describe("round summary on the settle event", () => {
       { a: "decline", want: "decline", cell: "insurance" }, { a: "surrender", want: "surrender", cell: "h16vA" },
     ] });
     expect(settleOf(r.state).amount).toBe(95);
+  });
+
+  it("does not count a hand whose stake was refused, and marks it in the detail", () => {
+    const { state } = bigRound();
+    const hands = state.hands.map((h, i) => (i === 3 ? { ...h, bet: 0, payout: 0 } : h)); // spot 3 refused
+    const round = settleOf(gameReducer({ ...state, hands }, { type: "FINISH_RESULTS" })).round;
+    expect(round).toMatchObject({ spots: 2, hands: 3, wins: 2, losses: 0, pushes: 1, decisions: 8 });
+    expect(round.detail.hands[3]).toMatchObject({ result: "refused", payout: 0, d: [{ a: "decline" }, { a: "surrender" }] });
+  });
+
+  it("a refused split stake: the split-off hand is not counted and reads refused", () => {
+    const r = playRound({ cards: ["8", "10", "8", "7", "10", "3"], rules: vegas, actions: ["split", "stand", "stand"], refuse: [1] });
+    expect(r.hands.map((h) => h.bet)).toEqual([10, 0]);
+    const round = settleOf(r.state).round;
+    expect(round).toMatchObject({ spots: 1, hands: 1, wins: 1, losses: 0, pushes: 0, decisions: 3 });
+    expect(round.detail.hands[1]).toMatchObject({ stake: 0, result: "refused", payout: 0 });
+    expect(round.detail.hands[1].d).toHaveLength(1);
+  });
+
+  it("a refused spot stake: its spot is not counted", () => {
+    const r = playRound({ cards: ["10", "10", "10", "8", "9", "7"], bets: [10, 10], rules: vegas, refuse: [1] });
+    const round = settleOf(r.state).round;
+    expect(round).toMatchObject({ spots: 1, hands: 1, wins: 1 });
+    expect(round.detail.hands.map((h) => h.result)).toEqual([HandResult.WIN, "refused"]);
+  });
+
+  it("a refused double keeps the hand counted at its first stake", () => {
+    const r = playRound({ cards: ["6", "10", "5", "7", "king"], rules: vegas, actions: ["double"], refuse: [1] });
+    const round = settleOf(r.state).round;
+    expect(round).toMatchObject({ hands: 1, wins: 1 });
+    expect(round.detail.hands[0]).toMatchObject({ stake: 10, result: HandResult.WIN });
   });
 
   it("stays under 8000 characters for 3 spots and 12 hands, each hit to the end", () => {
