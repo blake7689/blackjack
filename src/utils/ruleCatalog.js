@@ -1,6 +1,6 @@
 import { DealerHoleOptions } from "./constants/dealerHoleOptions";
 import { BlackjackPayouts, DoubleOn, NoHoleCardLoss, SurrenderOptions } from "./constants/ruleOptions";
-import { RESET_SETTINGS, SETTING_RANGES } from "./gameReducer";
+import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { isEU, bjPaysWithoutPeek } from "./blackjackLogic";
 import { edgeDelta } from "./houseEdge";
 

@@ -6,7 +6,7 @@ import { usePlayer } from "../../hooks/usePlayer";
 import { useGameState, useGameActions } from "../../hooks/useGame";
 import { useLanded } from "../../hooks/useLanded";
 import { useNavActions } from "../../hooks/useNavActions";
-import { cardsRemaining } from "../../utils/cards";
+import { cardsRemaining, shownTrueCount } from "../../utils/cards";
 import { reducedMotion } from "../../utils/cardAnimation";
 import { money, signed } from "../../utils/money";
 import { FELTS } from "../../utils/theme";
@@ -94,7 +94,7 @@ function Count() {
   const { has } = useLanded(onTable); // subscribes to landings
   const flying = onTable.filter((c) => !has(c.id));
   const running = runningCount - flying.reduce((sum, c) => sum + c.count, 0);
-  const trueCount = Math.round(running / Math.max(1, (cardsRemaining(shoe) + flying.length) / 52));
+  const trueCount = shownTrueCount(running, cardsRemaining(shoe) + flying.length);
   return (
     <div className="count" role="group" aria-label="Card count" title="Hi-Lo running count, and the true count (running count per deck left in the shoe)">
       <span><i>Count</i><b className="num">{signedFigure(running)}</b></span>
