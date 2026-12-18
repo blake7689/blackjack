@@ -90,9 +90,13 @@ export function cardsRemaining(shoe) {
   return shoe.filter((c) => c.type === "card").length;
 }
 
-// Running count per deck left in the shoe (at least one deck) //
+// Running count per deck left (at least one deck), rounded: the figure the table shows and the strategy compares with //
+export function shownTrueCount(runningCount, cardsLeft) {
+  return Math.round(runningCount / Math.max(1, cardsLeft / 52));
+}
+
 export function trueCount(runningCount, shoe) {
-  return Math.round(runningCount / Math.max(1, cardsRemaining(shoe) / 52));
+  return shownTrueCount(runningCount, cardsRemaining(shoe));
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////

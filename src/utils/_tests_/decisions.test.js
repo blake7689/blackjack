@@ -1,0 +1,214 @@
+// The decision log, the active strategy and the round summary on the settle event (#3 phase 1; criterion 4).
+import { describe, it, expect } from "vitest";
+import { gameReducer, initialGameState, nextAutoAction } from "../gameReducer";
+import { RULE_PRESETS } from "../rulePresets";
+import { STRATEGIES } from "../strategy/recommend";
+import { GamePhases } from "../constants/gamePhases";
+import { stackedShoe, outOfCards, playRound, HandResult } from "./stackedShoe";
+
+const run = (state, ...actions) => actions.reduce((s, a) => gameReducer(s, { refill: outOfCards, credits: 1000, ...a }), state);
+const vegas = RULE_PRESETS.Vegas;
+// A dealt round on the Vegas rules (plus `rules`), past the deal step. Cards: each spot's first, up, each spot's second, hole.
+function dealt(codes, { rules = {}, bets = [10] } = {}) {
+  let s = run(initialGameState, { type: "START_GAME", shoe: stackedShoe(codes) });
+  s = run(s, { type: "SET_SETTING", values: { ...vegas, handSpots: bets.length, ...rules } });
+  bets.forEach((amount, spot) => { s = run(s, { type: "ADD_BET", amount, spot }); });
+  s = run(s, { type: "DEAL" });
+  s = s.pendingBets.reduce((acc, { seq }) => run(acc, { type: "BET_CONFIRMED", seq }), s);
+  return run(s, { type: "DEAL_DONE" });
+}
+const act = (s, type, more) => run(s, { type, handIdx: s.selectedHandIndex, ...more });
+const brief = (s) => s.decisions.map(({ tag, spot, phase, offer, action, ranks, up }) => ({ tag, spot, phase, ...(offer && { offer }), action, ranks: ranks.join(" "), up }));
+
+describe("decisions", () => {
+  it("logs hit and stand, with the hand as it was and the count before the draw", () => {
+    let s = dealt(["2", "3", "4", "10", "5"]);
+    const tag = s.hands[0].tag;
+    s = act(s, "HIT");
+    s = act(s, "STAND");
+    expect(brief(s)).toEqual([
+      { tag, spot: 0, phase: "play", action: "hit", ranks: "2 4", up: "3" },
+      { tag, spot: 0, phase: "play", action: "stand", ranks: "2 4 5", up: "3" },
+    ]);
+    expect(s.decisions.map((d) => d.tc)).toEqual([3, 4]); // 2, 3 and 4 seen at the hit; the 5 too at the stand
+    expect(s.decisions[0].legal).toEqual({ hit: true, double: true, triple: true, split: false, surrender: true });
+    expect(s.decisions[1].legal).toMatchObject({ double: false, surrender: false });
+  });
+
+  it("records what was affordable", () => {
+    const s = act(dealt(["6", "10", "5", "7"]), "STAND", { credits: 5 });
+    expect(s.decisions[0].legal).toMatchObject({ double: false, triple: false });
+  });
+
+  it("logs a face-down double as double, never showing the hidden card", () => {
+    const s = act(dealt(["6", "10", "5", "7", "king"], { rules: { doubleFaceDown: true } }), "DOUBLE");
+    expect(brief(s)).toEqual([expect.objectContaining({ action: "double", ranks: "6 5" })]);
+    expect(JSON.stringify(s.decisions)).not.toContain("king");
+    expect(s.phase).toBe(GamePhases.DEALER_TURN);
+  });
+
+  it("logs triple and surrender", () => {
+    expect(brief(act(dealt(["6", "10", "5", "7", "2", "3", "4"], { rules: { tripleDown: true } }), "TRIPLE"))[0].action).toBe("triple");
+    expect(brief(act(dealt(["10", "10", "6", "7"]), "SURRENDER"))[0]).toMatchObject({ phase: "play", action: "surrender", ranks: "10 6" });
+  });
+
+  it("logs a split once, then each split hand under its own tag; the split card is not a decision", () => {
+    let s = dealt(["8", "10", "8", "7", "10", "3"]);
+    const first = s.hands[0].tag;
+    s = act(s, "SPLIT");
+    s = act(s, "STAND");
+    expect(nextAutoAction(s)).toBe("DEAL_SPLIT_CARD");
+    s = run(s, { type: "DEAL_SPLIT_CARD" });
+    s = act(s, "STAND");
+    const second = s.hands[1].tag;
+    expect(second).not.toBe(first);
+    expect(brief(s).map(({ tag, action, ranks }) => [tag, action, ranks])).toEqual([[first, "split", "8 8"], [first, "stand", "8 10"], [second, "stand", "8 3"]]);
+    expect(s.decisions.map((d) => d.legal.split)).toEqual([true, false, false]);
+  });
+
+  it("split aces get their card and stand by themselves: only the split is logged", () => {
+    let s = act(dealt(["A", "10", "A", "7", "9", "8"]), "SPLIT");
+    while (nextAutoAction(s) === "DEAL_SPLIT_CARD") s = run(s, { type: "DEAL_SPLIT_CARD" });
+    expect(s.phase).toBe(GamePhases.DEALER_TURN);
+    expect(brief(s).map((d) => d.action)).toEqual(["split"]);
+  });
+
+  it("a dead split ace finished by the hand limit is not a decision", () => {
+    let s = act(dealt(["A", "10", "A", "7", "A", "8"], { rules: { resplitAces: true, maxSplitHands: 2 } }), "SPLIT");
+    s = run(s, { type: "DEAL_SPLIT_CARD" });
+    expect(s.phase).toBe(GamePhases.DEALER_TURN);
+    expect(s.decisions).toHaveLength(1);
+  });
+
+  it("a hand that reaches 21 stands by itself; a dealt blackjack asks nothing", () => {
+    const s = act(dealt(["10", "10", "5", "7", "6"]), "HIT");
+    expect(s.phase).toBe(GamePhases.DEALER_TURN);
+    expect(s.decisions).toHaveLength(1);
+    expect(dealt(["A", "10", "K", "7"]).decisions).toEqual([]);
+  });
+
+  it("logs No thanks once per open offer, and nothing for the peek", () => {
+    let s = dealt(["10", "A", "6", "7"], { rules: { surrender: "early" } });
+    expect(s.offers).toMatchObject({ insurance: true, surrender: true });
+    s = run(s, { type: "DECLINE_OFFERS" });
+    expect(brief(s)).toEqual([
+      expect.objectContaining({ phase: "offer", offer: "insurance", action: "decline", ranks: "10 6", up: "ace" }),
+      expect.objectContaining({ phase: "offer", offer: "surrender", action: "decline" }),
+    ]);
+    expect(s.phase).toBe(GamePhases.PEEK);
+    expect(run(s, { type: "PEEK" }).decisions).toBe(s.decisions);
+  });
+
+  it("logs insurance, even money and early surrender at the offers", () => {
+    const insured = run(dealt(["10", "A", "6", "7"]), { type: "TAKE_INSURANCE" });
+    expect(brief(insured)).toEqual([expect.objectContaining({ phase: "offer", offer: "insurance", action: "insurance" })]);
+    const even = run(dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } }), { type: "EVEN_MONEY" });
+    expect(brief(even)).toEqual([expect.objectContaining({ phase: "offer", offer: "evenMoney", action: "evenMoney", ranks: "ace king" })]);
+    const gaveUp = run(dealt(["10", "K", "6", "7"], { rules: { surrender: "early" } }), { type: "SURRENDER" });
+    expect(brief(gaveUp)).toEqual([expect.objectContaining({ phase: "offer", offer: "surrender", action: "surrender", up: "king" })]);
+  });
+
+  it("adds nothing for a refused or guarded action", () => {
+    const playing = dealt(["10", "10", "6", "7"], { rules: { surrender: "none" } });
+    for (const type of ["SPLIT", "SURRENDER", "TRIPLE", "TAKE_INSURANCE", "EVEN_MONEY", "DECLINE_OFFERS"]) expect(act(playing, type)).toBe(playing);
+    expect(act(playing, "DOUBLE", { credits: 0 })).toBe(playing);
+    expect(run(playing, { type: "STAND", handIdx: 1 })).toBe(playing);
+    const offering = dealt(["10", "A", "6", "7"], { rules: { surrender: "none" } });
+    for (const type of ["EVEN_MONEY", "SURRENDER", "HIT", "STAND"]) expect(act(offering, type)).toBe(offering);
+    expect(run(offering, { type: "TAKE_INSURANCE", credits: 1 })).toBe(offering);
+  });
+
+  it("keeps each spot's tag, and counts the split limit per spot", () => {
+    let s = dealt(["8", "9", "10", "8", "9", "7", "3"], { bets: [10, 10], rules: { maxSplitHands: 2 } });
+    const [a, b] = s.hands.map((h) => h.tag);
+    s = act(s, "SPLIT"); // spot 1 draws the 3 (hand 8,3)
+    s = act(s, "STAND");
+    s = gameReducer(s, { type: "DEAL_SPLIT_CARD", refill: () => stackedShoe(["2", "2", "2"]) });
+    s = act(s, "STAND");
+    s = act(s, "STAND");
+    expect(s.decisions.map((d) => [d.spot, d.legal.split])).toEqual([[0, true], [0, false], [0, false], [1, true]]);
+    expect(s.decisions.at(-1).tag).toBe(b);
+    expect(s.decisions[0].tag).toBe(a);
+  });
+
+  it("is emptied for the next round, and SET_STRATEGY lasts until sign-out", () => {
+    const custom = { ...STRATEGIES["basic-dev"], id: "mine" };
+    expect(initialGameState.strategy).toBe(STRATEGIES.basic);
+    let s = run(dealt(["10", "10", "9", "7"]), { type: "SET_STRATEGY", strategy: custom });
+    s = act(s, "STAND");
+    while (nextAutoAction(s)) s = run(s, { type: nextAutoAction(s) });
+    expect(s.phase).toBe(GamePhases.POST_ROUND);
+    expect(s.decisions).toHaveLength(1);
+    s = run(s, { type: "CONTINUE" }, { type: "END_ROUND" });
+    expect(s.decisions).toEqual([]);
+    expect(s.strategy).toBe(custom);
+    expect(run(s, { type: "RESET_GAME", shoe: stackedShoe(["2"]), phase: GamePhases.PRE_DEAL }).strategy).toBe(custom);
+    expect(run(s, { type: "SIGN_OUT" })).toMatchObject({ strategy: STRATEGIES.basic, decisions: [] });
+  });
+});
+
+describe("round summary on the settle event", () => {
+  const settleOf = (s) => s.creditEvents.filter((e) => e.kind === "settle").at(-1);
+  // Spot 1 splits eights and doubles the second hand, spot 2 doubles 11, spot 3 surrenders 16; only spot 1 insures. Dealer soft 18.
+  const bigRound = () => playRound({
+    cards: ["8", "5", "10", "A", "8", "6", "6", "7", "10", "3", "9", "10"],
+    bets: [10, 10, 10],
+    rules: vegas,
+    offers: ["take_insurance"],
+    spotActions: { 0: ["split", "stand", "double"], 1: ["double"], 2: ["surrender"] },
+  });
+
+  it("has the history API's shape for a 3-spot round with a split, double, insurance and surrender", () => {
+    const r = bigRound();
+    const round = settleOf(r.state).round;
+    const [a, c, d, e] = round.detail.hands;
+    expect(round).toEqual({
+      v: 1, shoeSeq: r.state.shoeSeq, preset: "Vegas", spots: 3, hands: 4, wins: 2, losses: 1, pushes: 1, blackjacks: 0, decisions: 8, misses: 2,
+      detail: { dealer: { cards: ["A♥", "7♥"], total: 18 }, hands: [a, c, d, e], tc: 0 },
+    });
+    expect(a).toEqual({ spot: 0, cards: ["8♥", "10♥"], stake: 10, insurance: 5, result: HandResult.PUSH, payout: 10, d: [
+      { a: "insurance", want: "decline", cell: "insurance" }, { a: "split", want: "surrender", cell: "p8vA" }, { a: "stand", want: "stand", cell: "h18vA" },
+    ] });
+    expect(c).toEqual({ spot: 0, cards: ["8♥", "3♥", "9♥"], stake: 20, insurance: 0, result: HandResult.WIN, payout: 40, d: [{ a: "double", want: "double", cell: "h11vA" }] });
+    expect(d).toEqual({ spot: 1, cards: ["5♥", "6♥", "10♥"], stake: 20, insurance: 0, result: HandResult.WIN, payout: 40, d: [
+      { a: "decline", want: "decline", cell: "insurance" }, { a: "double", want: "double", cell: "h11vA" },
+    ] });
+    expect(e).toEqual({ spot: 2, cards: ["10♥", "6♥"], stake: 10, insurance: 0, result: HandResult.SURRENDER, payout: 5, d: [
+      { a: "decline", want: "decline", cell: "insurance" }, { a: "surrender", want: "surrender", cell: "h16vA" },
+    ] });
+    expect(settleOf(r.state).amount).toBe(95);
+  });
+
+  it("stays under 8000 characters for 3 spots and 12 hands, each hit to the end", () => {
+    const spotCards = ["8", "8", ...Array(20).fill("2")];
+    const turns = ["split", "split", "split", ...Array(4).fill(["hit", "hit", "hit", "hit", "stand"]).flat()];
+    const r = playRound({
+      cards: ["8", "8", "8", "6", "8", "8", "8", "10", ...spotCards, ...spotCards, ...spotCards, "2", "2"],
+      bets: [10, 10, 10], rules: vegas, spotActions: { 0: [...turns], 1: [...turns], 2: [...turns] },
+    });
+    const round = settleOf(r.state).round;
+    expect(round).toMatchObject({ spots: 3, hands: 12, decisions: 69 });
+    expect(round.detail.hands.every((h) => h.cards.length === 6)).toBe(true);
+    expect(JSON.stringify(round).length).toBeLessThan(8000);
+  });
+
+  // FINISH_RESULTS again on the finished round, with something about it changed.
+  const finish = (state, patch) => settleOf(gameReducer({ ...state, ...patch }, { type: "FINISH_RESULTS" }));
+
+  it("is left off above 8000 characters, and the settle still carries the same amount", () => {
+    const { state } = bigRound();
+    const size = (n) => ({ shoeSeq: "x".repeat(n) });
+    const spare = 8000 - JSON.stringify(finish(state, size(0)).round).length;
+    expect(JSON.stringify(finish(state, size(spare)).round)).toHaveLength(8000);
+    const over = finish(state, size(spare + 1));
+    expect(over).not.toHaveProperty("round");
+    expect(over).toMatchObject({ kind: "settle", amount: 95 });
+  });
+
+  it("is left off when building it fails, and the settle still goes out", () => {
+    const { state } = bigRound();
+    const event = finish(state, { strategy: null });
+    expect(event).not.toHaveProperty("round");
+    expect(event).toMatchObject({ kind: "settle", amount: 95 });
+  });
+});

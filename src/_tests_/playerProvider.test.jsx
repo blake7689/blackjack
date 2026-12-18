@@ -1863,3 +1863,13 @@ describe("multi-hand (#59): several alreadyDeducted bets from one deal", () => {
     expect(ctx.getCredits()).toBe(490);
   });
 });
+
+describe("the round summary on a settle event (#3)", () => {
+  it("is not sent yet: the ledger gets the amount and the request id only", async () => {
+    const { ctx } = await signedIn();
+    engine.settleRound.mockResolvedValue({ credits: 1020 });
+    act(() => ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 20, round: { v: 1 } }, vi.fn()));
+    await settleQueue();
+    expect(engine.settleRound.mock.calls).toEqual([[20, expect.stringMatching(UUID)]]);
+  });
+});

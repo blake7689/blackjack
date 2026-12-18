@@ -3,10 +3,16 @@ import { HandStatus } from "./constants/handStatus";
 import { HandResult } from "./constants/handResult";
 import { DealerHoleOptions } from "./constants/dealerHoleOptions";
 import { BlackjackPayouts, DoubleOn, NoHoleCardLoss, SurrenderOptions } from "./constants/ruleOptions";
-import { canHit, canSplit, canDouble, canSurrender, cents, insuranceStake, spotHands } from "./blackjackLogic";
+import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranceStake, spotHands } from "./blackjackLogic";
+import { cardsRemaining, shownTrueCount } from "./cards";
+import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
+import { STRATEGIES } from "./strategy/recommend";
+import { roundSummary } from "./strategy/roundSummary";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
 import { money } from "./money";
 import * as engine from "./gameEngine";
+
+export { RESET_SETTINGS, SETTING_RANGES };
 
 // All round state lives here. The reducer is pure apart from `refill`/`shoe` values passed in on actions,
 // so React may call it twice (StrictMode) and get the same result. GameProvider owns the timers and credits.
@@ -85,15 +91,10 @@ export const initialGameState = {
   autoDealBroke: false, // `notice` says the rebet was unaffordable, so a later refused payout must keep saying it (#207)
   brokeRebet: 0, // the amount it named (handSpots may change before that refusal arrives); read only while autoDealBroke
   autoDealPending: false, // a rebet is on the table and the automatic DEAL step is armed
+  decisions: [], // this round's choices, one entry each (logDecisions); automatic steps add none
+  strategy: STRATEGIES.basic, // the active strategy record (SET_STRATEGY); SIGN_OUT puts basic back
+  betTc: 0, // the shown true count the round was bet at
 };
-
-// Changing these settings deals a new shoe and resets the table. //
-export const RESET_SETTINGS = ["deckCount", "includeCutCard", "dealerHoleBehaviour", "blackJackOnSplit",
-  "dealerDrawsOnceOn21", "dealerDrawsOnPlayerBlackjack", "dealerDrawsOnPlayerBust", "blackjackPaysImmediately", "maxSplitHands",
-  "dealerHitsSoft17", "blackjackPayout", "doubleOn", "doubleAfterSplit", "resplitAces", "hitSplitAces", "noHoleCardLoss", "surrender", "insurance", "splitDeal"];
-
-// Allowed ranges for number settings (the Settings page uses them too). maxSplitHands 0 = unlimited.
-export const SETTING_RANGES = { handSpots: [1, 3], deckCount: [1, 8], playTimeout: [250, 5000], maxSplitHands: [2, 4], autoDealDelay: [0, 10000], soundVolume: [0, 100] };
 
 // Saved settings carry a version (`v`). Version 2 (#91) added the table rules above, version 3 added surrender, version 4
 // insurance, version 5 splitDeal; every save before that is `v: 1`. A missing rule key in an older object gets today's behaviour from
@@ -160,6 +161,7 @@ const emptyRound = {
   notice: null,
   refusedSpots: [],
   autoDealBroke: false,
+  decisions: [],
 };
 
 const total = (amounts) => cents(amounts.reduce((sum, a) => sum + a, 0));
@@ -186,7 +188,8 @@ const refusedAndBroke = (payout, rebet) => `${money(payout)} payout refused, not
 //           again when the answer comes (null for the opening bet). Until the server answers it sits in pendingBets.
 //           side: "insurance" tells a refused insurance bet from a refused double or split, and side: "spot" a refused bet of a further
 //           spot at the deal (the API has no such field).
-//   settle: the round's payout for the server ledger ({ amount }, sent even when 0 to close the round)
+//   settle: the round's payout for the server ledger ({ amount }, sent even when 0 to close the round; { round } is its summary,
+//           optional and not sent yet)
 function credit(state, event) {
   const creditSeq = state.creditSeq + 1;
   const pending = event.kind === "bet" ? [{ seq: creditSeq, handTag: event.handTag, amount: event.amount, newRound: event.newRound, ...(event.side && { side: event.side }) }] : [];
@@ -354,6 +357,42 @@ function playerAction(state, action) {
   return countSeen(advance(split, hands, handIdx), refilled);
 }
 
+const DECISIONS = { HIT: "hit", STAND: "stand", DOUBLE: "double", TRIPLE: "triple", SPLIT: "split", SURRENDER: "surrender", TAKE_INSURANCE: "insurance", EVEN_MONEY: "evenMoney" };
+
+// One entry per choice the player made (`after` is a new state only when the guards passed; "No thanks" is one per offer it closes).
+// All of it is read from `before`, as the player saw it: the count before the action's draw, and no hidden card.
+function logDecisions(before, after, action) {
+  if (after === before) return after;
+  const hand = before.hands[before.selectedHandIndex];
+  const offering = before.phase === GamePhases.OFFERS;
+  const name = DECISIONS[action.type];
+  const entry = {
+    tag: hand.tag,
+    spot: hand.spot,
+    phase: offering ? "offer" : "play",
+    ranks: hand.cards.map((c) => c.rank),
+    up: before.dealer.cards[0].rank,
+    tc: shownTrueCount(before.runningCount, cardsRemaining(before.shoe)),
+    // credits unknown = affordable, like offersAtDeal
+    legal: handActions(hand, before.dealer, spotHands(before.hands, hand.spot), action.credits ?? Infinity, before.settings),
+  };
+  const offers = name ? [name] : ["insurance", "evenMoney", "surrender"].filter((offer) => before.offers[offer]);
+  const made = offering ? offers.map((offer) => ({ ...entry, offer, action: name ?? "decline" })) : [{ ...entry, action: name }];
+  return { ...after, decisions: [...after.decisions, ...made] };
+}
+
+const ROUND_LIMIT = 8000; // characters: more than the history API stores
+
+// The summary rides on the settle event and must never change or block the payout: too big or failing, the event goes without it.
+function roundFor(state) {
+  try {
+    const round = roundSummary(state);
+    return JSON.stringify(round).length > ROUND_LIMIT ? undefined : round;
+  } catch {
+    return undefined;
+  }
+}
+
 // The automatic step for a split-off hand that waits for its second card (splitDeal "one"): deal it, then carry on as after any action. //
 function dealSplitCard(state, action) {
   const idx = state.selectedHandIndex;
@@ -373,6 +412,9 @@ export function gameReducer(state, action) {
 
     case "RESET_GAME":
       return { ...resetTable(state, action.shoe, action.phase), autoDealPaused: false };
+
+    case "SET_STRATEGY":
+      return { ...state, strategy: action.strategy };
 
     case "SIGN_OUT": // no credit event: the chips on the table leave with the player (#195); both counters are remembered outside this state, so they never restart
       return { ...initialGameState, settings: state.settings, creditSeq: state.creditSeq, shoeSeq: state.shoeSeq };
@@ -439,6 +481,7 @@ export function gameReducer(state, action) {
         refusedPayout: 0,
         payoutNoticeOld: false,
         autoDealPending: false,
+        betTc: shownTrueCount(state.runningCount, cardsRemaining(state.shoe)),
         phase: GamePhases.DEALING, // DEAL_DONE picks the next phase once the cards have been on the table for a step
       };
       // The chips already left the shown balance; this stakes them on the server, one bet per spot in table order: the first opens the round.
@@ -457,7 +500,7 @@ export function gameReducer(state, action) {
     case "TAKE_INSURANCE":
     case "EVEN_MONEY":
     case "DECLINE_OFFERS":
-      return offerAction(state, action);
+      return logDecisions(state, offerAction(state, action), action);
 
     case "PEEK": {
       if (state.phase !== GamePhases.PEEK) return state;
@@ -470,13 +513,13 @@ export function gameReducer(state, action) {
     case "DOUBLE":
     case "TRIPLE":
     case "SPLIT":
-      return playerAction(state, action);
+      return logDecisions(state, playerAction(state, action), action);
 
     case "DEAL_SPLIT_CARD":
       return dealSplitCard(state, action);
 
     case "SURRENDER":
-      return state.phase === GamePhases.OFFERS ? offerAction(state, action) : playerAction(state, action);
+      return logDecisions(state, state.phase === GamePhases.OFFERS ? offerAction(state, action) : playerAction(state, action), action);
 
     case "DEALER_REVEAL": {
       const dealer = engine.revealDealerHole(state.dealer, state.dealerHole);
@@ -553,7 +596,8 @@ export function gameReducer(state, action) {
     case "FINISH_RESULTS": {
       // Always settle, even a total loss, so the server closes the round.
       const payout = cents(state.hands.reduce((sum, h) => sum + h.payout, 0));
-      return credit({ ...state, phase: GamePhases.POST_ROUND }, { kind: "settle", amount: payout });
+      const round = roundFor(state);
+      return credit({ ...state, phase: GamePhases.POST_ROUND }, { kind: "settle", amount: payout, ...(round && { round }) });
     }
 
     case "CONTINUE":

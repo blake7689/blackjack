@@ -61,7 +61,7 @@ function setup({ signedIn = false, answer = () => "confirmed", path = "/game", c
   return { ctx, player, ...utils };
 }
 
-const events = (player) => player.applyCreditEvent.mock.calls.map(([e]) => { const copy = { ...e }; delete copy.seq; return copy; });
+const events = (player) => player.applyCreditEvent.mock.calls.map(([e]) => { const copy = { ...e }; delete copy.seq; delete copy.round; return copy; });
 const tick = () => act(() => { vi.advanceTimersByTime(1000); });
 
 beforeEach(() => {
@@ -1993,5 +1993,19 @@ describe("GameProvider multi-hand (#59)", () => {
     expect(ctx.state.phase).toBe(DEALING);
     expect(ctx.state.hands.map((h) => [h.spot, h.bet])).toEqual([[0, 10], [2, 15]]);
     expect(bets(player).slice(-2).map((b) => [b.amount, b.newRound])).toEqual([[10, true], [15, false]]);
+  });
+});
+
+describe("decision log through the provider (#3)", () => {
+  it("passes the credits at the moment of each choice, so the log records what was affordable", () => {
+    shoes.push(stackedShoe(["6", "10", "5", "7", "2"]));
+    const { ctx } = setup({ credits: 15 }); // 5 left after the bet: no double
+    act(() => ctx.actions.startGame());
+    act(() => ctx.actions.addBet(10));
+    act(() => ctx.actions.deal());
+    tick();
+    act(() => ctx.actions.hit(0));
+    act(() => ctx.actions.stand(0));
+    expect(ctx.state.decisions.map((d) => [d.action, d.legal.double])).toEqual([["hit", false], ["stand", false]]);
   });
 });

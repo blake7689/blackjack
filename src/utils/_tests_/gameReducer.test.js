@@ -10,7 +10,7 @@ const started = (cards) => run(initialGameState, { type: "START_GAME", shoe: sta
 // These scenarios predate splitDeal (#133): they play the old rule, both split hands dealt at once.
 const dealing = (cards, bet = 10) => run(started(cards), { type: "SET_SETTING", key: "splitDeal", value: "both" }, { type: "ADD_BET", amount: bet }, { type: "DEAL" });
 const dealt = (cards, bet = 10) => run(dealing(cards, bet), { type: "DEAL_DONE" });
-const withoutSeq = (e) => { const copy = { ...e }; delete copy.seq; delete copy.handTag; return copy; };
+const withoutSeq = (e) => { const copy = { ...e }; delete copy.seq; delete copy.handTag; delete copy.round; return copy; };
 const events = (s) => s.creditEvents.map(withoutSeq);
 const local = (amount) => ({ kind: "local", amount });
 const bet = (amount, newRound, alreadyDeducted) => ({ kind: "bet", amount, newRound, alreadyDeducted });

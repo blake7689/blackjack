@@ -502,7 +502,7 @@ describe("U6.8: face-down double (doubleFaceDown, #66)", () => {
   const rules = { doubleFaceDown: true };
   const faceDown = (opts) => playRound({ rules, actions: ["double"], ...opts });
   // The money the server sees: the deal's stake, each extra stake, and the final payout.
-  const ledger = (r) => r.state.creditEvents.filter((e) => e.kind !== "local").map((e) => ({ ...e, seq: undefined, handTag: undefined }));
+  const ledger = (r) => r.state.creditEvents.filter((e) => e.kind !== "local").map((e) => ({ ...e, seq: undefined, handTag: undefined, round: undefined }));
   const hiddenIds = (r) => r.beforeReveal.hands.flatMap((h) => h.hiddenCards.map((c) => c.id));
   const bet = (amount, newRound, alreadyDeducted) => ({ kind: "bet", amount, newRound, alreadyDeducted, seq: undefined });
   const settle = (amount) => ({ kind: "settle", amount, seq: undefined });

@@ -1,0 +1,45 @@
+// The settled round in the shape the history API stores (#15): read by the reducer at FINISH_RESULTS, before the hands are wiped.
+import { HandResult } from "../constants/handResult";
+import { rulePresetOf } from "../rulePresets";
+import { gradeDecision, recommendDecision } from "./recommend";
+
+const RANKS = { ace: "A", king: "K", queen: "Q", jack: "J" };
+const SUITS = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" };
+const short = (c) => `${RANKS[c.rank] ?? c.rank}${SUITS[c.suit]}`;
+
+export function roundSummary({ hands, dealer, decisions, strategy, settings, shoeSeq, betTc }) {
+  // Graded here, against the strategy active now.
+  const graded = decisions.map((d) => ({
+    tag: d.tag,
+    ...gradeDecision(d, strategy, settings),
+    a: d.action,
+    cell: recommendDecision(d, strategy, settings).cell,
+  }));
+  const count = (...results) => hands.filter((h) => results.includes(h.result)).length;
+  return {
+    v: 1,
+    shoeSeq,
+    preset: rulePresetOf(settings),
+    spots: new Set(hands.map((h) => h.spot)).size,
+    hands: hands.length,
+    wins: count(HandResult.WIN),
+    losses: count(HandResult.LOSE, HandResult.SURRENDER),
+    pushes: count(HandResult.PUSH),
+    blackjacks: hands.filter((h) => h.isBlackjack).length,
+    decisions: graded.length,
+    misses: graded.filter((g) => !g.match).length,
+    detail: {
+      dealer: { cards: dealer.cards.map(short), total: dealer.total },
+      hands: hands.map((h) => ({
+        spot: h.spot,
+        cards: h.cards.map(short),
+        stake: h.bet,
+        insurance: h.insurance ?? 0,
+        result: h.result,
+        payout: h.payout,
+        d: graded.filter((g) => g.tag === h.tag).map(({ a, wanted, cell }) => ({ a, want: wanted, cell })),
+      })),
+      tc: betTc,
+    },
+  };
+}
