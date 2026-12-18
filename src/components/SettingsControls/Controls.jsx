@@ -68,6 +68,17 @@ export function HintLayer({ className, children }) {
   );
 }
 
+// The sticky head of Settings and Analytics: back to the table, the page's name, then whatever the page adds. //
+export function PageHead({ title, onBack, children }) {
+  return (
+    <header className="s-head">
+      <button type="button" className="back" onClick={onBack}><svg aria-hidden="true" focusable="false"><use href="#i-back" /></svg><span>Table</span></button>
+      <h1 className="s-title">{title}</h1>
+      {children}
+    </header>
+  );
+}
+
 // A section is a disclosure: its header (a button inside the h2) names it, sums up its values and marks unsaved changes. The body stays in the
 // page (hidden) so the header's aria-controls always points at something. //
 export function Section({ id, title, summary, dirty, open, onToggle, children }) {

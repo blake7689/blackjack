@@ -67,5 +67,46 @@ export const saveSettings = (settings) => apiPut("/player/me/settings", settings
 
 // requestId makes a call safe to repeat: the server applies a given id once and replays its answer.
 export const placeBet = (amount, newRound, requestId) => apiPost("/ledger/bet", { amount, newRound, requestId });
-export const settleRound = (payout, requestId) => apiPost("/ledger/settle", { payout, requestId });
+// `round` is the round's optional summary for the history (#15): the server settles the same without it, and an undefined one is not sent.
+export const settleRound = (payout, requestId, round) => apiPost("/ledger/settle", { payout, requestId, round });
 export const topUp = (code, requestId) => apiPost("/ledger/topup", { code, requestId });
+
+// Round history (#15). The player may open the Analytics page on a cold API, so these wait it out. An answer without its list is a failure.
+const query = (params) => {
+  const search = new URLSearchParams(Object.entries(params).filter(([, value]) => value)).toString();
+  return search ? `?${search}` : "";
+};
+async function getListed(url, key) {
+  const body = await apiGet(url, COLD_START_TIMEOUT_MS);
+  if (!Array.isArray(body?.[key])) throw new Error("Unexpected answer from the server");
+  return body;
+}
+export const getRounds = (params) => getListed(`/player/me/rounds${query(params)}`, "items");
+export const getRoundStats = (params) => getListed(`/player/me/rounds/stats${query(params)}`, "daily");
+
+// Where the Session range starts, by the server's clock: the createdAt of this sign-in's oldest round (its shoeIds are `<key>:<n>`), null before one.
+// shortcut: stops at a page with none of them (100+ newer or in-between rounds from another device) or at 10 pages; a session filter in the API would lift it.
+export async function getSessionStart(key, stale) {
+  let start = null;
+  let before;
+  for (let page = 0; page === 0 || (page < 10 && before && !stale()); page += 1) {
+    const { items, nextBefore } = await getRounds({ limit: 100, before });
+    const oldest = items.findLast((round) => round.shoeId?.startsWith(`${key}:`));
+    if (!oldest) break;
+    start = oldest.createdAt;
+    before = nextBefore;
+  }
+  return start;
+}
+
+// The latest rounds, newest first: at most 10 pages of 100. `more` = older ones exist. `stale()` stops the paging once nobody wants the answer.
+export async function getRecentRounds(filters, stale) {
+  const items = [];
+  let before;
+  for (let page = 0; page === 0 || (page < 10 && before && !stale()); page += 1) {
+    const answer = await getRounds({ ...filters, limit: 100, before });
+    items.push(...answer.items);
+    before = answer.nextBefore;
+  }
+  return { items, more: !!before };
+}

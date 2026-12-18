@@ -88,7 +88,9 @@ export function recommendDecision({ phase, offer, ranks, up, tc, legal }, strate
 }
 
 // A triple down is graded as a double.
+export const isMatch = (action, wanted) => (action === "triple" ? "double" : action) === wanted;
+
 export function gradeDecision(decision, strategy, settings) {
   const wanted = recommendDecision(decision, strategy, settings).action;
-  return { match: (decision.action === "triple" ? "double" : decision.action) === wanted, wanted };
+  return { match: isMatch(decision.action, wanted), wanted };
 }

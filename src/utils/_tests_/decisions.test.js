@@ -212,17 +212,17 @@ describe("round summary on the settle event", () => {
     const [a, c, d, e] = round.detail.hands;
     expect(round).toEqual({
       v: 1, shoeSeq: r.state.shoeSeq, preset: "Vegas", spots: 3, hands: 4, wins: 2, losses: 1, pushes: 1, blackjacks: 0, decisions: 8, misses: 2,
-      detail: { dealer: { cards: ["A♥", "7♥"], total: 18 }, hands: [a, c, d, e], tc: 0 },
+      detail: { decks: 6, dealer: { cards: ["A♥", "7♥"], total: 18 }, hands: [a, c, d, e], tc: 0 },
     });
     expect(a).toEqual({ spot: 0, cards: ["8♥", "10♥"], stake: 10, insurance: 5, result: HandResult.PUSH, payout: 10, d: [
-      { a: "insurance", want: "decline", cell: "insurance" }, { a: "split", want: "surrender", cell: "p8vA" }, { a: "stand", want: "stand", cell: "h18vA" },
+      { a: "insurance", want: "decline", cell: "insurance", offer: "insurance" }, { a: "split", want: "surrender", cell: "p8vA" }, { a: "stand", want: "stand", cell: "h18vA" },
     ] });
     expect(c).toEqual({ spot: 0, cards: ["8♥", "3♥", "9♥"], stake: 20, insurance: 0, result: HandResult.WIN, payout: 40, d: [{ a: "double", want: "double", cell: "h11vA" }] });
     expect(d).toEqual({ spot: 1, cards: ["5♥", "6♥", "10♥"], stake: 20, insurance: 0, result: HandResult.WIN, payout: 40, d: [
-      { a: "decline", want: "decline", cell: "insurance" }, { a: "double", want: "double", cell: "h11vA" },
+      { a: "decline", want: "decline", cell: "insurance", offer: "insurance" }, { a: "double", want: "double", cell: "h11vA" },
     ] });
     expect(e).toEqual({ spot: 2, cards: ["10♥", "6♥"], stake: 10, insurance: 0, result: HandResult.SURRENDER, payout: 5, d: [
-      { a: "decline", want: "decline", cell: "insurance" }, { a: "surrender", want: "surrender", cell: "h16vA" },
+      { a: "decline", want: "decline", cell: "insurance", offer: "insurance" }, { a: "surrender", want: "surrender", cell: "h16vA" },
     ] });
     expect(settleOf(r.state).amount).toBe(95);
   });
@@ -258,16 +258,17 @@ describe("round summary on the settle event", () => {
     expect(round.detail.hands[0]).toMatchObject({ stake: 10, result: HandResult.WIN });
   });
 
-  it("stays under 8000 characters for 3 spots and 12 hands, each hit to the end", () => {
+  it("stays under 8000 characters for 3 spots and 12 hands, each hit to the end, with two offers declined per spot", () => {
     const spotCards = ["8", "8", ...Array(20).fill("2")];
     const turns = ["split", "split", "split", ...Array(4).fill(["hit", "hit", "hit", "hit", "stand"]).flat()];
     const r = playRound({
-      cards: ["8", "8", "8", "6", "8", "8", "8", "10", ...spotCards, ...spotCards, ...spotCards, "2", "2"],
-      bets: [10, 10, 10], rules: vegas, spotActions: { 0: [...turns], 1: [...turns], 2: [...turns] },
+      cards: ["8", "8", "8", "A", "8", "8", "8", "5", ...spotCards, ...spotCards, ...spotCards, "2", "2"],
+      bets: [10, 10, 10], rules: { ...vegas, surrender: "early" }, spotActions: { 0: [...turns], 1: [...turns], 2: [...turns] },
     });
     const round = settleOf(r.state).round;
-    expect(round).toMatchObject({ spots: 3, hands: 12, decisions: 69 });
+    expect(round).toMatchObject({ spots: 3, hands: 12, decisions: 75 });
     expect(round.detail.hands.every((h) => h.cards.length === 6)).toBe(true);
+    expect(round.detail.hands.flatMap((h) => h.d).filter((d) => d.offer)).toHaveLength(6);
     expect(JSON.stringify(round).length).toBeLessThan(8000);
   });
 
@@ -276,7 +277,7 @@ describe("round summary on the settle event", () => {
 
   it("is left off above 8000 characters, and the settle still carries the same amount", () => {
     const { state } = bigRound();
-    const size = (n) => ({ shoeSeq: "x".repeat(n) });
+    const size = (n) => ({ betShoe: "x".repeat(n) });
     const spare = 8000 - JSON.stringify(finish(state, size(0)).round).length;
     expect(JSON.stringify(finish(state, size(spare)).round)).toHaveLength(8000);
     const over = finish(state, size(spare + 1));
@@ -289,5 +290,39 @@ describe("round summary on the settle event", () => {
     const event = finish(state, { strategy: null });
     expect(event).not.toHaveProperty("round");
     expect(event).toMatchObject({ kind: "settle", amount: 95 });
+  });
+});
+
+// #238: the shoe can run out while a round is being played; the round is still filed under the shoe it was bet in.
+describe("the round's shoe (#238)", () => {
+  const rest = (s) => {
+    let next = s;
+    while (nextAutoAction(next)) next = run(next, { type: nextAutoAction(next), refill: () => stackedShoe(["2", "2", "2", "2"]) });
+    return next;
+  };
+  const answered = (s) => s.pendingBets.reduce((acc, { seq }) => run(acc, { type: "BET_CONFIRMED", seq }), s);
+  const summaryOf = (s) => s.creditEvents.filter((e) => e.kind === "settle").at(-1).round;
+
+  it("runs out on a hit: the summary carries the betting shoe, and the next round the new one", () => {
+    let s = dealt(["10", "10", "2", "7"]); // the deal takes all four cards
+    const bettingShoe = s.shoeSeq;
+    s = act(s, "HIT", { refill: () => stackedShoe(["3", "2", "2", "2"]) });
+    expect(s.shoeSeq).toBe(bettingShoe + 1);
+    s = rest(act(s, "STAND"));
+    expect(summaryOf(s).shoeSeq).toBe(bettingShoe);
+
+    s = run(s, { type: "CONTINUE" }, { type: "END_ROUND" }, { type: "ADD_BET", amount: 10 }, { type: "DEAL", refill: () => stackedShoe(["10", "10", "9", "7"]) });
+    s = rest(act(run(answered(s), { type: "DEAL_DONE" }), "STAND"));
+    expect(summaryOf(s).shoeSeq).toBe(bettingShoe + 1);
+  });
+
+  it("runs out during the deal: still the shoe the bet was made in", () => {
+    let s = run(initialGameState, { type: "START_GAME", shoe: stackedShoe(["10", "10"]) });
+    s = run(s, { type: "SET_SETTING", values: vegas }, { type: "ADD_BET", amount: 10 });
+    const bettingShoe = s.shoeSeq;
+    s = run(s, { type: "DEAL", refill: () => stackedShoe(["9", "7", "2", "2"]) });
+    expect(s.shoeSeq).toBe(bettingShoe + 1);
+    s = rest(act(run(answered(s), { type: "DEAL_DONE" }), "STAND"));
+    expect(summaryOf(s).shoeSeq).toBe(bettingShoe);
   });
 });

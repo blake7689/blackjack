@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login, submitLogin, placeBet, VEGAS } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, submitLogin, placeBet, VEGAS, settleBody } from './fixtures';
 
 // What only a browser shows of the animations (#83): the peek's mirror check on the path with no offer, the shuffle's skip, reduced motion, and a settled round's
 // chips and badge. The deliberate delays are the app's own (Rate of Play 500 makes the check 0.65 s and the shuffle 2.2 s); nothing here sleeps.
@@ -71,7 +71,7 @@ test('the peek with no offer: the hole card tucks under the felt and back with 8
   expect(peek.leaks, 'frames in which the hole card\'s face was in the page during the check').toBe(0);
   expect(peek.sawClear, 'a dealer blackjack never says "No blackjack"').toBe(false);
   await expect.poll(() => api.settles.length).toBe(1);
-  expect(api.settles).toEqual([{ payout: 0, requestId: expect.any(String) }]);
+  expect(api.settles).toEqual([settleBody(0)]);
 });
 
 test('the peek with no offer and no blackjack: the same check, then "No blackjack", then your move (#83)', async ({ page }) => {

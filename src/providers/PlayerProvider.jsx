@@ -30,10 +30,16 @@ export function PlayerProvider({ children }) {
   // Counts sign-ins and sign-outs: "same player" for queued work means the same count, not the same token,
   // because a password change swaps the token without changing the player (#171).
   const sessionRef = useRef(0);
+  // Tells this sign-in's shoes apart in the round history (#15): a ref with a random id, so the reducer stays pure and Math.random is not drawn.
+  const shoeKeyRef = useRef("");
+  const getShoeKey = useCallback(() => shoeKeyRef.current, []); // the Analytics page finds this sign-in's rounds by it
 
   const signIn = useCallback((p) => {
     sessionRef.current += 1;
-    if (p) setNotice(null);
+    if (p) {
+      setNotice(null);
+      shoeKeyRef.current = newRequestId();
+    }
     playerRef.current = p;
     unsentRef.current = 0;
     pendingRef.current = 0;
@@ -222,7 +228,13 @@ export function PlayerProvider({ children }) {
       setCredits(playerRef.current.credits + event.amount);
       showChange(event.amount, event.seq);
       const requestId = newRequestId();
-      enqueue({ seq: event.seq, optimistic: event.amount, call: () => settleRound(event.amount, requestId) }, report);
+      // The history's summary (#15) is optional and built once, so every retry sends the same body. Nothing here may stop or change the settle.
+      let round;
+      if (event.round) {
+        const { shoeSeq, ...summary } = event.round;
+        round = { ...summary, shoeId: `${shoeKeyRef.current}:${shoeSeq}` };
+      }
+      enqueue({ seq: event.seq, optimistic: event.amount, call: () => settleRound(event.amount, requestId, round) }, report);
     }
   }, [enqueue, setCredits, showChange]);
 
@@ -258,8 +270,8 @@ export function PlayerProvider({ children }) {
   }, [creditChange]);
 
   const value = useMemo(
-    () => ({ player, creditChange, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp }),
-    [player, creditChange, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp]
+    () => ({ player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp }),
+    [player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

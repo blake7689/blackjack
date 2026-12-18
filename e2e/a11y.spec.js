@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login, submitLogin, openTable, placeBet, VEGAS } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, submitLogin, openTable, placeBet, sampleRounds, VEGAS } from './fixtures';
 import { expectNoSeriousA11y, expectScreenContrastInEveryLook } from './a11y';
 
 // Automated accessibility scans (#120): axe on each screen; serious and critical violations fail (see e2e/a11y.js).
@@ -199,6 +199,70 @@ test.describe('settings', () => {
     await expectNoSeriousA11y(page, 'settings, discard dialog');
   });
 });
+
+// Analytics (#15): every section with data, the chart tooltips and table views, in both modes and every felt; then its other states.
+const openAnalytics = async (page) => {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+};
+const statsSection = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
+
+for (const mode of ['dark', 'light']) {
+  test(`Analytics, its sections, tooltips and tables, has no serious accessibility violations in every felt, ${mode} (#15)`, async ({ page }) => {
+    test.slow(); // a dozen scans
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode }, rounds: sampleRounds(8) });
+    await login(page);
+    await openAnalytics(page);
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    const everyFelt = async (label) => {
+      for (const felt of ['green', 'blue', 'red']) {
+        await page.locator('html').evaluate((el, to) => { el.dataset.felt = to; }, felt);
+        await expectNoSeriousA11y(page, `${label}, ${mode} ${felt}`);
+      }
+    };
+    await expectNoSeriousA11y(page, 'analytics, closed');
+
+    await statsSection(page, 'Overview').click();
+    const line = page.getByRole('slider', { name: 'Net by day' });
+    await line.focus();
+    await expect(page.locator('.ln-plot .viz-tip')).toBeVisible();
+    await expectNoSeriousA11y(page, 'analytics overview, line tooltip');
+    await page.locator('.bars li').first().focus();
+    await expect(page.locator('.bars li').first().locator('.viz-tip')).toBeVisible();
+    for (const summary of await page.locator('.viz-table summary').all()) await summary.click();
+    await expect(page.getByRole('region', { name: 'Net by day, as a table' })).toBeVisible();
+    await everyFelt('analytics overview, tables open');
+
+    await statsSection(page, 'History').click();
+    await page.locator('.rnd-h').nth(1).click();
+    await page.locator('.rnd-h').nth(2).click(); // a refused hand
+    await expect(page.locator('.tag.refused').first()).toBeVisible();
+    await everyFelt('analytics history, rounds open');
+
+    await statsSection(page, 'Strategy').click();
+    await page.getByRole('slider', { name: 'Accuracy by day' }).focus();
+    await page.locator('.viz-table summary').click();
+    await expect(page.locator('.misses li').first()).toBeVisible();
+    await everyFelt('analytics strategy');
+  });
+
+  test(`Analytics, empty, failed and signed out, has no serious accessibility violations, ${mode} (#15)`, async ({ page }) => {
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode }, roundsFailures: 1 });
+    await login(page);
+    await openAnalytics(page);
+    await statsSection(page, 'History').click();
+    await expect(page.getByRole('alert')).toHaveText("Couldn't load your stats.");
+    await expectNoSeriousA11y(page, 'analytics, error');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('Play a few rounds to see your stats')).toBeVisible();
+    await expectNoSeriousA11y(page, 'analytics, empty');
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await expect(page.getByText('Please log in to see your stats.')).toBeVisible();
+    await expectNoSeriousA11y(page, 'analytics, signed out');
+  });
+}
 
 // Re-auth for account changes (BlackJackAPI#71): the new Settings field and the Delete profile dialog, each with its errors showing, in both modes.
 for (const mode of ['dark', 'light']) {

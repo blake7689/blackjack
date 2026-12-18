@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login, VEGAS, placeBet } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, VEGAS, placeBet, settleBody } from './fixtures';
 
 // Split deal (#133). Seed 262 (mulberry32), found by the same script as seed 183 and the offers seeds (see smoke.spec.js: 4 router keys, the settings-load shoe,
 // then the game-start shoe, Vegas 6 decks), keeping a round with a pair, a 7 up (no peek, no offers) and the next two cards different and not finishing a hand:
@@ -45,7 +45,7 @@ test('split, one at a time: the second hand holds one card until the first is fi
     { amount: 10, newRound: true, requestId: expect.any(String) },
     { amount: 10, newRound: false, requestId: expect.any(String) }, // the split stake, taken at the split
   ]);
-  expect(api.settles).toEqual([{ payout: 0, requestId: expect.any(String) }]);
+  expect(api.settles).toEqual([settleBody(0)]);
 });
 
 test('split, both at once: the second hand has its card straight away (#133)', async ({ page }) => {
