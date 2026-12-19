@@ -1,16 +1,17 @@
 import { useCallback, useState } from "react";
 import LineChart from "../../components/Charts/LineChart";
-import { Radio, Row } from "../../components/SettingsControls/Controls";
+import StrategyPicker from "../../components/StrategyPicker/StrategyPicker";
 import { useAnalysis } from "../../hooks/useAnalysis";
 import { useGameActions, useGameState } from "../../hooks/useGame";
 import { getRecentRounds, getRoundStats } from "../../utils/playerEngine";
-import { APP_SETTINGS } from "../../utils/ruleCatalog";
+import { UNLOADED_SAVE } from "../../utils/ruleCatalog";
 import { dayLabel, percent, topMisses } from "../../utils/stats";
 import { RULE_PRESETS } from "../../utils/rulePresets";
-import { STRATEGIES } from "../../utils/strategy/recommend";
+import Editor from "./Editor";
 import Loadable from "./Loadable";
 
 const asPercent = (n) => `${n}%`;
+const FAILED_SAVE = "Couldn't save to your account. The strategy applies here until you reload.";
 
 // The missed cells, each with what it costs per $1 on a full shoe of `rules` once the worker has worked it out. A cost of nothing or less
 // (a count deviation a full shoe doesn't bear out), or a move these rules don't have, shows none.
@@ -26,14 +27,15 @@ function Misses({ misses, rules }) {
   );
 }
 
-// The active strategy (the setting Settings > Gameplay has too), accuracy by day and the most missed chart cells of the latest 1,000 rounds. //
+// The active strategy (the setting Settings > Gameplay has too), accuracy by day and the most missed chart cells of the latest 1,000 rounds, then the
+// player's own strategies (there with no round played too). //
 export default function Strategy({ scope, preset }) {
-  const { settings } = useGameState();
+  const { settings, settingsUnloaded } = useGameState();
   const { changeSettings } = useGameActions();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState("");
   const pick = (strategyId) => {
-    setFailed(false);
-    changeSettings({ strategyId }).catch(() => setFailed(true));
+    setFailed("");
+    changeSettings({ strategyId }).catch(() => setFailed(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE));
   };
   const load = useCallback(async (stale) => {
     const query = await scope(stale);
@@ -41,14 +43,11 @@ export default function Strategy({ scope, preset }) {
     const [stats, recent] = await Promise.all([getRoundStats(query), getRecentRounds(query, stale)]);
     return { stats, recent };
   }, [scope]);
-  const { label, hint } = APP_SETTINGS.strategyId;
 
   return (
     <>
-      <Row id="strategyId" label={label} hint={hint}>
-        {Object.values(STRATEGIES).map(({ id, name }) => <Radio key={id} checked={settings.strategyId === id} data-pick-strategy={id} onClick={() => pick(id)}><span>{name}</span></Radio>)}
-      </Row>
-      {failed && <p className="st-err" role="alert">Couldn&apos;t save to your account. The strategy applies here until you reload.</p>}
+      <StrategyPicker value={settings.strategyId} onPick={pick} />
+      {failed && <p className="st-err" role="alert">{failed}</p>}
       <Loadable load={load} isEmpty={({ stats }) => !stats.rounds}>
         {({ stats, recent }) => {
           // A day with nothing graded has no accuracy: it is left out, not drawn as 0%.
@@ -69,6 +68,7 @@ export default function Strategy({ scope, preset }) {
           );
         }}
       </Loadable>
+      <Editor />
     </>
   );
 }

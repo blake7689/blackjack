@@ -69,6 +69,11 @@
 .rrow.look { flex-direction: row; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .rrow.look .seg button { flex: 0 1 auto; flex-direction: row; gap: 6px; padding: 0 12px; }
 .rrow.block { flex-direction: column; align-items: stretch; gap: 8px; border-bottom: 0; }
+/* the strategy picker with the player's own (#3): up to 22 names of 40 characters, so it wraps under its label at every width */
+.rrow.picks { flex-direction: column; align-items: stretch; gap: 8px; }
+.rrow.picks .seg { flex-wrap: wrap; justify-content: flex-start; }
+.rrow.picks .seg button { flex: 1 1 8rem; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.rrow.picks .seg button span { min-width: 0; }
 .sec-b > .rrow:last-child, .sec-b > .swr:last-child .sw, .grp > .rrow:last-child, .grp > .swr:last-child .sw { border-bottom: 0; }
 
 /* radio options: compact, right-aligned; a choice's house-edge change is a small quiet figure */

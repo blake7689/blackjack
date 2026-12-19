@@ -12,7 +12,7 @@ import { GamePhases } from "../utils/constants/gamePhases";
 import { renderUI } from "./testUtils";
 
 const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(() => Promise.resolve()) }));
-vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings }));
+vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: () => Promise.resolve([]) }));
 vi.mock("../utils/api", () => ({ getToken: () => "token" }));
 
 const GUID = "0f8fad5b-d9cb-469f-a165-70867728950e";
@@ -79,9 +79,9 @@ describe("Settings > Gameplay: Strategy help and Strategy", () => {
     expect(screen.getByRole("button", { name: /^Table rules/ }).textContent).not.toContain("unsaved");
   });
 
-  it("checks no strategy for a saved one that is not in the list", () => {
+  it("checks Basic, which is what plays, for a saved one that is not in the list", () => {
     open({ settings: { ...initialGameState.settings, strategyId: GUID } });
-    expect(checked("Strategy")).toEqual([]);
+    expect(checked("Strategy")).toEqual(["Basic strategy"]);
   });
 });
 

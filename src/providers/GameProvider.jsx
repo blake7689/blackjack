@@ -10,14 +10,13 @@ import { getSettings, saveSettings } from "../utils/playerEngine";
 import { stepWait } from "../utils/cardAnimation";
 import { useTheme } from "../hooks/useTheme";
 import { StrategyProvider } from "./StrategyProvider";
+import { retryWait } from "../utils/retryWait";
 import { readLook, saveLook } from "../utils/theme";
 import { setCurrency } from "../utils/money";
 
 const ENTRY_ROUTES = new Set(["/", "/login", "/signup"]);
 // The least the automatic deal waits while a refused payout is on the line (#207): the deal wipes it.
 const REFUSED_PAYOUT_READ_MS = 4000;
-// A failed settings load is retried after 1, 2, 4, 8, 16 and 30 s, then every 30 s.
-const retryWait = (attempt) => Math.min(1000 * 2 ** attempt, 30000);
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(gameReducer, initialGameState, (s) => ({ ...s, settings: readLook(s.settings) })); // starts with the last look, so no flash before the saved settings load

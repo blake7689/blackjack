@@ -13,7 +13,7 @@ import { money, setCurrency } from "../utils/money";
 
 // Saved settings on the server (#36), controlled per test.
 const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(), token: null }));
-vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings }));
+vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: () => new Promise(() => {}) })); // strategies: never answered
 vi.mock("../utils/api", () => ({ getToken: () => remote.token }));
 
 // The table itself is not under test here: Game decides whether to show it.

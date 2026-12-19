@@ -65,6 +65,15 @@ export const logoutPlayer = () => clearToken();
 export const getSettings = () => apiGet("/player/me/settings");
 export const saveSettings = (settings) => apiPut("/player/me/settings", settings);
 
+// The player's own strategies (#3): PUT creates or replaces (the client makes the id). The list may be the first thing asked of a cold API.
+export async function getStrategies() {
+  const list = await apiGet("/player/me/strategies", COLD_START_TIMEOUT_MS);
+  if (!Array.isArray(list)) throw new Error("Unexpected answer from the server");
+  return list;
+}
+export const saveStrategy = ({ id, ...strategy }) => apiPut(`/player/me/strategies/${id}`, strategy);
+export const deleteStrategy = (id) => apiDelete(`/player/me/strategies/${id}`);
+
 // requestId makes a call safe to repeat: the server applies a given id once and replays its answer.
 export const placeBet = (amount, newRound, requestId) => apiPost("/ledger/bet", { amount, newRound, requestId });
 // `round` is the round's optional summary for the history (#15): the server settles the same without it, and an undefined one is not sent.

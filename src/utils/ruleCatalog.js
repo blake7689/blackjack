@@ -20,6 +20,9 @@ export const GROUPS = ["Shoe", "Dealer", "Payouts", "Doubling", "Splitting", "Su
 export const RULES_TITLE = "Table rules";
 export const VARIATIONS_TITLE = "House variations";
 export const ADVANCED_TITLE = "Advanced";
+// A signed-in change made before the saved settings have loaded (#196): the retry will replace it.
+export const UNLOADED_SAVE = "Your saved settings haven't loaded, so this wasn't saved. It applies here until they load.";
+
 export const EDGE_NOTE = "House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.";
 
 // A change of dealer mode also moves blackjackPaysImmediately to the new mode's preset pairing (true with a peek, false without a hole

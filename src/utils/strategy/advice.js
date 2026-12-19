@@ -6,7 +6,7 @@ import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { money } from "../money";
 import { explain } from "./explain";
-import { gradeDecision, recommend, recommendDecision, recommendOffer } from "./recommend";
+import { gradeDecision, recommend, recommendDecision, recommendOffer, STRATEGIES } from "./recommend";
 
 const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
 const OFFERS = { insurance: ["Take insurance", "No insurance"], evenMoney: ["Take even money", "No even money"], surrender: ["Surrender", "No surrender"] };
@@ -26,6 +26,12 @@ export function describe(cell, hard) {
 function suggestedBet(ramp, tc) {
   const [unit, units] = ramp.split(":");
   return Number(unit) * Number(units.split(",")[Math.min(4, Math.max(0, tc - 1))]);
+}
+
+// The line is one row: a player's own strategy (the one with a chart) is named in at most 14 characters. Cut by code point, not mid-emoji.
+function shortName({ name, chart }) {
+  const chars = [...name];
+  return chart && chars.length > 14 ? `${chars.slice(0, 13).join("").trimEnd()}…` : name;
 }
 
 // null with Strategy help off. Else { text, rec } (rec: "hit" | "stand" | "double" | "split" | "surrender" | "insurance" | "evenMoney" |
@@ -64,7 +70,7 @@ export function tipFor(state, { credits, busy }) {
     const hand = rec.cell === "insurance" ? "" : describe(rec.cell, "");
     return {
       ...quiet,
-      text: `${prefix(miss.spot)}${strategy.name}: ${wanted}${hand && ` · ${hand}`}`,
+      text: `${prefix(miss.spot)}${shortName(strategy)}: ${wanted}${hand && ` · ${hand}`}`,
       // Worded apart from the line on show, so it is not found twice.
       announce: `Strategy miss${several ? ` on spot ${miss.spot + 1}` : ""}. ${strategy.name} says ${wanted.toLowerCase()}${hand && ` for ${hand.replace(" vs ", " against ")}`}.`,
       announceKey: decisions.length,
@@ -77,9 +83,11 @@ export function tipFor(state, { credits, busy }) {
   const legal = handActions(hand, dealer, spotHands(hands, hand.spot), credits, settings);
   const say = (text, why, rec) => ({ text: `${prefix(hand.spot)}${text}`, why, rec, key: `${hand.tag}:${hand.cards.length}:${text}` });
 
+  const custom = !!strategy.chart;
   if (turn) {
     const rec = recommend(hand, dealer.cards[0], legal, strategy, tc(), settings);
-    return say(`${MOVES[rec.action]} · ${describe(rec.cell, "hard ")}`, explain(rec), [rec.action]);
+    const basic = custom ? recommend(hand, dealer.cards[0], legal, STRATEGIES.basic, tc(), settings).action : undefined;
+    return say(`${MOVES[rec.action]} · ${describe(rec.cell, "hard ")}`, explain(rec, basic), [rec.action]);
   }
   const answers = Object.keys(OFFERS).filter((offer) => offers[offer]).map((offer) => {
     const rec = recommendOffer(offer, hand, dealer.cards[0], legal, strategy, tc(), settings);
@@ -88,5 +96,9 @@ export function tipFor(state, { credits, busy }) {
     return short ? { offer, action: "decline", cell: rec.cell } : rec;
   });
   const take = answers.filter((a) => a.action !== "decline");
-  return say(answers.map((a) => offerWords(a.offer, a.action)).join(" · "), explain(take[0] ?? answers[0]), take.length ? take.map((a) => a.offer) : ["decline"]);
+  // Where a player's own strategy and basic strategy answer differently, the sentence is about that answer. Only early surrender can: insurance is the count's.
+  const basicOf = (a) => (custom && a.offer === "surrender" ? recommendOffer(a.offer, hand, dealer.cards[0], legal, STRATEGIES.basic, tc(), settings).action : a.action);
+  const own = answers.find((a) => basicOf(a) !== a.action);
+  const why = own ? explain(own, basicOf(own)) : explain(take[0] ?? answers[0]);
+  return say(answers.map((a) => offerWords(a.offer, a.action)).join(" · "), why, take.length ? take.map((a) => a.offer) : ["decline"]);
 }
