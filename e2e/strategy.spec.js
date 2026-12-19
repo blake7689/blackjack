@@ -159,3 +159,72 @@ test('the longest tip lines are not cut at 320 px (#3)', async ({ page }) => {
   }
   expect(cut).toEqual([]);
 });
+
+// The strategy editor (#3 phase 7). Seed 183 again: 14 (10+4) against a 6, where basic strategy stands; these strategies say Hit.
+const openStrategy = async (page) => {
+  await btn(page, 'Menu').click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
+  await page.getByRole('button', { name: /^Strategy/ }).click();
+};
+const strategyRadio = (page, name) => page.getByRole('radiogroup', { name: 'Strategy', exact: true }).getByRole('radio', { name, exact: true });
+
+test('a new strategy, saved and picked, is what Coach plays; it survives a reload, and deleting it falls back to Basic (#3)', async ({ page }) => {
+  const api = await sit(page, 'coach');
+  await openStrategy(page);
+  await btn(page, 'New strategy').click();
+  await page.getByLabel('Name', { exact: true }).fill('My e2e strategy');
+  const cell = page.locator('[data-cell="h14v6"]');
+  await cell.click();
+  await page.getByRole('dialog', { name: 'Hard 14 vs 6' }).getByRole('radio', { name: 'Hit', exact: true }).click();
+  await expect(cell).toBeFocused(); // WebKit does not focus a button on click: the editor does it, so focus can come back
+  await expect(cell).toHaveAccessibleName('Hard 14 vs 6: Hit. Differs from basic (Stand)');
+  await page.locator('label.sw', { hasText: 'Suggest a bet' }).click(); // the checkbox sits under its track: tap the row
+  await page.getByLabel('Unit', { exact: true }).fill('10');
+  await btn(page, 'Save').click();
+  await expect(page.locator('.ed-note')).toHaveText('Saved');
+  const [{ id, body }] = api.strategyPuts;
+  expect(body).toEqual({ name: 'My e2e strategy', chart: expect.stringMatching(/^[HSDdPpRrq]{340}$/), deviations: false, betRamp: '10:1,1,2,4,8' });
+  expect(body.chart[94], 'hard 14 against a 6').toBe('H');
+
+  await strategyRadio(page, 'My e2e strategy').click();
+  await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyId: id });
+  await btn(page, 'Table').click();
+  await expect(line(page)).toHaveText('Suggested $10 · TC 0'); // its own ramp
+  await deal(page);
+  await expect(line(page)).toHaveText('Hit · hard 14 vs 6', { timeout: 15_000 });
+  await expect(btn(page, 'Hit')).toHaveClass(/\brec\b/);
+  await btn(page, 'why').click();
+  await expect(page.getByRole('note')).toHaveText('Your own strategy says this; basic strategy would stand.');
+  await page.keyboard.press('Escape');
+  await btn(page, 'Stay').click();
+  await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
+
+  await page.reload();
+  await openStrategy(page);
+  await btn(page, 'Edit My e2e strategy').click();
+  await expect(cell).toHaveAttribute('data-code', 'H');
+  await expect(cell).toHaveAttribute('data-differs', 'true');
+  await expect(page.locator('.cc[data-differs]')).toHaveCount(1);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My e2e strategy');
+  await expect(page.getByLabel('Unit', { exact: true })).toHaveValue('10');
+  await strategyRadio(page, 'My e2e strategy').click(); // the stub's settings are the ones it started with
+  await btn(page, 'Delete').click();
+  await page.getByRole('dialog', { name: 'Delete strategy?' }).getByRole('button', { name: 'Delete strategy' }).click();
+  await expect(page.getByText('None of your own yet')).toBeVisible();
+  await expect(strategyRadio(page, 'Basic strategy')).toHaveAttribute('aria-checked', 'true');
+  expect(api.strategyDeletes).toEqual([id]);
+  await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyId: 'basic' });
+});
+
+test('Check grades against a saved strategy of the player\'s own and names it, cut short on the line (#3)', async ({ page }) => {
+  const mine = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'My e2e strategy', chart: 'H'.repeat(340), deviations: false, betRamp: null };
+  await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, strategyHelp: 'check', strategyId: mine.id }, strategies: [mine] });
+  await seedRandom(page, 183);
+  await login(page);
+  await deal(page);
+  await btn(page, 'Stay').click({ timeout: 15_000 }); // right by basic strategy, a miss by this one
+  await expect(line(page)).toHaveText('My e2e strate…: Hit · 14 vs 6');
+  await expect(page.locator('.msg[aria-live="polite"] .sr-only')).toContainText('Strategy miss. My e2e strategy says hit for 14 against 6.');
+  await nextHand(page);
+  await expect(line(page)).toHaveText('Session 0% · 1 miss');
+});

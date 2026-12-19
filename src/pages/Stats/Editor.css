@@ -1,0 +1,31 @@
+/* The strategy list and editor (#3), inside /stats' Strategy section (SettingsControls.css: .grp, .inputs, .seg, .btn-row). */
+.ed-list { list-style: none; margin: 0; padding: 0; }
+.ed-list li { display: flex; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px solid var(--line); }
+.ed-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 15px; font-weight: 500; }
+.ed-new { margin-top: 12px; }
+.ed h3:focus { outline: none; }
+.ed h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ed-units { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }
+.ed-units legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 500; color: var(--tx-2); }
+.ed-units label { display: flex; flex-direction: column; justify-content: flex-end; gap: 4px; font-size: 12px; color: var(--tx-2); text-align: center; }
+.ed-units input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; padding: 0 2px; border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--surf); color: var(--tx); font-size: 16px; text-align: center; }
+.ed-units input[aria-invalid="true"] { border-color: var(--lose-tx); }
+.ed-act { margin-top: 16px; }
+.ed-note { min-height: 20px; margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--win-tx); }
+
+/* the chart: a row label and ten narrow cells, 44 px high. It reaches into the section's padding so a 320 px screen has no sideways scroll. */
+.chart { display: grid; gap: 2px; margin: 8px -12px 0; }
+.cr { display: grid; grid-template-columns: 34px repeat(10, minmax(0, 1fr)); gap: 1px; align-items: center; }
+.cr > [role="columnheader"], .cr > [role="rowheader"] { font-size: 12px; font-weight: 700; color: var(--tx-3); text-align: center; font-variant-numeric: tabular-nums; }
+.cc { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--surf); color: var(--tx); font: 700 12px var(--font-ui); }
+/* the code is drawn here, not written in the button: axe takes written letters the name does not hold for a label mismatch */
+.cc::after, .seg.moves b::after { content: attr(data-short); }
+.cc[data-differs] { border: 3px solid var(--tx); }
+.cc:focus-visible { position: relative; outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* the cell picker scrolls inside on a short screen (568x320) */
+.dlg.cell-dlg { max-height: 100%; overflow-y: auto; padding: 16px; }
+.dlg.cell-dlg p { margin-bottom: 12px; }
+.seg.moves { flex-direction: column; flex-wrap: nowrap; margin-bottom: 12px; }
+.seg.moves button { flex: none; justify-content: flex-start; gap: 12px; text-align: left; }
+.seg.moves b { min-width: 24px; }

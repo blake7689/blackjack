@@ -8,19 +8,19 @@ import { useSections } from "../hooks/useSections";
 import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
-import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, STRATEGY_HELP, CURRENCIES, resetsTable } from "../utils/ruleCatalog";
+import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, STRATEGY_HELP, CURRENCIES, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { rulePresetOf } from "../utils/rulePresets";
 import { houseEdge, formatEdge } from "../utils/houseEdge";
 import { SPEED_STOPS, posToMs, msToPos, speedName, speedText } from "../utils/gameSpeed";
 import { FELTS, ACCENTS, applyTheme } from "../utils/theme";
 import { leaveGuard } from "../utils/leaveGuard";
-import { STRATEGIES } from "../utils/strategy/recommend";
 import { validateField } from "../utils/validation";
 import { ALLOWED_CHIPS } from "../utils/constants/chips";
 import { parseChipValues, formatChipValues } from "../utils/chips";
 import { money, symbolOf } from "../utils/money";
 import { Chip } from "../components/Chip/Chip";
 import RulesSection from "../components/RulesSection/RulesSection";
+import StrategyPicker from "../components/StrategyPicker/StrategyPicker";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
 import { HintLayer, PageHead, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
 import "./pages.css";
@@ -41,7 +41,6 @@ const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
 const FAILED_SAVE = "Couldn't save your settings to your account. They apply here until you reload.";
-const UNLOADED_SAVE = "Your saved settings haven't loaded, so this wasn't saved. It applies here until they load."; // the retry will replace it (#196)
 
 // The section a key belongs to: every key that is not listed is a table rule (or a House variation).
 const sectionOf = (key) => (PROFILE.includes(key) ? "account" : key === "chipValues" ? "chips" : LOOK_KEYS.includes(key) ? "look" : SOUND_KEYS.includes(key) ? "sound" : PLAY_KEYS.includes(key) ? "play" : "rules");
@@ -271,9 +270,7 @@ export default function Settings() {
           <Row id="strategyHelp" label={text("strategyHelp").label} hint={text("strategyHelp").hint}>
             {STRATEGY_HELP.map(({ value, label }) => <Radio key={value} checked={draft.strategyHelp === value} data-pick-help={value} onClick={() => edit({ strategyHelp: value })}><span>{label}</span></Radio>)}
           </Row>
-          <Row id="strategyId" label={text("strategyId").label} hint={text("strategyId").hint}>
-            {Object.values(STRATEGIES).map(({ id, name }) => <Radio key={id} checked={draft.strategyId === id} data-pick-strategy={id} onClick={() => edit({ strategyId: id })}><span>{name}</span></Radio>)}
-          </Row>
+          <StrategyPicker value={draft.strategyId} onPick={(strategyId) => edit({ strategyId })} />
           {flag("showOdds")}
           <div className="pc-only">{flag("showKeyHints")}</div>
         </>)}

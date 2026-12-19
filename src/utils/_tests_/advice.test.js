@@ -3,6 +3,7 @@ import { describe, it, expect } from "vitest";
 import { gameReducer, initialGameState } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
 import { STRATEGIES } from "../strategy/recommend";
+import { basicChart } from "../strategy/charts";
 import { tipFor } from "../strategy/advice";
 import { GamePhases } from "../constants/gamePhases";
 import { stackedShoe, outOfCards } from "./stackedShoe";
@@ -201,5 +202,65 @@ describe("between rounds", () => {
     expect(tip(between({ runningCount: 4 })).text).toBe("");
     expect(tip(between({ strategy: ramp, runningCount: 4 }, "check")).text).toBe("");
     expect(tip(between({ strategy: ramp, runningCount: 4, phase: GamePhases.END_ROUND })).text).toBe("");
+  });
+});
+
+// A player's own strategy (#3 phase 7): the chart is its own, so are the tip, the grading, the bet and, where it differs from basic, the why.
+describe("a custom strategy", () => {
+  const UPS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"];
+  // Basic for Vegas with one letter changed. `row`: hard total - 5 (rows 0-15), soft total + 3, pair card + 22.
+  const own = (row, up, code, patch) => {
+    const chart = basicChart(vegas);
+    const at = row * 10 + UPS.indexOf(up);
+    return { id: "0f8fad5b-d9cb-469f-a165-70867728950e", name: "Mine", chart: chart.slice(0, at) + code + chart.slice(at + 1), deviations: false, betRamp: null, ...patch };
+  };
+  const play = (codes, strategy, options) => run(dealt(codes, options), { type: "SET_STRATEGY", strategy });
+  const HARD_11 = 6, HARD_16 = 11, PAIR_10 = 32; // a pair that may be split is played from its pair row (8 + 24)
+  const HIT_11 = ["6", "6", "5", "7", "2", "10"]; // 11 vs 6, a 2 if hit
+
+  it("is what Coach says and rings, with a why of its own where basic strategy would differ", () => {
+    const t = tip(play(["6", "6", "5", "7"], own(HARD_11, "6", "S")));
+    expect(t).toMatchObject({ text: "Stand · hard 11 vs 6", rec: ["stand"] });
+    expect(t.why).toBe("Your own strategy says this; basic strategy would double.");
+  });
+
+  it("keeps basic strategy's why where the two agree", () => {
+    const t = tip(play(["6", "6", "5", "7"], own(HARD_16, "10", "S")));
+    expect(t.why).toBe("You're likely to finish ahead, so get more money in against a 6.");
+  });
+
+  it("gives the count's why when a deviation decides", () => {
+    const s = { ...play(["10", "10", "6", "7"], own(PAIR_10, "2", "H", { deviations: true }), { rules: { surrender: "none" } }), runningCount: 4 };
+    expect(tip(s).why).toBe("Count +4: the shoe is rich enough in tens to stand.");
+  });
+
+  it.each([
+    ["declines a surrender basic strategy takes", ["10", "10", "6", "7"], HARD_16, "H", "No surrender", "surrender"],
+    ["takes a surrender basic strategy declines", ["10", "10", "10", "7"], PAIR_10, "R", "Surrender", "not surrender"],
+  ])("at early surrender it %s, and says so", (_, codes, row, code, text, basic) => {
+    const t = tip(play(codes, own(row, "10", code), { rules: { surrender: "early" } }));
+    expect(t.text).toBe(text);
+    expect(t.why).toBe(`Your own strategy says this; basic strategy would ${basic}.`);
+  });
+
+  it("grades a move against its own chart in Check, and names itself on a miss", () => {
+    const strategy = own(HARD_11, "6", "S", { name: "A very long strategy name" });
+    const hit = act(play(HIT_11, strategy, { help: "check" }), "HIT");
+    expect(tip(hit).text).toBe("A very long s…: Stand · 11 vs 6");
+    expect(tip(hit).announce).toBe("Strategy miss. A very long strategy name says stand for 11 against 6.");
+    const matched = act(play(HIT_11, strategy, { help: "check" }), "STAND");
+    expect(tip(matched).text).toBe("");
+  });
+
+  it.each([["Fourteen chars", "Fourteen chars"], ["Exactly fifteen", "Exactly fifte…"], ["Twelve chars and more", "Twelve chars…"], ["\u{1F0A1}".repeat(15), `${"\u{1F0A1}".repeat(13)}…`]])(
+    "shortens the name %s on the tip line by whole characters", (name, shown) => {
+      const s = act(play(HIT_11, own(HARD_11, "6", "S", { name }), { help: "check" }), "HIT");
+      expect(tip(s).text).toBe(`${shown}: Stand · 11 vs 6`);
+    });
+
+  it("suggests the bet of its own ramp, and none without one", () => {
+    const strategy = own(HARD_11, "6", "S", { betRamp: "10:1,2,3,4,5" });
+    expect(tip(between({ strategy, runningCount: 4 })).text).toBe("Suggested $40 · TC +4");
+    expect(tip(between({ strategy: { ...strategy, betRamp: null }, runningCount: 4 })).text).toBe("");
   });
 });

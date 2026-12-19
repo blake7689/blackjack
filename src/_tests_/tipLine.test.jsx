@@ -196,7 +196,7 @@ describe("StrategyProvider", () => {
   const mount = (strategyId, active = STRATEGIES.basic) => {
     const dispatch = vi.fn();
     const ui = (id, record) => <StrategyProvider strategyId={id} active={record} dispatch={dispatch}>table</StrategyProvider>;
-    const view = render(ui(strategyId, active));
+    const view = renderUI(ui(strategyId, active), { player: { player: null } }); // signed out: the built-ins, nothing fetched
     return { dispatch, rerender: (id, record) => view.rerender(ui(id, record)) };
   };
 

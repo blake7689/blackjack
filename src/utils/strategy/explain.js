@@ -7,13 +7,15 @@ const DECLINE = {
   surrender: "This hand is worth more than half your bet, so play it out.",
 };
 
-export function explain({ action, cell, offer, deviation }) {
+// `basic` is what basic strategy would do, given only for the player's own strategy: where it differs, basic's reasons would be false.
+export function explain({ action, cell, offer, deviation }, basic) {
   if (deviation) {
     const count = `Count ${deviation.tc > 0 ? "+" : ""}${deviation.tc}`;
     return deviation.below
       ? `${count}: too few tens are left, so ${DO[action]}.`
       : `${count}: the shoe is rich enough in tens to ${DO[action]}.`;
   }
+  if (basic && basic !== action) return `Your own strategy says this; basic strategy would ${basic === "decline" ? `not ${DO[offer]}` : DO[basic]}.`;
   if (action === "decline") return DECLINE[offer];
   if (action === "surrender") return "This hand loses so often that keeping half your bet is the better deal.";
 

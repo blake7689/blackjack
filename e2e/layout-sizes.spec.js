@@ -1,7 +1,7 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, sampleRounds, VEGAS } from './fixtures';
 
 // Layout at eight sizes (#168). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
-// sections and the three Analytics sections (#15). The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
+// sections and the three Analytics sections (#15), and the strategy editor with its pickers (#3). The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
 // After every step the page is audited, and a violation fails the test with every offender listed:
 //   - no sideways scroll; - nothing outside the viewport, cut by an overflow ancestor, or with its text cut in its own box;
 //   - no overlap between table pieces (or between controls on Settings); - top bar and dock heights per DESIGN section 4; - tap targets >= 44 px high.
@@ -54,7 +54,9 @@ function auditInPage({ kind }) {
   const R = (e) => { const r = e.getBoundingClientRect(); return JSON.stringify([Math.round(r.x * 10) / 10, Math.round(r.y * 10) / 10, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]); };
   const root = document.documentElement;
   const out = { hscroll: root.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth ? `page ${root.scrollWidth}/${document.body.scrollWidth} wide in ${innerWidth}` : '', clipped: [], overlaps: [], taps: [], text: [], strict: [] };
-  const all = [...new Set([...document.querySelectorAll(INT + ',' + PIECES + ',.print-hit,.print')])].filter((e) => vis(e) && !e.closest(SKIP) && !e.closest('[hidden]'));
+  const modal = document.querySelector('[aria-modal="true"]');
+  const behind = (e) => !!modal && !modal.contains(e); // under an open dialog's overlay: not what the player can see or tap
+  const all = [...new Set([...document.querySelectorAll(INT + ',' + PIECES + ',.print-hit,.print')])].filter((e) => vis(e) && !e.closest(SKIP) && !e.closest('[hidden]') && !behind(e));
   const tol = 1;
   // clipped: outside the viewport, or cut by an overflow ancestor
   for (const e of all) {
@@ -101,7 +103,7 @@ function auditInPage({ kind }) {
   // tap targets: height >= 44 (a checkbox or radio is its label row; the "i" and Coach's "why" count their ::before)
   const tapSet = new Set([...document.querySelectorAll(INT + ',.hint-i')].filter((e) => vis(e) || e.matches('.hint-i')));
   for (const e of tapSet) {
-    if (e.closest(SKIP) || e.closest('[hidden]')) continue;
+    if (e.closest(SKIP) || e.closest('[hidden]') || behind(e)) continue;
     if (e.matches('input[type=checkbox],input[type=radio]') && e.closest('label') && !vis(e)) continue;
     const t = e.matches('input[type=checkbox],input[type=radio]') ? (e.closest('label') ?? e) : e;
     const r = t.getBoundingClientRect(); let h = r.height;
@@ -266,7 +268,7 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS]) for (const [w, h] of 
 
 // The audit only sees the page's own sideways scroll; Analytics also has its own scroller and the tables' scrollers (#15).
 async function noSideways(page, size, step) {
-  const wide = await page.evaluate(() => [...document.querySelectorAll('.settings-screen, .viz-scroll, .sec-b')]
+  const wide = await page.evaluate(() => [...document.querySelectorAll('.settings-screen, .viz-scroll, .sec-b, .dlg')]
     .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.className} ${e.scrollWidth} in ${e.clientWidth}`));
   expect.soft(wide, `${size}, ${step}: sideways scroll`).toEqual([]);
   // a headline figure stays inside its tile (.net does not wrap, and the audit does not look at tiles)
@@ -336,6 +338,78 @@ for (const [w, h] of SIZES) {
       await tooltips('Accuracy by day');
       await tables();
       await step('A7 strategy, table open');
+    });
+  });
+}
+
+// The strategy editor (#3) at its fullest: 20 strategies with 40-character names, the longest of them active with the largest bet ramp the
+// API takes, its chart saying Hit everywhere (so standing on the seeded 16 is a Check miss that names it).
+const MINE = Array.from({ length: 20 }, (_, i) => ({
+  id: `00000000-0000-4000-8000-0000000000${String(i + 10)}`,
+  name: `${String(i + 10)} ${i % 2 ? 'Six decks, dealer hits soft 17, counted' : 'W'.repeat(37)}`.slice(0, 40),
+  chart: 'H'.repeat(340), deviations: true, betRamp: '99999:999,999,999,999,999',
+}));
+for (const [w, h] of SIZES) {
+  const size = `${w}x${h}`;
+  test.describe(`strategy editor at ${size} (#3)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+
+    test('a long name on the tip line, both pickers, the list, the editor and its dialogs', async ({ page }) => {
+      await start(page, 'play', 'check', { strategyId: MINE[0].id }, { strategies: MINE });
+      await placeBet(page);
+      await btn(page, 'Deal').click();
+      await hitReady(page);
+      await btn(page, 'Stay').click();
+      await nextReady(page);
+      await expect(page.locator('.tip-line .tip-text')).toHaveText(/^10 W{10}…: Hit · \d+ vs \d+$/);
+      await audit(page, size, 'E1 Check miss naming a long strategy');
+
+      const step = async (name) => { await audit(page, size, name, 'settings'); await noSideways(page, size, name); };
+      await btn(page, 'Settings').click();
+      await page.getByRole('button', { name: SECTIONS.play }).click();
+      await expect(page.locator('[data-pick-strategy]')).toHaveCount(22);
+      await step('E2 Settings, the picker with 22 strategies');
+      await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
+      await btn(page, 'Save changes').click();
+      await btn(page, 'Table').click();
+      await btn(page, 'Next hand').click();
+      await expect(page.locator('.tip-line .tip-text')).toContainText('Suggested $99,899,001');
+      helpOf.set(page, 'coach');
+      await audit(page, size, 'E3 the largest suggested bet');
+
+      await btn(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
+      await page.getByRole('button', { name: /^Strategy/ }).click();
+      await expect(page.locator('.ed-list li')).toHaveCount(20);
+      await step('E4 the list of 20');
+      await page.locator('.ed-list button').first().click();
+      await expect(page.locator('[data-cell="h5v2"]')).toBeVisible();
+      // A short name in the field while the editor is audited: a text field scrolls its own long value, which the audit would count as cut text.
+      await page.getByLabel('Name', { exact: true }).fill('Mine');
+      await step('E5 the editor, hard hands');
+      const part = (name) => page.getByRole('radiogroup', { name: 'Chart' }).getByRole('radio', { name });
+      await part(/^Soft/).click();
+      await step('E6 soft hands');
+      await part(/^Pairs/).click();
+      await page.getByLabel('Unit', { exact: true }).fill('0');
+      await page.getByLabel('Name', { exact: true }).fill('');
+      await step('E7 pairs, with both field errors');
+
+      await page.locator('[data-cell="pAvA"]').click();
+      const dialog = page.getByRole('dialog');
+      const onScreen = async (name) => {
+        const box = await dialog.boundingBox();
+        expect.soft(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, `${size}, ${name}: ${JSON.stringify(box)}`).toBe(true);
+        await step(name);
+      };
+      await expect(dialog.getByRole('radio')).toHaveCount(9);
+      await onScreen('E8 the cell picker');
+      await dialog.getByRole('button', { name: 'Cancel' }).click(); // reachable, scrolled to if need be
+      await expect(dialog).toHaveCount(0);
+      await page.getByLabel('Name', { exact: true }).fill(MINE[0].name);
+      await btn(page, 'Delete').click();
+      await onScreen('E9 delete, a 40-character name');
     });
   });
 }

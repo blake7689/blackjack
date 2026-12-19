@@ -1,0 +1,825 @@
+// Custom strategies (#3 phase 7) end to end in jsdom: the real GameProvider, StrategyProvider, api.js, /stats and Settings; only fetch is fake.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
+import Settings from "../pages/Settings";
+import Stats from "../pages/Stats/Stats";
+import { GameProvider } from "../providers/GameProvider";
+import { PlayerContext } from "../context/PlayerContext";
+import { useGameState } from "../hooks/useGame";
+import { useStrategies } from "../hooks/useStrategies";
+import { basicChart } from "../utils/strategy/charts";
+import { initialGameState } from "../utils/gameReducer";
+import { STRATEGIES } from "../utils/strategy/recommend";
+import { GamePhases } from "../utils/constants/gamePhases";
+import { fakePlayer, NavButtons } from "./testUtils";
+
+const CLASH = "Your account changed at the same time; try again.";
+const LIMIT = "You can save at most 20 strategies.";
+const ID = (n) => `0f8fad5b-d9cb-469f-a165-7086772895${String(n).padStart(2, "0")}`;
+const CHART = basicChart(initialGameState.settings);
+const rec = (n, name, patch) => ({ id: ID(n), name, chart: CHART, deviations: false, betRamp: null, ...patch });
+
+const reply = (status, body) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) });
+const ok = (body) => () => reply(200, body);
+const no = (status, message, extra) => () => reply(status, { message, ...extra });
+const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
+
+let server; // one handler per kind of request
+let sent; // { method, path, body }
+const of = (method, path = /strategies/) => sent.filter((r) => r.method === method && path.test(r.path));
+const settingsSaves = () => of("PUT", /settings/).map((r) => r.body);
+const listGets = () => of("GET", /^\/strategies$/).length;
+
+beforeEach(() => {
+  sent = [];
+  sessionStorage.setItem("bj.token", "token"); // signed in: settings are saved
+  server = {
+    settings: ok({}), saveSettings: ok({}), list: ok([]), put: ok({}), del: () => reply(204),
+    stats: ok({ rounds: 0, daily: [] }), rounds: ok({ items: [], nextBefore: null }),
+  };
+  vi.stubGlobal("fetch", vi.fn(async (url, { method, body }) => {
+    const path = new URL(url, "http://api.test").pathname.replace(/^.*\/player\/me/, "");
+    sent.push({ method, path, body: body && JSON.parse(body) });
+    if (path === "/settings") return (method === "GET" ? server.settings : server.saveSettings)();
+    if (path === "/strategies") return server.list();
+    if (path.startsWith("/strategies/")) return (method === "PUT" ? server.put : server.del)();
+    return (path.endsWith("stats") ? server.stats : server.rounds)();
+  }));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
+const flush = () => act(async () => { for (let i = 0; i < 80; i++) await Promise.resolve(); });
+const tick = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+
+async function mount({ path = "/stats#strategy" } = {}) {
+  const ctx = {};
+  const player = fakePlayer({ player: { userName: "alice", email: "a@example.com", firstName: "", lastName: "" }, getShoeKey: () => "key" });
+  const Probe = () => { ctx.state = useGameState(); ctx.strategies = useStrategies(); ctx.nav = useNavigate(); return null; };
+  const ui = () => (
+    <MemoryRouter initialEntries={[path]}>
+      <PlayerContext.Provider value={{ ...player }}>
+        <GameProvider>
+          <Probe />
+          <NavButtons />
+          <Routes><Route path="/stats" element={<Stats />} /><Route path="/settings" element={<Settings />} /><Route path="*" element={null} /></Routes>
+        </GameProvider>
+      </PlayerContext.Provider>
+    </MemoryRouter>
+  );
+  const view = render(ui());
+  await flush();
+  ctx.signOut = async () => { player.player = null; view.rerender(ui()); await flush(); };
+  ctx.signIn = async () => { player.player = { userName: "bob", email: "b@example.com", firstName: "", lastName: "" }; view.rerender(ui()); await flush(); };
+  ctx.go = async (to) => { act(() => ctx.nav(to)); await flush(); };
+  return ctx;
+}
+
+const button = (name) => screen.getByRole("button", { name });
+const press = async (name) => { fireEvent.click(button(name)); await flush(); };
+const names = () => [...document.querySelectorAll(".ed-list li > span")].map((s) => s.textContent);
+const editor = () => screen.queryByRole("group", { name: "Strategy editor" });
+const nameBox = () => screen.getByLabelText("Name");
+const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+const cell = (id) => document.querySelector(`[data-cell="${id}"]`);
+const radio = (name) => screen.getByRole("radio", { name });
+const dialog = (name) => screen.queryByRole("dialog", name && { name });
+const inDialog = async (name) => { fireEvent.click(within(dialog()).getByRole("button", { name })); await flush(); };
+const pickCode = async (at, name) => {
+  fireEvent.click(cell(at));
+  fireEvent.click(within(dialog()).getByRole("radio", { name }));
+  await flush();
+};
+const head = () => screen.getByRole("button", { name: /^Strategy/, expanded: true });
+const error = () => screen.queryByRole("alert")?.textContent ?? "";
+const picker = () => screen.getByRole("radiogroup", { name: "Strategy" });
+const picked = () => within(picker()).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
+const unload = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+const edit = (name) => press(`Edit ${name}`);
+const savable = () => button("Save").getAttribute("aria-disabled") === "false";
+
+describe("a new strategy", () => {
+  it("is a copy of basic strategy for the current rules, saved under a new id and then listed", async () => {
+    server.settings = ok({ v: 5, deckCount: 1, dealerHitsSoft17: false });
+    const ctx = await mount();
+    expect(screen.getByText("None of your own yet")).toBeTruthy();
+    await press("New strategy");
+    expect(document.activeElement.textContent).toBe("Strategy editor");
+    expect(nameBox().value).toBe("My strategy");
+    expect(document.querySelectorAll("[data-differs]")).toHaveLength(0);
+    expect(screen.getByText(/differ from basic strategy.*: 0 in all\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull(); // nothing on the server yet
+    expect(savable()).toBe(true); // unchanged, but never saved
+
+    await press("Save");
+    const [put] = of("PUT");
+    expect(put.path).toMatch(/^\/strategies\/[0-9a-f-]{36}$/);
+    const chart = basicChart(ctx.state.settings);
+    expect(chart).not.toBe(CHART);
+    expect(put.body).toEqual({ name: "My strategy", chart, deviations: false, betRamp: null });
+    expect(names()).toEqual(["My strategy"]);
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(button("Delete")).toBeTruthy();
+    expect(savable()).toBe(false);
+    await press("Save");
+    expect(of("PUT")).toHaveLength(1);
+  });
+
+  it("opens a saved one as it was stored, and sends what was changed", async () => {
+    const saved = rec(1, "Mine", { deviations: true, betRamp: "10:0,2,3,4,999", chart: `S${CHART.slice(1)}` });
+    server.list = ok([saved]);
+    await mount();
+    await edit("Mine");
+    expect(screen.getByRole("switch", { name: /Deviations/ }).checked).toBe(true);
+    expect(screen.getByRole("switch", { name: /Suggest a bet/ }).checked).toBe(true);
+    expect(screen.getByLabelText("Unit").value).toBe("10");
+    expect(screen.getByLabelText("Units at true count 5 or more").value).toBe("999");
+    expect(cell("h5v2").dataset.code).toBe("S");
+    expect(cell("h5v2").hasAttribute("data-differs")).toBe(true);
+    expect(savable()).toBe(false);
+    fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
+    await press("Save");
+    expect(of("PUT")[0].body).toEqual({ name: "Mine", chart: saved.chart, deviations: false, betRamp: "10:0,2,3,4,999" });
+  });
+
+  it("needs a name, and sends it trimmed", async () => {
+    await mount();
+    await press("New strategy");
+    type("Name", "   ");
+    expect(screen.getByText("Give the strategy a name.")).toBeTruthy();
+    expect(nameBox().getAttribute("aria-invalid")).toBe("true");
+    await press("Save");
+    expect(of("PUT")).toHaveLength(0);
+    expect(nameBox().maxLength).toBe(40);
+    type("Name", "  Trimmed  ");
+    await press("Save");
+    expect(of("PUT")[0].body.name).toBe("Trimmed");
+  });
+
+  it("checks the bet ramp before sending it as one string, and sends none when the switch is off", async () => {
+    await mount();
+    await press("New strategy");
+    expect(screen.queryByLabelText("Unit")).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: /Suggest a bet/ }));
+    expect(screen.getByLabelText("Unit").value).toBe("25");
+    for (const [unit, four] of [["0", "4"], ["25", "1000"], ["", "4"]]) {
+      type("Unit", unit);
+      type("Units at true count 4", four);
+      expect(screen.getByText(/The unit is a whole number/)).toBeTruthy();
+      await press("Save");
+    }
+    expect(of("PUT")).toHaveLength(0);
+    type("Unit", "5");
+    type("Units at true count 4", "6");
+    type("Units at true count 1 or less", "0");
+    expect(screen.queryByText(/The unit is a whole number/)).toBeNull();
+    await press("Save");
+    expect(of("PUT")[0].body.betRamp).toBe("5:0,1,2,6,8");
+    fireEvent.click(screen.getByRole("switch", { name: /Suggest a bet/ }));
+    await press("Save");
+    expect(of("PUT")[1].body.betRamp).toBeNull();
+  });
+});
+
+describe("the chart", () => {
+  const open = async () => { await mount(); await press("New strategy"); };
+  const stops = () => [...document.querySelectorAll('.cc[tabindex="0"]')].map((c) => c.dataset.cell);
+  const key = (k) => { fireEvent.keyDown(document.activeElement, { key: k }); return document.activeElement.dataset.cell; };
+
+  it("shows hard, soft and pair rows against 2 to ace, each cell named in words", async () => {
+    await open();
+    const grid = () => screen.getByRole("grid");
+    expect(grid().getAttribute("aria-label")).toBe("Hard hands against the dealer's card");
+    expect(within(grid()).getAllByRole("gridcell")).toHaveLength(160);
+    expect(cell("h11v6").getAttribute("aria-label")).toBe("Hard 11 vs 6: Double, else hit");
+    fireEvent.click(radio(/^Soft/));
+    expect(within(grid()).getAllByRole("gridcell")).toHaveLength(80);
+    expect(cell("s18v9").getAttribute("aria-label")).toBe("Soft 18 vs 9: Hit");
+    fireEvent.click(radio(/^Pairs/));
+    expect(within(grid()).getAllByRole("gridcell")).toHaveLength(100);
+    expect(cell("pAvA").getAttribute("aria-label")).toBe("Pair of aces vs A: Split");
+    expect(stops()).toEqual(["p2v2"]);
+  });
+
+  it("has one tab stop, moved by the arrows, Home and End and held at the edges", async () => {
+    await open();
+    expect(stops()).toEqual(["h5v2"]);
+    act(() => cell("h5v2").focus());
+    expect(key("ArrowUp")).toBe("h5v2");
+    expect(key("ArrowLeft")).toBe("h5v2");
+    expect(key("ArrowRight")).toBe("h5v3");
+    expect(key("ArrowDown")).toBe("h6v3");
+    expect(key("End")).toBe("h6vA");
+    expect(key("ArrowRight")).toBe("h6vA");
+    expect(key("Home")).toBe("h6v2");
+    for (let i = 0; i < 20; i++) key("ArrowDown");
+    expect(key("x")).toBe("h20v2");
+    expect(stops()).toEqual(["h20v2"]);
+    fireEvent.click(radio(/^Soft/));
+    expect(stops()).toEqual(["s13v2"]); // a new part starts at its first cell
+  });
+
+  it("changes a cell through the picker, outlines it against basic and counts it, then back", async () => {
+    await open();
+    fireEvent.click(cell("h11v6"));
+    const open9 = dialog("Hard 11 vs 6");
+    expect(open9.textContent).toContain("Basic strategy: Double, else hit");
+    const options = within(open9).getAllByRole("radio");
+    expect(options.map((o) => o.dataset.code)).toEqual(["H", "S", "D", "d", "P", "p", "R", "r", "q"]);
+    expect(document.activeElement).toBe(within(open9).getByRole("radio", { name: "Double, else hit" }));
+    expect(document.activeElement.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(within(open9).getByRole("radio", { name: "Stand" }));
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(cell("h11v6"));
+    expect(cell("h11v6").dataset.code).toBe("S");
+    expect(cell("h11v6").dataset.differs).toBe("true");
+    expect(cell("h11v6").getAttribute("aria-label")).toBe("Hard 11 vs 6: Stand. Differs from basic (Double, else hit)");
+    expect(radio(/^Hard/).textContent).toBe("Hard 1 differ");
+    expect(radio(/^Soft/).textContent).toBe("Soft 0 differ");
+    expect(screen.getByText(/: 1 in all\./)).toBeTruthy();
+    await pickCode("h11v6", "Double, else hit");
+    expect(document.querySelectorAll("[data-differs]")).toHaveLength(0);
+  });
+
+  it("keeps the picker's focus inside, moves it with the arrows, and closes without a change on Escape, Cancel or the backdrop", async () => {
+    await open();
+    const openAt = () => { act(() => cell("h5v2").focus()); fireEvent.click(cell("h5v2")); };
+    openAt();
+    const on = () => document.activeElement.textContent;
+    expect(on()).toBe("Hit");
+    fireEvent.keyDown(document.activeElement, { key: "ArrowUp" });
+    expect(on()).toBe("Surrender, else split"); // wraps
+    fireEvent.keyDown(document.activeElement, { key: "ArrowRight" });
+    expect(on()).toBe("Hit");
+    fireEvent.keyDown(document.activeElement, { key: "ArrowDown" });
+    expect(on()).toBe("Stand");
+    fireEvent.keyDown(document.activeElement, { key: "a" });
+    expect(on()).toBe("Stand");
+    const cancel = within(dialog()).getByRole("button", { name: "Cancel" });
+    act(() => cancel.focus());
+    fireEvent.keyDown(cancel, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(cancel); // the arrows belong to the options
+    fireEvent.keyDown(cancel, { key: "Tab" });
+    expect(document.activeElement).toBe(within(dialog()).getByRole("radio", { name: "Hit" }));
+    fireEvent.keyDown(document.activeElement, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(cancel);
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(cell("h5v2"));
+    openAt();
+    fireEvent.click(dialog()); // a click inside is not the backdrop
+    expect(dialog()).toBeTruthy();
+    fireEvent.click(document.querySelector(".dlg-overlay"));
+    expect(dialog()).toBeNull();
+    openAt();
+    fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
+    expect(dialog()).toBeNull();
+    expect(cell("h5v2").dataset.code).toBe("H");
+  });
+});
+
+describe("Duplicate, Close and the discard question", () => {
+  const two = () => { server.list = ok([rec(2, "Zulu"), rec(1, "Alpha")]); };
+
+  it("lists the player's own by name, after the built-ins in the picker", async () => {
+    two();
+    await mount();
+    expect(names()).toEqual(["Alpha", "Zulu"]);
+    expect(within(picker()).getAllByRole("radio").map((r) => r.textContent)).toEqual(["Basic strategy", "Basic + deviations", "Alpha", "Zulu"]);
+  });
+
+  it("copies what is on screen under a new id and leaves the original alone", async () => {
+    two();
+    await mount();
+    await edit("Alpha");
+    await pickCode("h5v2", "Stand");
+    await press("Duplicate");
+    expect(nameBox().value).toBe("Alpha copy");
+    expect(cell("h5v2").dataset.code).toBe("S");
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+    expect(document.activeElement.textContent).toBe("Strategy editor");
+    await press("Save");
+    expect(of("PUT")[0].path).not.toContain(ID(1));
+    expect(names()).toEqual(["Alpha", "Alpha copy", "Zulu"]);
+    await edit("Alpha");
+    expect(cell("h5v2").dataset.code).toBe("H");
+  });
+
+  it("opens, switches and closes without asking while nothing has changed", async () => {
+    two();
+    await mount();
+    await edit("Alpha");
+    await edit("Zulu");
+    expect(dialog()).toBeNull();
+    expect(nameBox().value).toBe("Zulu");
+    await press("Close");
+    expect(editor()).toBeNull();
+    expect(document.activeElement).toBe(button("New strategy"));
+  });
+
+  it.each([
+    ["New strategy", () => press("New strategy"), () => nameBox().value, "My strategy"],
+    ["another's Edit", () => edit("Zulu"), () => nameBox().value, "Zulu"],
+    ["Close", () => press("Close"), () => editor(), null],
+  ])("asks before %s throws edits away", async (_, leave, shows, expected) => {
+    two();
+    await mount();
+    await edit("Alpha");
+    type("Name", "Changed");
+    await leave();
+    expect(dialog("Discard your changes?").textContent).toContain("This strategy has changes that aren't saved.");
+    await inDialog("Keep editing");
+    expect(dialog()).toBeNull();
+    expect(nameBox().value).toBe("Changed");
+    await leave();
+    await inDialog("Discard");
+    expect(dialog()).toBeNull();
+    expect(shows()).toBe(expected);
+    expect(of("PUT")).toHaveLength(0);
+  });
+
+  it("does nothing on Edit of the one already open", async () => {
+    two();
+    await mount();
+    await edit("Alpha");
+    type("Name", "Changed");
+    await edit("Alpha");
+    expect(dialog()).toBeNull();
+    expect(nameBox().value).toBe("Changed");
+  });
+});
+
+describe("a refused save keeps the edits on screen", () => {
+  it.each([
+    ["400", no(400, "Validation failed.", { errors: [{ field: "name", errors: ["Name is too long."] }] }), "Name is too long."],
+    ["404", no(404, "Not found"), "This strategy can't be saved to your account. Use Duplicate to save a copy."],
+    ["409 at the limit", no(409, LIMIT), LIMIT],
+    ["429", no(429, "Slow down"), "Too many requests. Wait a moment, then try again."],
+    ["500", no(500, "Boom"), "Couldn't save the strategy. Try again."],
+    ["no connection", offline, "No connection, so this wasn't saved. Try again."],
+  ])("%s", async (_, put, message) => {
+    server.put = put;
+    await mount();
+    await press("New strategy");
+    type("Name", "Kept");
+    await pickCode("h5v2", "Stand");
+    await press("Save");
+    expect(error()).toBe(message);
+    expect(of("PUT")).toHaveLength(1);
+    expect(nameBox().value).toBe("Kept");
+    expect(cell("h5v2").dataset.code).toBe("S");
+    expect(names()).toEqual([]);
+    expect(savable()).toBe(true);
+    type("Name", "Kept 2");
+    expect(error()).toBe(""); // the next edit clears the message
+  });
+
+  it("409 for a change at the same time is sent twice more, after 0.5 and 1 s, then shown", async () => {
+    vi.useFakeTimers();
+    server.put = no(409, CLASH);
+    await mount();
+    await press("New strategy");
+    await press("Save");
+    expect(of("PUT")).toHaveLength(1);
+    await tick(499);
+    expect(of("PUT")).toHaveLength(1);
+    await tick(1);
+    expect(of("PUT")).toHaveLength(2);
+    expect(error()).toBe("");
+    await tick(1000);
+    expect(of("PUT")).toHaveLength(3);
+    expect(error()).toBe(CLASH);
+    await tick(10_000);
+    expect(of("PUT")).toHaveLength(3);
+  });
+
+  it("is saved when a retry goes through", async () => {
+    vi.useFakeTimers();
+    let calls = 0;
+    server.put = () => (calls++ ? reply(200, {}) : reply(409, { message: CLASH }));
+    await mount();
+    await press("New strategy");
+    await press("Save");
+    await tick(500);
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(names()).toEqual(["My strategy"]);
+  });
+
+  it("sends one save at a time, holds Delete meanwhile, and keeps what was typed while it was in flight as unsaved", async () => {
+    const held = deferred();
+    server.list = ok([rec(1, "Alpha")]);
+    server.put = () => held.promise;
+    await mount();
+    await edit("Alpha");
+    type("Name", "Beta");
+    await press("Save");
+    await press("Save");
+    expect(of("PUT")).toHaveLength(1);
+    expect(button("Delete").getAttribute("aria-disabled")).toBe("true");
+    await press("Delete");
+    expect(dialog()).toBeNull();
+    type("Name", "Gamma");
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(names()).toEqual(["Beta"]);
+    expect(nameBox().value).toBe("Gamma");
+    expect(savable()).toBe(true);
+    expect(unload()).toBe(true);
+  });
+
+  it("does not say Saved over what was typed while the save was in flight", async () => {
+    const held = deferred();
+    server.put = () => held.promise;
+    await mount();
+    await press("New strategy");
+    await press("Save");
+    type("Name", "Typed since");
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(savable()).toBe(true);
+  });
+
+  it("does not put an answer on another draft", async () => {
+    const held = deferred();
+    server.list = ok([rec(1, "Alpha"), rec(2, "Zulu")]);
+    server.put = () => held.promise;
+    await mount();
+    await edit("Alpha");
+    type("Name", "Beta");
+    await press("Save");
+    await edit("Zulu");
+    await inDialog("Discard");
+    held.resolve(reply(500, { message: "Boom" }));
+    await flush();
+    expect(error()).toBe("");
+    expect(nameBox().value).toBe("Zulu");
+  });
+});
+
+describe("Delete", () => {
+  const active = () => { server.settings = ok({ v: 5, strategyId: ID(1) }); server.list = ok([rec(1, "Alpha"), rec(2, "Zulu")]); };
+  const del = async (name) => { await edit(name); await press("Delete"); expect(dialog("Delete strategy?").textContent).toContain(`"${name}" will be removed from your account.`); };
+
+  it("the active one: it is gone, the table falls back to Basic and saves that", async () => {
+    active();
+    const ctx = await mount();
+    expect(ctx.state.strategy.id).toBe(ID(1));
+    await del("Alpha");
+    await inDialog("Delete strategy");
+    expect(of("DELETE")).toEqual([expect.objectContaining({ path: `/strategies/${ID(1)}` })]);
+    expect(names()).toEqual(["Zulu"]);
+    expect(editor()).toBeNull();
+    expect(dialog()).toBeNull();
+    expect(document.activeElement).toBe(button("New strategy"));
+    expect(ctx.state.strategy).toBe(STRATEGIES.basic);
+    expect(settingsSaves()).toEqual([expect.objectContaining({ strategyId: "basic" })]);
+    expect(picked()).toEqual(["Basic strategy"]);
+  });
+
+  it("another one: no settings are saved", async () => {
+    active();
+    const ctx = await mount();
+    await del("Zulu");
+    await inDialog("Delete strategy");
+    expect(names()).toEqual(["Alpha"]);
+    expect(settingsSaves()).toEqual([]);
+    expect(ctx.state.strategy.id).toBe(ID(1));
+  });
+
+  it("plays Basic even when saving that fails", async () => {
+    active();
+    server.saveSettings = offline;
+    const ctx = await mount();
+    await del("Alpha");
+    await inDialog("Delete strategy");
+    expect(ctx.state.strategy).toBe(STRATEGIES.basic);
+  });
+
+  it("Keep it sends nothing", async () => {
+    active();
+    await mount();
+    await del("Alpha");
+    await inDialog("Keep it");
+    expect(of("DELETE")).toEqual([]);
+    expect(editor()).toBeTruthy();
+  });
+
+  it("one that is already gone (404) counts as deleted", async () => {
+    active();
+    server.del = no(404, "Not found");
+    await mount();
+    await del("Alpha");
+    await inDialog("Delete strategy");
+    expect(names()).toEqual(["Zulu"]);
+    expect(error()).toBe("");
+  });
+
+  it.each([["500", no(500, "Boom"), "Couldn't delete the strategy. Try again."], ["no connection", offline, "No connection, so this wasn't deleted. Try again."]])(
+    "a failure (%s) says so and keeps the strategy and its edits", async (_, answer, message) => {
+      active();
+      server.del = answer;
+      await mount();
+      await edit("Alpha");
+      type("Name", "Edited");
+      await press("Delete");
+      await inDialog("Delete strategy");
+      expect(dialog()).toBeNull();
+      expect(error()).toBe(message);
+      expect(names()).toEqual(["Alpha", "Zulu"]);
+      expect(nameBox().value).toBe("Edited");
+      expect(settingsSaves()).toEqual([]);
+    });
+
+  it("cannot be sent twice or cancelled while it is in flight", async () => {
+    const held = deferred();
+    active();
+    server.del = () => held.promise;
+    await mount();
+    await del("Zulu");
+    await inDialog("Delete strategy");
+    await inDialog("Delete strategy");
+    await inDialog("Keep it");
+    expect(dialog()).toBeTruthy();
+    expect(of("DELETE")).toHaveLength(1);
+    held.resolve(reply(204));
+    await flush();
+    expect(dialog()).toBeNull();
+  });
+
+  it("that answers after another one was opened leaves that draft alone", async () => {
+    const held = deferred();
+    active();
+    server.del = () => held.promise;
+    const ctx = await mount();
+    await del("Zulu");
+    await inDialog("Delete strategy");
+    await ctx.go("/settings"); // Back while the delete is in flight
+    await ctx.go("/stats#strategy");
+    await edit("Alpha");
+    held.resolve(reply(204));
+    await flush();
+    expect(nameBox().value).toBe("Alpha");
+    expect(names()).toEqual(["Alpha"]);
+  });
+});
+
+describe("unsaved edits", () => {
+  const changed = async () => {
+    server.list = ok([rec(1, "Alpha")]);
+    const ctx = await mount();
+    await edit("Alpha");
+    type("Name", "Draft");
+    return ctx;
+  };
+  const dot = () => screen.queryByText(", unsaved changes");
+
+  it("mark the Strategy section and warn on unload, until saved", async () => {
+    server.list = ok([rec(1, "Alpha")]);
+    await mount();
+    await edit("Alpha");
+    expect(dot()).toBeNull();
+    expect(unload()).toBe(false);
+    type("Name", "Draft");
+    expect(dot().closest("button")).toBe(head());
+    expect(unload()).toBe(true);
+    await press("Save");
+    expect(dot()).toBeNull();
+    expect(unload()).toBe(false);
+  });
+
+  it("survive closing the section, changing the filters and leaving /stats", async () => {
+    const ctx = await changed();
+    fireEvent.click(head());
+    await flush();
+    expect(editor()).toBeNull();
+    fireEvent.click(button(/^Strategy/));
+    await flush();
+    expect(nameBox().value).toBe("Draft");
+    type("Range", "30");
+    type("Range", "7");
+    fireEvent.change(screen.getByLabelText("Rules"), { target: { value: "Europe" } });
+    await flush();
+    expect(nameBox().value).toBe("Draft");
+    await ctx.go("/settings");
+    expect(unload()).toBe(true);
+    await ctx.go("/stats#strategy");
+    expect(nameBox().value).toBe("Draft");
+    expect(document.activeElement.textContent).not.toBe("Strategy editor"); // coming back does not move focus
+    expect(listGets()).toBe(1); // loaded once per sign-in
+  });
+
+  it("are named in the Log out question, and only then", async () => {
+    await changed();
+    await press("Nav Log out");
+    expect(dialog("Log out?").textContent).toContain("Your balance stays on your account. Unsaved strategy changes will be lost.");
+    await inDialog("Stay logged in");
+    type("Name", "Alpha");
+    await press("Nav Log out");
+    expect(dialog("Log out?").textContent).not.toContain("Unsaved");
+  });
+});
+
+describe("loading", () => {
+  const NOTE = "Couldn't load your strategies. Trying again.";
+
+  it("retries with a growing wait while the table plays Basic, then applies the saved one", async () => {
+    vi.useFakeTimers();
+    server.settings = ok({ v: 5, strategyId: ID(1) });
+    server.list = offline;
+    const ctx = await mount();
+    expect(listGets()).toBe(1);
+    expect(screen.getByText(NOTE)).toBeTruthy();
+    expect(picked()).toEqual(["Basic strategy"]);
+    expect(ctx.state.strategy).toBe(STRATEGIES.basic);
+    expect(ctx.state.phase).toBe(GamePhases.PRE_DEAL);
+    await tick(999);
+    expect(listGets()).toBe(1);
+    server.list = ok({}); // an answer that is not a list is a failure too
+    await tick(1);
+    expect(listGets()).toBe(2);
+    server.list = ok([rec(1, "Alpha")]);
+    await tick(1999);
+    expect(listGets()).toBe(2);
+    await tick(1);
+    expect(listGets()).toBe(3);
+    expect(screen.queryByText(NOTE)).toBeNull();
+    expect(ctx.state.strategy.id).toBe(ID(1));
+    expect(picked()).toEqual(["Alpha"]);
+    expect(settingsSaves()).toEqual([]);
+  });
+
+  it("plays Basic for a saved id that is not there, without saving over it", async () => {
+    server.settings = ok({ v: 5, strategyId: ID(9) });
+    server.list = ok([rec(1, "Alpha")]);
+    const ctx = await mount();
+    expect(ctx.state.strategy).toBe(STRATEGIES.basic);
+    expect(ctx.state.settings.strategyId).toBe(ID(9));
+    expect(picked()).toEqual(["Basic strategy"]);
+  });
+
+  it("keeps what was saved or deleted before the list arrived", async () => {
+    const held = deferred();
+    server.list = () => held.promise;
+    const ctx = await mount();
+    expect(screen.getByText("Loading your strategies...")).toBeTruthy();
+    expect(screen.queryByText("None of your own yet")).toBeNull();
+    await press("New strategy");
+    type("Name", "Early");
+    await press("Save");
+    await press("Duplicate");
+    await press("Save");
+    await press("Delete");
+    await inDialog("Delete strategy");
+    const [early, copy] = of("PUT").map((r) => r.path.split("/").pop());
+    held.resolve(reply(200, [rec(1, "Old"), { ...rec(2, "Deleted"), id: copy }, { ...rec(3, "Stale"), id: early }]));
+    await flush();
+    expect(names()).toEqual(["Early", "Old"]);
+    expect(ctx.strategies.custom.map((s) => s.name)).toEqual(["Early", "Old"]);
+  });
+});
+
+describe("picking a custom strategy", () => {
+  it("on /stats saves the setting and puts its chart in play; a saved edit to it applies at once", async () => {
+    const saved = rec(1, "Alpha", { chart: "S".repeat(340) });
+    server.list = ok([saved]);
+    const ctx = await mount();
+    fireEvent.click(radio("Alpha"));
+    await flush();
+    expect(settingsSaves()).toEqual([expect.objectContaining({ strategyId: ID(1) })]);
+    expect(ctx.state.strategy).toEqual(saved);
+    await edit("Alpha");
+    await pickCode("h5v2", "Hit");
+    expect(ctx.state.strategy.chart[0]).toBe("S"); // not before it is saved
+    await press("Save");
+    expect(ctx.state.strategy.chart[0]).toBe("H");
+    expect(error()).toBe("");
+  });
+
+  it("in Settings is part of the draft, sent by Save changes", async () => {
+    server.list = ok([rec(1, "Alpha")]);
+    const ctx = await mount({ path: "/settings#play" });
+    fireEvent.click(radio("Alpha"));
+    await flush();
+    expect(picked()).toEqual(["Alpha"]);
+    expect(settingsSaves()).toEqual([]);
+    await press("Save changes");
+    expect(settingsSaves()).toEqual([expect.objectContaining({ strategyId: ID(1) })]);
+    expect(ctx.state.strategy.id).toBe(ID(1));
+  });
+
+  it("says when the choice could not be saved, and clears it on the next pick", async () => {
+    server.saveSettings = offline;
+    await mount();
+    fireEvent.click(radio("Basic + deviations"));
+    await flush();
+    expect(error()).toBe("Couldn't save to your account. The strategy applies here until you reload.");
+    server.saveSettings = ok({});
+    fireEvent.click(radio("Basic strategy"));
+    await flush();
+    expect(error()).toBe("");
+  });
+
+  it("says the settings have not loaded when that is why (#238)", async () => {
+    server.settings = offline;
+    const ctx = await mount();
+    fireEvent.click(radio("Basic + deviations"));
+    await flush();
+    expect(error()).toBe("Your saved settings haven't loaded, so this wasn't saved. It applies here until they load.");
+    expect(ctx.state.strategy).toBe(STRATEGIES["basic-dev"]);
+  });
+});
+
+describe("another account on the same screen (#212)", () => {
+  const BOB = [rec(5, "Bob's")];
+  // Alice signs out and Bob in, with Bob's own answers.
+  const swap = async (ctx) => {
+    await ctx.signOut();
+    server.settings = ok({ v: 5, strategyId: "basic-dev" });
+    server.list = ok(BOB);
+    await ctx.signIn();
+  };
+  const clean = (ctx) => {
+    expect(names()).toEqual(["Bob's"]);
+    expect(ctx.strategies.custom).toEqual(BOB);
+    expect(ctx.strategies.draft).toBeNull();
+    expect(editor()).toBeNull();
+    expect(dialog()).toBeNull();
+    expect(error()).toBe("");
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(settingsSaves()).toEqual([]);
+    expect(unload()).toBe(false);
+    expect(ctx.state.strategy).toBe(STRATEGIES["basic-dev"]);
+  };
+
+  it.each([["answers", (held) => held.resolve(reply(200, [rec(1, "Alice's")]))], ["fails", (held) => held.reject(new TypeError("late"))]])(
+    "drops a list that %s after the sign-out, and tries it no more", async (_, settle) => {
+      vi.useFakeTimers();
+      const held = deferred();
+      server.list = () => held.promise;
+      const ctx = await mount();
+      await swap(ctx);
+      settle(held);
+      await flush();
+      await tick(60_000);
+      clean(ctx);
+      expect(listGets()).toBe(2);
+    });
+
+  it("stops a failed list's retry at sign-out", async () => {
+    vi.useFakeTimers();
+    server.list = offline;
+    const ctx = await mount();
+    await ctx.signOut();
+    await tick(60_000);
+    expect(listGets()).toBe(1);
+    expect(ctx.strategies.custom).toEqual([]);
+  });
+
+  it.each([["succeeds", reply(200, {})], ["fails", reply(500, { message: "Boom" })]])("drops a save that %s after the sign-out, and the draft", async (_, answer) => {
+    const held = deferred();
+    server.put = () => held.promise;
+    const ctx = await mount();
+    await press("New strategy");
+    type("Name", "Alice's");
+    await press("Save");
+    await swap(ctx);
+    clean(ctx);
+    held.resolve(answer);
+    await flush();
+    clean(ctx);
+  });
+
+  it.each([["succeeds", reply(204)], ["is already gone", reply(404, { message: "Not found" })], ["fails", reply(500, { message: "Boom" })]])(
+    "drops a delete that %s after the sign-out", async (_, answer) => {
+      const held = deferred();
+      server.settings = ok({ v: 5, strategyId: ID(5) });
+      server.list = ok([rec(5, "Alice's")]); // the same id as one of Bob's: the late answer must not touch his
+      server.del = () => held.promise;
+      const ctx = await mount();
+      await edit("Alice's");
+      await press("Delete");
+      await inDialog("Delete strategy");
+      await swap(ctx);
+      held.resolve(answer);
+      await flush();
+      clean(ctx);
+    });
+
+  it("sends no clash retry after the sign-out", async () => {
+    vi.useFakeTimers();
+    server.put = no(409, CLASH);
+    const ctx = await mount();
+    await press("New strategy");
+    await press("Save");
+    await swap(ctx);
+    await tick(10_000);
+    expect(of("PUT")).toHaveLength(1);
+    clean(ctx);
+  });
+});

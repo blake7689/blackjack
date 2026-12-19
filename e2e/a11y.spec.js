@@ -207,6 +207,12 @@ const openAnalytics = async (page) => {
   await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
 };
 const statsSection = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
+const everyFelt = async (page, label) => {
+  for (const felt of ['green', 'blue', 'red']) {
+    await page.locator('html').evaluate((el, to) => { el.dataset.felt = to; }, felt);
+    await expectNoSeriousA11y(page, `${label}, ${felt}`);
+  }
+};
 
 for (const mode of ['dark', 'light']) {
   test(`Analytics, its sections, tooltips and tables, has no serious accessibility violations in every felt, ${mode} (#15)`, async ({ page }) => {
@@ -215,12 +221,6 @@ for (const mode of ['dark', 'light']) {
     await login(page);
     await openAnalytics(page);
     await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
-    const everyFelt = async (label) => {
-      for (const felt of ['green', 'blue', 'red']) {
-        await page.locator('html').evaluate((el, to) => { el.dataset.felt = to; }, felt);
-        await expectNoSeriousA11y(page, `${label}, ${mode} ${felt}`);
-      }
-    };
     await expectNoSeriousA11y(page, 'analytics, closed');
 
     await statsSection(page, 'Overview').click();
@@ -232,19 +232,19 @@ for (const mode of ['dark', 'light']) {
     await expect(page.locator('.bars li').first().locator('.viz-tip')).toBeVisible();
     for (const summary of await page.locator('.viz-table summary').all()) await summary.click();
     await expect(page.getByRole('region', { name: 'Net by day, as a table' })).toBeVisible();
-    await everyFelt('analytics overview, tables open');
+    await everyFelt(page, `analytics overview, tables open, ${mode}`);
 
     await statsSection(page, 'History').click();
     await page.locator('.rnd-h').nth(1).click();
     await page.locator('.rnd-h').nth(2).click(); // a refused hand
     await expect(page.locator('.tag.refused').first()).toBeVisible();
-    await everyFelt('analytics history, rounds open');
+    await everyFelt(page, `analytics history, rounds open, ${mode}`);
 
     await statsSection(page, 'Strategy').click();
     await page.getByRole('slider', { name: 'Accuracy by day' }).focus();
     await page.locator('.viz-table summary').click();
     await expect(page.locator('.misses li').first()).toBeVisible();
-    await everyFelt('analytics strategy');
+    await everyFelt(page, `analytics strategy, ${mode}`);
   });
 
   test(`Analytics, empty, failed and signed out, has no serious accessibility violations, ${mode} (#15)`, async ({ page }) => {
@@ -261,6 +261,27 @@ for (const mode of ['dark', 'light']) {
     await page.reload();
     await expect(page.getByText('Please log in to see your stats.')).toBeVisible();
     await expectNoSeriousA11y(page, 'analytics, signed out');
+  });
+}
+
+// The strategy editor (#3): the list, the open editor with a changed cell, the ramp and both field errors, and the cell picker.
+for (const mode of ['dark', 'light']) {
+  test(`the strategy editor and its cell picker have no serious accessibility violations in every felt, ${mode} (#3)`, async ({ page }) => {
+    test.slow();
+    const mine = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'Mine', chart: 'H'.repeat(340), deviations: false, betRamp: '25:1,1,2,4,8' };
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode, strategyId: mine.id }, strategies: [mine] });
+    await login(page);
+    await openAnalytics(page);
+    await statsSection(page, 'Strategy').click();
+    await page.getByRole('button', { name: 'Edit Mine' }).click();
+    await expect(page.locator('.cc[data-differs]').first()).toBeVisible();
+    await everyFelt(page, `strategy editor, ${mode}`);
+    await page.getByLabel('Name', { exact: true }).fill('');
+    await page.getByLabel('Unit', { exact: true }).fill('0');
+    await expectNoSeriousA11y(page, `strategy editor with errors, ${mode}`);
+    await page.locator('[data-cell="h5v2"]').click();
+    await expect(page.getByRole('dialog', { name: 'Hard 5 vs 2' })).toBeVisible();
+    await everyFelt(page, `cell picker, ${mode}`);
   });
 }
 
