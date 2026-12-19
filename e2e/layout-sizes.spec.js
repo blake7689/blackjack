@@ -11,7 +11,14 @@ const SEEDS = { insurance: 18128, pair: 1522024, play: 1149 }; // 9 vs ace (insu
 const SIZES = [[320, 568], [375, 667], [414, 760], [568, 320], [844, 390], [412, 915], [768, 1024], [1024, 768], [1920, 1080]];
 const SECTIONS = { rules: /^Table rules/, play: /^Gameplay/, chips: /^Chips/, look: /^Appearance/, sound: /^Sound/, account: /^Account/ };
 // 1024x600 (a short desktop window) is inside the 521-620 px band where the felt print gives up its room to the tip line.
-const RUNS = [['off', SIZES], ['coach', [...SIZES, [1024, 600]]]];
+const HELPED = [...SIZES, [1024, 600]];
+const RUNS = [['off', SIZES], ['coach', HELPED]];
+// Show odds (#15): the figures under the keys, or in the tip line where the keys have no room. The split rounds and the three spots run with
+// them, help off and Coach; the three spots also with Check, for its miss line.
+const ODDS_RUNS = [['off', SIZES, true], ['coach', HELPED, true]];
+const title = (help, odds) => `${help === 'off' ? '' : `, ${help === 'coach' ? 'Coach' : 'Check'}`}${odds ? ', odds' : ''}`;
+// The longest lines Check and Coach write, put into the line as it stands (strategy.spec.js has the words' own list).
+const LONGEST = 'Spot 3: Basic strategy: Surrender · pair of aces vs 10';
 // Known, accepted findings. Each is matched by its kind, its sizes and the text of the offender; keep this list minimal, one line of reason each.
 // A waiver that matches nothing in a run is not an error (the finding may be fixed); delete it then.
 const WAIVERS = [
@@ -108,11 +115,41 @@ function auditInPage({ kind }) {
   const shoe = document.querySelector('.shoe')?.getBoundingClientRect();
   if (kind === 'table' && shoe) for (const pill of document.querySelectorAll('.dealer-hand .pill')) { const p = pill.getBoundingClientRect(); const w = Math.min(shoe.right, p.right) - Math.max(shoe.left, p.left), h = Math.min(shoe.bottom, p.bottom) - Math.max(shoe.top, p.top); if (w > 0 && h > 0) out.strict.push(`${desc(pill)} overlaps the shoe box by ${Math.round(w * 10) / 10}x${Math.round(h * 10) / 10}`); }
   const q = (s) => { const e = document.querySelector(s); return e && vis(e) ? Math.round(e.getBoundingClientRect().height * 10) / 10 : null; };
+  // Show odds (#15): nothing in a dock key leaves it, and no word of the tip line lies on anything else or leaves the screen
+  out.spill = 0;
+  if (kind === 'table') {
+    const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1.5;
+    for (const key of document.querySelectorAll('.dock .key.odds')) {
+      const k = key.getBoundingClientRect();
+      for (const part of [...key.children].filter((e) => !e.matches('kbd,.bar') && vis(e))) {
+        const p = part.getBoundingClientRect();
+        if (p.top < k.top - tol || p.bottom > k.bottom + tol || p.left < k.left - tol || p.right > k.right + tol) out.strict.push(`${desc(part)} ${R(part)} leaves its key ${desc(key)} ${R(key)}`);
+      }
+    }
+    const line = document.querySelector('.tip-line.odds');
+    if (line) {
+      const box = line.getBoundingClientRect();
+      const others = [...document.querySelectorAll('.card,.pill,.tag,.spot,.side-spot,.verdict,.msg,.key,.rc,.top')].filter((e) => vis(e) && !e.closest(SKIP) && !line.contains(e));
+      const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+      for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+        const parent = node.parentElement;
+        if (!node.textContent.trim() || !vis(parent) || parent.closest('.why-pop') || getComputedStyle(parent).position === 'absolute') continue;
+        const range = document.createRange(); range.selectNodeContents(node);
+        for (const r of range.getClientRects()) {
+          out.spill = Math.max(out.spill, box.top - r.top, r.bottom - box.bottom);
+          if (r.left < -tol || r.right > innerWidth + tol || r.top < -tol || r.bottom > innerHeight + tol) out.strict.push(`tip words "${node.textContent}" outside the screen`);
+          for (const e of others) if (over(r, e.getBoundingClientRect())) out.strict.push(`tip words "${node.textContent}" [${Math.round(r.top)}..${Math.round(r.bottom)}] lie on ${desc(e)} ${R(e)}`);
+        }
+      }
+    }
+  }
   out.heights = { top: q('.top'), dock: q('.dock'), tip: document.querySelector('.tip-line')?.getBoundingClientRect().height, rows: [...document.querySelectorAll('.dock-row')].filter(vis).map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10) };
   return out;
 }
 
-const btn = (page, name) => page.getByRole('button', { name, exact: true });
+// Where a key shows its figure (#15) the figure is part of its name ("Stay −12¢"), so a move key is matched with or without one.
+const MOVES = /^(Double|Split|Surrender|Triple|Stay|Hit)$/;
+const btn = (page, name) => page.getByRole('button', MOVES.test(name) ? { name: new RegExp(`^${name}( ?[+−]?\\d+¢| ·)?$`) } : { name, exact: true });
 const waived = (kind, size, text) => WAIVERS.some((w) => w.kind === kind && (!w.sizes || w.sizes.includes(size)) && w.match.test(text));
 
 // Settles the page, audits it, and fails the test (softly, so every step is reported) with the offenders listed.
@@ -127,6 +164,7 @@ async function audit(page, size, step, kind = 'table') {
   const ex = expected(w, h);
   const help = helpOf.get(page) ?? 'off';
   const bad = [];
+  if (a.spill > 1) test.info().annotations.push({ type: 'tip words past the line box', description: `${size}, ${step}: ${Math.round(a.spill * 10) / 10} px` });
   if (a.hscroll) bad.push(['hscroll', a.hscroll]);
   for (const [k, list] of [['clipped', a.clipped], ['text', a.text], ['overlap', a.overlaps], ['tap', a.taps], ['strict', a.strict]]) for (const t of list) bad.push([k, t]);
   if (kind === 'table') {
@@ -142,21 +180,23 @@ async function audit(page, size, step, kind = 'table') {
 }
 
 async function start(page, seed, help, settings = {}, stub = {}) {
-  helpOf.set(page, help);
+  helpOf.set(page, settings.showOdds ? `${help}+odds` : help);
   await stubApi(page, { startCredits: 5000, settings: { ...VEGAS, playTimeout: 250, strategyHelp: help, ...settings }, ...stub });
   await seedRandom(page, typeof seed === 'number' ? seed : SEEDS[seed]);
   await login(page);
 }
 const hitReady = (page) => expect(btn(page, 'Hit')).toBeEnabled({ timeout: 20_000 });
+// Every key the player may press on this turn has its figure (Split's comes last).
+const figuresIn = (page, odds) => (odds ? expect(page.locator('.dock .key.odds:not([aria-disabled]) small', { hasText: '·' })).toHaveCount(0) : null);
 const nextReady = (page) => expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 25_000 });
 
-for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
+for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS]) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
-  test.describe(`layout at ${size}${help === 'off' ? '' : ', Coach'} (#168)`, () => {
+  test.describe(`layout at ${size}${title(help, odds)} (#168)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes'); // (the phone project does not match this file; a guard only)
     test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
 
-    test('round: bet, offers, insurance, play, results, next hand', async ({ page }) => {
+    if (!odds) test('round: bet, offers, insurance, play, results, next hand', async ({ page }) => {
       await start(page, 'insurance', help);
       await audit(page, size, '1 betting (empty)');
       await placeBet(page, 50);
@@ -183,15 +223,17 @@ for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
     });
 
     test('split round: split, double, results', async ({ page }) => {
-      await start(page, 'pair', help);
+      await start(page, 'pair', help, { showOdds: !!odds });
       await placeBet(page, 25);
       await btn(page, 'Deal').click();
       await hitReady(page);
       await expect(btn(page, 'Split')).toBeEnabled();
+      await figuresIn(page, odds);
       await audit(page, size, '7 pair, your move');
       await btn(page, 'Split').click();
       await expect(page.locator('.player-hand')).toHaveCount(2);
       await hitReady(page);
+      await figuresIn(page, odds);
       await audit(page, size, '8 split (two hands)');
       if (await btn(page, 'Double').isEnabled()) {
         await btn(page, 'Double').click();
@@ -207,7 +249,7 @@ for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
       await audit(page, size, '10 split results');
     });
 
-    if (help === 'off') test('settings: the six sections in turn', async ({ page }) => {
+    if (help === 'off' && !odds) test('settings: the six sections in turn', async ({ page }) => {
       await start(page, 'play', help);
       await btn(page, 'Settings').click();
       await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
@@ -300,14 +342,16 @@ for (const [w, h] of SIZES) {
 
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.
-for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
+for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
-  test.describe(`three spots at ${size}${help === 'off' ? '' : ', Coach'} (#59)`, () => {
+  test.describe(`three spots at ${size}${title(help, odds)} (#59)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
     test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
 
     test('betting, offers, a split and the results', async ({ page }) => {
-      await start(page, 8956, help, { handSpots: 3 });
+      // With odds, Triple is on too: six figures, the most the line and the keys can hold. Not at 568x320, where the Triple row already cuts
+      // the Double and Surrender words with Show odds off (pre-existing, not the figures').
+      await start(page, 8956, help, { handSpots: 3, showOdds: !!odds, tripleDown: !!odds && size !== '568x320' });
       await audit(page, size, 'M1 three empty circles');
       await btn(page, '$25 chip').click();
       for (const n of [1, 2, 3]) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();
@@ -321,16 +365,43 @@ for (const [help, sizes] of RUNS) for (const [w, h] of sizes) {
         else await offers.getByRole('button', { name: /^No thanks/ }).click();
       }
       await hitReady(page);
+      await figuresIn(page, odds);
       await audit(page, size, 'M4 three spots, your move');
+      if (odds && help !== 'off') { // the longest words beside all the figures
+        const words = page.locator('.tip-line .tip-text');
+        const was = await words.textContent();
+        await words.evaluate((el, to) => { el.textContent = to; }, LONGEST);
+        await audit(page, size, 'M4 with the longest tip words');
+        await words.evaluate((el, to) => { el.textContent = to; }, was);
+      }
+      // At 568x320 the scrolled seats row cuts a neighbouring bet circle mid-split in every mode, odds or not (pre-existing): there the Check
+      // miss is taken before any split (standing on a pair of 8s against an ace).
+      if (help === 'check' && size === '568x320') {
+        await btn(page, 'Stay').click();
+        await expect(page.locator('.tip-line .tip-text')).toContainText('Basic strategy:');
+        await hitReady(page);
+        await figuresIn(page, odds);
+        await audit(page, size, 'M5 Check miss');
+        return;
+      }
       await btn(page, 'Split').click();
       await expect(page.locator('.player-hand')).toHaveCount(4);
       await hitReady(page);
+      await figuresIn(page, odds);
       await audit(page, size, 'M5 four hands');
+      let misses = 0;
       for (let i = 0; i < 8; i++) {
         await expect(btn(page, 'Stay').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
         if (await btn(page, 'Next hand').count()) break;
         await btn(page, 'Stay').click();
+        if (help !== 'check') continue;
+        await expect(btn(page, 'Stay').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
+        if (await btn(page, 'Next hand').count() || !/Basic strategy:/.test(await page.locator('.tip-line .tip-text').textContent())) continue;
+        misses += 1;
+        await figuresIn(page, odds);
+        await audit(page, size, `M5 Check miss ${misses}`);
       }
+      if (help === 'check') expect(misses, 'a Check miss was on show during a turn').toBeGreaterThan(0);
       await nextReady(page);
       await audit(page, size, 'M6 results');
     });

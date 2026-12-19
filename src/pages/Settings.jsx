@@ -36,7 +36,7 @@ const PROFILE = ["userName", "email", "firstName", "lastName"];
 const IDENTITY = ["userName", "email"]; // changing one needs the current password
 const WRONG_PASSWORD = "Incorrect password."; // the API's words, for a wrong password and a lockout alike
 const PROFILE_FIELDS = { userName: ["Username", "username"], email: ["Email", "email"], firstName: ["First name", "given-name"], lastName: ["Last name", "family-name"] };
-const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "strategyId"];
+const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "strategyId", "showOdds"];
 const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
@@ -274,6 +274,7 @@ export default function Settings() {
           <Row id="strategyId" label={text("strategyId").label} hint={text("strategyId").hint}>
             {Object.values(STRATEGIES).map(({ id, name }) => <Radio key={id} checked={draft.strategyId === id} data-pick-strategy={id} onClick={() => edit({ strategyId: id })}><span>{name}</span></Radio>)}
           </Row>
+          {flag("showOdds")}
           <div className="pc-only">{flag("showKeyHints")}</div>
         </>)}
 

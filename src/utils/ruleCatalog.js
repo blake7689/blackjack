@@ -124,6 +124,7 @@ export const APP_SETTINGS = {
   currency: { label: "Currency", hint: "Symbol on every amount (play money)" },
   strategyHelp: { label: "Strategy help", hint: "Tips on the right move" },
   strategyId: { label: "Strategy", hint: "What tips and grading follow" },
+  showOdds: { label: "Show odds", hint: "Expected return of each move" },
 };
 
 // The choices of the list settings above (label, and for Table messages a line of what it does): Settings' radio groups read them.

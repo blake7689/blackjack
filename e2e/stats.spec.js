@@ -48,7 +48,7 @@ test('a played round is sent with its summary and shows in Overview, History and
   await expect(page.locator('.rnd-hand li')).toHaveText(['Hit — wanted Stand', '✓ Stand']);
 
   await section(page, 'Strategy').click();
-  await expect(page.locator('.misses li')).toHaveText(['Hard 14 vs 6 · hit 1× · wanted Stand']);
+  await expect(page.locator('.misses li')).toHaveText(['Hard 14 vs 6 · hit 1× · wanted Stand · ≈ −19¢ each']);
 
   await page.getByLabel('Range').selectOption('session'); // found by this sign-in's shoeId, not by the device's clock
   await expect(page.locator('.misses li')).toHaveCount(1);

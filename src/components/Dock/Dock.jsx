@@ -26,14 +26,18 @@ const Icon = ({ id }) => <svg aria-hidden="true" focusable="false"><use href={`#
 // label's words (2x) gets the label as generated content (.glyph), so axe's label-content-name-mismatch has no visible text to compare. The hotkey hint is
 // generated content too (kbd[data-text]): as real text it would count as visible label text and mismatch `name` (Deal). //
 // `rec`: the id of the hidden "Recommended" when Coach suggests this key (#3); a dimmed key is never marked.
-function Key({ label, name, sub, kind = "", off = false, focus = false, icon, hotkey, bar, rec, onClick }) {
+// `figure` (#15): the key holds an odds line. null until there is a figure to show, so nothing moves when it arrives. A key with a `sub` of
+// its own puts the figure on that line.
+function Key({ label, name, sub, figure, kind = "", off = false, focus = false, icon, hotkey, bar, rec, onClick }) {
   const marked = off ? undefined : rec;
   return (
-    <button type="button" className={`key ${kind}${marked ? " rec" : ""}`} aria-label={name} aria-describedby={marked} aria-keyshortcuts={hotkey} aria-disabled={off || undefined} data-focus={focus || undefined}
+    <button type="button" className={`key ${kind}${figure === undefined ? "" : " odds"}${marked ? " rec" : ""}`} aria-label={name} aria-describedby={marked} aria-keyshortcuts={hotkey} aria-disabled={off || undefined} data-focus={focus || undefined}
       onClick={off ? undefined : onClick}>
       {icon && <Icon id={icon} />}
       <span>{label}</span>
-      {sub && <small>{sub}</small>}
+      {sub && <small>{sub}{figure && <> · <span className={figure.tone}>{figure.text}</span></>}</small>}
+      {!sub && figure === null && <small aria-hidden="true">·</small>}
+      {!sub && figure && <small className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.text}</small>}
       {hotkey && <kbd aria-hidden="true" data-text={hotkey} />}
       {bar && <span className="bar" aria-hidden="true"><i key={bar.at} style={{ animationDuration: `${bar.ms}ms` }} /></span>}
     </button>
@@ -100,7 +104,7 @@ function ChipRack({ chips, chip, onTap, off }) {
 // While auto deal waits to deal or to continue, GameProvider's `autoBar` ({ type, ms, at }) gives Deal or Next hand a bar that fills over that wait (L2-4);
 // the keyboard hints show only with the `showKeyHints` setting (L2-3, the `hints` class: Dock.css).
 // Several spots (#59): a double tap and the keys 1-9 bet into `spot`, the circle selected on the table; Rebet restores every spot and 2x doubles every spot. //
-export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling = false, spot = 0, recs = [] }) {
+export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling = false, spot = 0, recs = [], figures = [] }) {
   const { player } = usePlayer();
   const state = useGameState();
   const { phase, hands, dealer, offers, selectedHandIndex, betCircle, betSpots, betHistory, settings, autoDealPaused, autoBar, payoutNotice, payoutNoticeOld } = state;
@@ -108,6 +112,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
   const ref = useRef(null);
   const recId = useId();
   const rec = (move) => (recs.includes(move) ? recId : undefined); // Coach's key or keys (#3)
+  const fig = (move) => (settings.showOdds ? figures.find((f) => f.move === move) ?? null : undefined); // Show odds (#15)
   const credits = player ? player.credits : 0; // a signed-out player has nothing to bet or double with
   // The betting face is up from the first moment of Next hand (#147), but nothing bets while the table shuffles or the cards are swept (END_ROUND): `wait`.
   // It is the one place that refuses a bet, so the rack, the keys 1-9, a double tap, Rebet and 2x all obey it (the bet circle gets `canBet` from GameBoard).
@@ -200,11 +205,11 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     const half = insuranceStake(hands[selectedHandIndex].bet); // the hand being asked
     const open = [
       // `short`: an earlier spot's insurance may have taken what this one's would cost
-      offers.insurance && { id: "insurance", hotkey: "I", label: `Insurance ${money(half)}`, icon: "i-shield", short: credits < half, run: actions.takeInsurance },
-      offers.evenMoney && { id: "evenMoney", hotkey: "E", label: "Even money", icon: "i-money", run: actions.evenMoney },
-      offers.surrender && { id: "surrender", hotkey: "R", label: "Surrender", icon: "i-surrender", sub: `${money(half)} back`, run: () => actions.surrender(selectedHandIndex) },
+      offers.insurance && { id: "insurance", figure: fig("insurance"), hotkey: "I", label: `Insurance ${money(half)}`, icon: "i-shield", short: credits < half, run: actions.takeInsurance },
+      offers.evenMoney && { id: "evenMoney", figure: fig("evenMoney"), hotkey: "E", label: "Even money", icon: "i-money", run: actions.evenMoney },
+      offers.surrender && { id: "surrender", figure: fig("surrender"), hotkey: "R", label: "Surrender", icon: "i-surrender", sub: `${money(half)} back`, run: () => actions.surrender(selectedHandIndex) },
     ].filter(Boolean);
-    rowA = open.map((o, i) => <Key key={o.id} label={o.label} icon={o.icon} sub={o.sub} kind="offer" focus={i === 0} rec={rec(o.id)} {...bind(o.hotkey, busy || !!o.short, o.run)} />);
+    rowA = open.map((o, i) => <Key key={o.id} label={o.label} icon={o.icon} sub={o.sub} figure={o.figure} kind="offer" focus={i === 0} rec={rec(o.id)} {...bind(o.hotkey, busy || !!o.short, o.run)} />);
     rowB = <Key label="No thanks" kind="solid big" rec={rec("decline")} {...bind("N", busy, actions.declineOffers)} />;
   } else if (phase === GamePhases.POST_ROUND) {
     face = "results";
@@ -234,16 +239,16 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     const can = yours ? handActions(hands[sel], dealer, spotHands(hands, hands[sel].spot), credits, settings) : NOTHING;
     rowA = (
       <>
-        <Key label="Double" icon="i-double" rec={rec("double")} {...bind("D", !can.double, () => actions.double(sel))} />
-        <Key label="Split" icon="i-split" rec={rec("split")} {...bind("P", !can.split, () => actions.split(sel))} />
-        {settings.surrender !== SurrenderOptions.NONE && <Key label="Surrender" icon="i-surrender" rec={rec("surrender")} {...bind("R", !can.surrender, () => actions.surrender(sel))} />}
-        {settings.tripleDown && <Key label="Triple" icon="i-triple" {...bind("T", !can.triple, () => actions.triple(sel))} />}
+        <Key label="Double" figure={fig("double")} icon="i-double" rec={rec("double")} {...bind("D", !can.double, () => actions.double(sel))} />
+        <Key label="Split" figure={fig("split")} icon="i-split" rec={rec("split")} {...bind("P", !can.split, () => actions.split(sel))} />
+        {settings.surrender !== SurrenderOptions.NONE && <Key label="Surrender" figure={fig("surrender")} icon="i-surrender" rec={rec("surrender")} {...bind("R", !can.surrender, () => actions.surrender(sel))} />}
+        {settings.tripleDown && <Key label="Triple" figure={fig("triple")} icon="i-triple" {...bind("T", !can.triple, () => actions.triple(sel))} />}
       </>
     );
     rowB = (
       <>
-        <Key label="Stay" icon="i-stay" rec={rec("stand")} kind="solid big" {...bind("S", !yours, () => actions.stand(sel))} />
-        <Key label="Hit" icon="i-hit" rec={rec("hit")} kind="primary big" focus={phase === GamePhases.PLAYER_TURN} {...bind("H", !can.hit, () => actions.hit(sel))} />
+        <Key label="Stay" figure={fig("stand")} icon="i-stay" rec={rec("stand")} kind="solid big" {...bind("S", !yours, () => actions.stand(sel))} />
+        <Key label="Hit" figure={fig("hit")} icon="i-hit" rec={rec("hit")} kind="primary big" focus={phase === GamePhases.PLAYER_TURN} {...bind("H", !can.hit, () => actions.hit(sel))} />
       </>
     );
   }

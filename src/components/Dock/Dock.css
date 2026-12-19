@@ -36,6 +36,19 @@
 .key.rec.solid::before { background: var(--bg); }
 .key.offer { border-color: rgb(var(--accent-rgb) / .55); color: var(--accent-tx); background: rgb(var(--accent-rgb) / .08); font-size: 15px; }
 .key small { font-size: 12px; font-weight: 500; color: var(--tx-3); }
+/* odds (#15): the icon and lines pulled in so all three fit a 52 px row, clear of Coach's ring (.key.rec). Only where the line shows */
+@media (min-height: 521px) and (min-width: 360px) {
+  .key.odds:not(.big) { gap: 0; }
+  .key.odds:not(.big) > span { line-height: 15px; }
+  .key.odds:not(.big) svg { width: 16px; height: 16px; }
+  .key.odds:not(.big) small { line-height: 13px; }
+}
+.key small.best { font-weight: 800; }
+/* win / lose and the best's accent on the plain and offer keys only: the primary and solid fills keep their own ink */
+.key:not(.primary, .solid) .up { color: var(--win-tx); }
+.key:not(.primary, .solid) .down { color: var(--lose-tx); }
+.key:not(.primary, .solid) .best { color: var(--accent-tx); }
+.key.solid small { color: inherit; }
 .key kbd { display: none; position: absolute; top: 6px; right: 7px; font: 600 12px/1 var(--font-ui); color: var(--tx-2); } /* the shortcut: shown by the Show keyboard shortcuts setting (.hints, below) */
 .key.primary kbd, .key.solid kbd { color: inherit; } /* on the primary fill and the solid slab the hint takes the key's ink: --tx-2 would not read there */
 .glyph::before, .key kbd::before { content: attr(data-text); }

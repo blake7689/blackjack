@@ -59,7 +59,7 @@ export default function Stats() {
           return (
             <Section key={id} id={id} title={title} summary={summary} open={open === id} onToggle={toggle(id)}>
               {/* keyed by the filters: a change starts the section over, so an older answer has nowhere to land */}
-              {open === id && <Body key={`${range}|${preset}`} scope={scope} byRound={range === "session"} />}
+              {open === id && <Body key={`${range}|${preset}`} scope={scope} byRound={range === "session"} preset={preset} />}
             </Section>
           );
         })}

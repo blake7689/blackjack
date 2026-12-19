@@ -60,6 +60,7 @@ export const initialGameState = {
     showKeyHints: false, // the keyboard shortcut hints on the dock keys and the rack (L2-3, 900 px and wider; the keys work either way)
     strategyHelp: "off", // the tip line (#3): "coach" says the move and rings its key, "check" speaks up only after a move that differs
     strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
+    showOdds: false, // each move's expected return under its key and the dealer's bust chance on the tip line (#15, utils/odds)
   },
   phase: GamePhases.NONE,
   shoe: [],
@@ -77,6 +78,7 @@ export const initialGameState = {
   initialSpots: [0, 0, 0], // and per spot, for the rebet
   cutCardFound: false,
   seenIds: [],
+  seenValues: [], // the same cards' values, for the odds' composition (#15)
   runningCount: 0,
   shoeSeq: 0, // +1 whenever a new shoe is made: the board plays its shuffle. shoeMid: it happened in a round (the shoe ran out)
   shoeMid: false,
@@ -241,6 +243,7 @@ function countSeen(state, reset = false) {
   return {
     ...state,
     seenIds: [...seenIds, ...fresh.map((c) => c.id)],
+    seenValues: [...(reset ? [] : state.seenValues), ...fresh.map((c) => c.value)],
     runningCount: (reset ? 0 : state.runningCount) + fresh.reduce((sum, c) => sum + c.count, 0),
     ...(reset && { shoeSeq: state.shoeSeq + 1, shoeMid: state.phase !== GamePhases.PRE_DEAL && state.phase !== GamePhases.NONE }),
   };
