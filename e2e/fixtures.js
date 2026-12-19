@@ -90,16 +90,18 @@ const stubs = new WeakMap(); // page -> stub, so the auto fixture below can chec
 // Round history (#15): a settle carrying a `round` stores one row (stake from the ledger), as the API does. `rounds`: rows already stored, newest first
 // (sampleRounds). roundsFailures: how many history reads answer 503 first. `history` records each read's query.
 // strategies: the saved strategies (#3) GET answers with, in name order; PUT and DELETE change them. `strategyPuts` ({ id, body }) and `strategyDeletes` (ids) record them.
-export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 }, rounds = [], roundsFailures = 0, strategies = [] } = {}) {
+// simRuns: the saved simulator runs (#3), newest first; PUT and DELETE change them. `runPuts` ({ id, body }) and `runDeletes` (ids) record them.
+export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 }, rounds = [], roundsFailures = 0, strategies = [], simRuns = [] } = {}) {
   let credits = startCredits;
   const stored = [...rounds];
   const saved = new Map(strategies.map((s) => [s.id, s]));
+  const runs = new Map(simRuns.map((r) => [r.id, r]));
   let openStake = 0;
   let roundsFailuresLeft = roundsFailures;
   let meFailuresLeft = meFailures;
   let settingsFailuresLeft = settingsFailures;
   const replies = [...topUps];
-  const stub = { bets: [], settles: [], topups: [], saves: [], logins: [], passwords: [], profiles: [], deletes: [], requests: [], failed: [], unknown: [], history: [], strategyPuts: [], strategyDeletes: [] };
+  const stub = { bets: [], settles: [], topups: [], saves: [], logins: [], passwords: [], profiles: [], deletes: [], requests: [], failed: [], unknown: [], history: [], strategyPuts: [], strategyDeletes: [], runPuts: [], runDeletes: [] };
   let profile = { ...PLAYER };
   stubs.set(page, stub);
   page.on('requestfailed', (r) => { if (r.url().startsWith('http://api.e2e.test')) stub.failed.push(`${r.method()} ${r.url()} ${r.failure()?.errorText}`); });
@@ -123,7 +125,20 @@ export async function stubApi(page, { loginDelayMs = 0, loginError = null, relog
       stub.strategyDeletes.push(id);
       return saved.delete(id) ? route.fulfill({ status: 204, headers: CORS }) : json({ message: 'Not found' }, 404);
     }
+    const [, runVerb, runId] = /^(PUT|DELETE) \/player\/me\/simruns\/([^/]+)$/.exec(endpoint) ?? [];
+    if (runVerb === 'PUT') {
+      const body = req.postDataJSON();
+      stub.runPuts.push({ id: runId, body });
+      runs.set(runId, { id: runId, ...body, createdAt: runs.get(runId)?.createdAt ?? new Date().toISOString() });
+      return json(runs.get(runId));
+    }
+    if (runVerb === 'DELETE') {
+      stub.runDeletes.push(runId);
+      return runs.delete(runId) ? route.fulfill({ status: 204, headers: CORS }) : json({ message: 'Not found' }, 404);
+    }
     switch (endpoint) {
+      case 'GET /player/me/simruns':
+        return json([...runs.values()].sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
       case 'GET /player/me/strategies':
         return json([...saved.values()].sort((a, b) => a.name.localeCompare(b.name)));
       case 'POST /auth/login': {

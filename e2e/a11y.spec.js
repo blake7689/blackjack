@@ -264,6 +264,43 @@ for (const mode of ['dark', 'light']) {
   });
 }
 
+// The simulator (#3): results beside basic strategy, a saved run open, an input error, a run under way and the delete dialog.
+for (const mode of ['dark', 'light']) {
+  test(`the simulator, its results and saved runs, has no serious accessibility violations in every felt, ${mode} (#3)`, async ({ page }) => {
+    test.slow();
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode }, rounds: sampleRounds(8) });
+    await login(page);
+    await openAnalytics(page);
+    await statsSection(page, 'Simulator').click();
+    await expect(page.getByText('No saved runs yet')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    const run = page.getByRole('button', { name: 'Run', exact: true });
+    await page.getByLabel('Strategy', { exact: true }).selectOption('basic-dev');
+    await run.click();
+    await expect(page.locator('.sim-play')).toBeVisible();
+    await page.getByRole('button', { name: 'Save run' }).click();
+    await page.getByRole('button', { name: /^Open / }).click();
+    await expect(page.locator('.run-open .figs')).toBeVisible();
+    await everyFelt(page, `simulator, results and saved runs, ${mode}`);
+
+    await page.getByLabel('Seed').fill('');
+    await run.click();
+    await page.getByRole('button', { name: /^Rename / }).click();
+    await page.getByLabel('New name').fill('');
+    await expectNoSeriousA11y(page, `simulator, input error and empty rename, ${mode}`);
+
+    await page.getByLabel('Seed').fill('1');
+    await page.evaluate(() => { Worker.prototype.postMessage = () => {}; }); // held where it starts
+    await run.click();
+    await expect(page.locator('#sim-progress')).toBeVisible();
+    await expectNoSeriousA11y(page, `simulator, running, ${mode}`);
+    await page.getByRole('button', { name: 'Cancel rename' }).click();
+    await page.getByRole('button', { name: /^Delete / }).click();
+    await expect(page.getByRole('dialog', { name: 'Delete run?' })).toBeVisible();
+    await everyFelt(page, `simulator, delete dialog, ${mode}`);
+  });
+}
+
 // The strategy editor (#3): the list, the open editor with a changed cell, the ramp and both field errors, and the cell picker.
 for (const mode of ['dark', 'light']) {
   test(`the strategy editor and its cell picker have no serious accessibility violations in every felt, ${mode} (#3)`, async ({ page }) => {

@@ -10,6 +10,9 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 - Coverage: `npm run coverage` (v8, report in `coverage/`; `src/main.jsx` and tests excluded). CI runs this
   and fails below 100% lines, branches, functions or statements: every change ships its tests.
 - Lint: `npm run lint` (`.claude/**`, where app-made worktrees live, is ignored by lint and by the tests)
+- Simulator check (#3): `npm run sim:check` plays basic strategy for 1,000,000 rounds per rules preset against `utils/houseEdge.js` (a few minutes, exits 1 on a miss;
+  `npm run sim:check -- <rounds> <seed>` for another sample). The default seed 1 misses three presets by sampling noise, and more rounds on one seed does not settle it (four miss at 10,000,000; presets with the
+  same deck count share shoes): pool many seeds per preset before calling a miss a bug. Manual, not in CI.
 - Build: `npm run build` (output `dist/`)
 - E2E (#93): `npm run e2e` builds with `.env.e2e` (fake API origin) and runs the Playwright smoke tests in `e2e/` against it, API stubbed;
   `npm run e2e:ui` for the UI runner, `--headed` to watch (keep the window focused: animation timing needs it). First run: `npx playwright install chromium`;
@@ -309,6 +312,10 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   `readDetail` (`utils/stats.js`), render it as text. Charts are hand-made in `components/Charts` (each has a tooltip and Show as table); money marks use `--money-up` /
   `--money-down`, never `--win` / `--lose`. The API allows 120 history reads a minute; `getRecentRounds` pages 100 at a time, at most 1,000.
   The Session range never compares the device clock with the server's: each section load asks `getSessionStart` for the `createdAt` of this sign-in's oldest round (`shoeId` starts `getShoeKey():`) and uses it as `from`.
+- Simulator (#3): `utils/sim` plays whole rounds through the real `gameReducer` on a state of its own (credit events ignored, so no ledger), with shoes from
+  `createShoe(..., mulberry32(...))`. `/stats` runs it in its own instance of `analysis.worker.js` (`useSimRun`; Cancel terminates it). Seeds come from `crypto`, never
+  `Math.random`. A run's `params` hold everything it depends on, the resolved chart included; the stored summary stays within the API's 4000 characters (`fit`);
+  anything read back from the server goes through `cleanParams` / `readSummary`.
 
 ## Do not
 - Commit secrets; edit `dist/`; change the API contract here without changing blackJackAPI.

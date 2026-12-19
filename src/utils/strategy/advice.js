@@ -23,7 +23,7 @@ export function describe(cell, hard) {
 }
 
 // The ramp "<unit>:<units at TC 1 or less>,<2>,<3>,<4>,<5 or more>".
-function suggestedBet(ramp, tc) {
+export function suggestedBet(ramp, tc) {
   const [unit, units] = ramp.split(":");
   return Number(unit) * Number(units.split(",")[Math.min(4, Math.max(0, tc - 1))]);
 }

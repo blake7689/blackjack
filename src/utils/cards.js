@@ -13,11 +13,22 @@ const RANKS = [
   { code: "ace", value: 11, altValue: 1, count: -1 },
 ];
 
+// A small seeded generator for the simulator's shoes: the same seed gives the same numbers in [0, 1).
+export function mulberry32(seed) {
+  let a = seed | 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
 // Fisher-Yates shuffle //
-function shuffle(arr) {
+function shuffle(arr, rng = Math.random) {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
+    const j = Math.floor(rng() * (i + 1));
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -47,18 +58,18 @@ export { buildDeck }; //for testing
 
 // Build a shoe with n decks and a cut card //
 let shoesBuilt = 0; // part of every card id, so no two shoes share one (a mid-round refill meets cards still on the table)
-export function createShoe(deckCount = 2, includeCutCard = true) {
+export function createShoe(deckCount = 2, includeCutCard = true, rng = Math.random) {
   let shoe = [];
   shoesBuilt++;
   for (let i = 0; i < deckCount; i++) {
     shoe.push(...buildDeck(i).map((card) => ({ ...card, id: `${card.id}-${shoesBuilt}` })));
   }
-  shoe = shuffle(shoe);
-  shoe = shuffle(shoe); 
+  shoe = shuffle(shoe, rng);
+  shoe = shuffle(shoe, rng);
 
   if (includeCutCard)
   {
-    const idx = Math.floor(shoe.length * (0.6 + Math.random() * 0.2));
+    const idx = Math.floor(shoe.length * (0.6 + rng() * 0.2));
     const cut = { id: `CUT-1`, type: "cut" };
     shoe.splice(idx, 0, cut);
   }
@@ -87,7 +98,7 @@ export function drawCardFromShoe(shoe, setCutCardFound, resetShoe) {
 
 // Real cards left in the shoe (the cut card is not a card) //
 export function cardsRemaining(shoe) {
-  return shoe.filter((c) => c.type === "card").length;
+  return shoe.reduce((n, c) => (c.type === "card" ? n + 1 : n), 0); // no copy: the simulator asks at every decision
 }
 
 // Running count per deck left (at least one deck), rounded: the figure the table shows and the strategy compares with //

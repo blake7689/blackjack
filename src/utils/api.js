@@ -88,5 +88,5 @@ function errorMessage(text) {
 // The default 10 s suits the ledger (an unknown outcome is retried); pass a longer timeout where the API may be waking up.
 export const apiGet = (url, timeout) => request("GET", url, undefined, timeout);
 export const apiPost = (url, body, timeout, ungated) => request("POST", url, body, timeout, ungated);
-export const apiPut = (url, body, ungated) => request("PUT", url, body, undefined, ungated);
-export const apiDelete = (url, body) => request("DELETE", url, body);
+export const apiPut = (url, body, ungated, timeout) => request("PUT", url, body, timeout, ungated);
+export const apiDelete = (url, body, timeout) => request("DELETE", url, body, timeout);

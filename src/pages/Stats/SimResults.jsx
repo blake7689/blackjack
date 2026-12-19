@@ -1,0 +1,101 @@
+import { useEffect, useState } from "react";
+import LineChart from "../../components/Charts/LineChart";
+import Net from "../../components/Charts/Net";
+import StatTile from "../../components/Charts/StatTile";
+import { cents } from "../../utils/blackjackLogic";
+import { money, signed } from "../../utils/money";
+import { getRoundStats } from "../../utils/playerEngine";
+import { CUSTOM, rulePresetOf } from "../../utils/rulePresets";
+import { differenceText, runTitle } from "../../utils/sim/view";
+import { percent } from "../../utils/stats";
+
+// A simulated expected value never shows without its 95% range; under two rounds there is neither.
+export function Ev({ figures }) {
+  if (figures?.ev == null || figures.ci == null) return "—";
+  return <><Net value={figures.ev} /> per 100 hands ± {money(figures.ci)}</>;
+}
+
+const count = (n) => n.toLocaleString("en-US");
+const rate = (part, whole) => (whole ? `${percent(part, whole)}%` : "—");
+const broke = (round) => (round === null ? "No" : round ? `Round ${count(round)}` : "Before the first round");
+
+const FIGURES = [
+  ["SD per 100 hands", (f) => (f.sd === null ? "—" : money(f.sd))],
+  ["Rounds", (f) => count(f.rounds)],
+  ["Hands", (f) => count(f.hands)],
+  ["Largest drawdown", (f) => money(f.drawdown)],
+  ["Went broke", (f) => broke(f.brokeAt)],
+  ["Won", (f) => rate(f.wins, f.hands)],
+  ["Pushed", (f) => rate(f.pushes, f.hands)],
+  ["Lost", (f) => rate(f.losses, f.hands)],
+  ["Blackjacks", (f) => rate(f.blackjacks, f.hands)],
+];
+// Beside basic strategy the headline two are compared as well.
+const COMPARED = [["Net", (f) => <Net value={f.net} />], ["EV", (f) => <Ev figures={f} />], ...FIGURES];
+
+// The player's own real result under the same preset, over the page's Range. Nothing when there are no rounds or the call fails.
+function YourPlay({ preset, scope }) {
+  const [stats, setStats] = useState(null);
+  useEffect(() => {
+    let stale = false;
+    setStats(null);
+    const load = async () => {
+      const query = await scope(() => stale);
+      if (!query) return;
+      const answer = await getRoundStats({ from: query.from, preset });
+      if (!stale && answer.hands > 0) setStats(answer);
+    };
+    load().catch(() => {});
+    return () => { stale = true; };
+  }, [preset, scope]);
+
+  return stats && (
+    <p className="sim-play">
+      Your play on {preset}, at your own bets: <Net value={cents((stats.net / stats.hands) * 100)} /> per 100 hands over {count(stats.hands)} hands
+    </p>
+  );
+}
+
+// A run's figures: `summary` as the worker or readSummary gives it, `params` as cleanParams does (null when a stored run's cannot be read). //
+export default function SimResults({ params, summary, scope }) {
+  const { basic, cells, series, step, dealt } = summary;
+  const columns = basic ? [summary, basic] : [summary];
+  const points = [{ label: "Start", value: 0 }, ...series.map((value, i) => ({ label: `Round ${count(Math.min((i + 1) * step, dealt))}`, value }))];
+  const preset = params ? rulePresetOf(params.rules) : CUSTOM;
+
+  return (
+    <div className="sim-res">
+      {params && (
+        <>
+          <p className="sim-what">{runTitle(params)}</p>
+          <p className="note">
+            {params.spots} spot{params.spots > 1 ? "s" : ""}, bankroll {money(params.bankroll)}, {params.strategy.betRamp ? "bets by the ramp" : `bet ${money(params.bet)}`}, seed {params.seed}
+          </p>
+        </>
+      )}
+      <dl className="tiles sim-tiles">
+        <StatTile label="Net"><Net value={summary.net} /></StatTile>
+        <StatTile label="Expected value"><Ev figures={summary} /></StatTile>
+      </dl>
+      {summary.rounds < 10000 && <p className="note">Too short to tell strategies apart</p>}
+      <table className="figs">
+        <caption>{basic ? "This run beside basic strategy on the same shoes" : "This run"}</caption>
+        {basic && <thead><tr><td /><th scope="col">This run</th><th scope="col">Basic</th></tr></thead>}
+        <tbody>
+          {(basic ? COMPARED : FIGURES).map(([name, show]) => (
+            <tr key={name}><th scope="row">{name}</th>{columns.map((figures, i) => <td key={i}>{show(figures)}</td>)}</tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="note">Rates count hands: a split counts twice.</p>
+      <LineChart title="Bankroll: net by round" money format={signed} points={points} head={["Round", "Net so far"]} />
+      {cells.length > 0 && (
+        <>
+          <h4>Where it differs from basic strategy</h4>
+          <ul className="misses">{cells.map((row, i) => <li key={i}>{differenceText(row)}</li>)}</ul>
+        </>
+      )}
+      {preset !== CUSTOM && <YourPlay preset={preset} scope={scope} />}
+    </div>
+  );
+}

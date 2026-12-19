@@ -1,0 +1,157 @@
+import { useRef, useState } from "react";
+import "../../components/SettingsControls/Dialog.css"; // .btn
+import { useGameState } from "../../hooks/useGame";
+import { useSavedRuns } from "../../hooks/useSavedRuns";
+import { useSimRun } from "../../hooks/useSimRun";
+import { useStrategies } from "../../hooks/useStrategies";
+import { RULE_PRESETS } from "../../utils/rulePresets";
+import { cleanParams } from "../../utils/sim/params";
+import { defaultName, LENGTHS } from "../../utils/sim/view";
+import SavedRuns from "./SavedRuns";
+import SimResults from "./SimResults";
+import "./Simulator.css";
+
+const DEFAULT_BET = 10;
+const BAD_INPUT = "Check the numbers: a bankroll up to 1,000,000,000, a bet up to 1,000,000 and a whole number from 0 to 4294967295 for the seed.";
+
+const randomSeed = () => String(crypto.getRandomValues(new Uint32Array(1))[0]); // never Math.random: the e2e seeds count its draws
+
+// Saves the run on show: once saved, the button says so. A failure is said under Saved runs, which outlives this form: a new run takes the form away.
+function SaveRun({ done, busy, save }) {
+  const [name, setName] = useState(() => defaultName(done.params));
+  const [saved, setSaved] = useState(false);
+  const nameless = !name.trim();
+  const off = busy || nameless || saved;
+  const submit = async (e) => {
+    e.preventDefault();
+    if (off) return;
+    const words = await save(done.id, { name: name.trim(), pinned: false, params: done.params, summary: done.summary });
+    if (words !== null) setSaved(!words);
+  };
+  return (
+    <form className="sim-save" onSubmit={submit}>
+      <label htmlFor="sim-name">Run name</label>
+      <input id="sim-name" value={name} maxLength={60} autoComplete="off" aria-invalid={nameless} aria-describedby={nameless ? "sim-name-err" : undefined}
+        onChange={(e) => setName(e.target.value)} />
+      {nameless && <span className="ferr" id="sim-name-err">Give the run a name.</span>}
+      <div className="sim-act">
+        <button type="submit" className="btn" aria-disabled={off || undefined}>{saved ? "Saved" : "Save run"}</button>
+      </div>
+    </form>
+  );
+}
+
+// The simulator (#3): a form, one run at a time in its own worker, the results, and the saved runs. It plays its own shoes and never touches the
+// ledger or the balance. Closing the section ends a run.
+export default function Simulator({ scope }) {
+  const { settings } = useGameState();
+  const { all } = useStrategies();
+  const saved = useSavedRuns();
+  const { running, progress, done, error, start, cancel } = useSimRun();
+  const [form, setForm] = useState(() => ({
+    strategyId: settings.strategyId, preset: "", decks: "", spots: "1", rounds: String(LENGTHS[0][0]), bankroll: "1000", bet: String(DEFAULT_BET), seed: randomSeed(),
+  }));
+  const [invalid, setInvalid] = useState(false);
+  const runButton = useRef(null);
+
+  const strategy = all.find((s) => s.id === form.strategyId) ?? all[0];
+  const rules = form.preset ? RULE_PRESETS[form.preset] : settings;
+  const decks = form.decks || String(rules.deckCount); // follows the rules until picked
+  const field = (key) => ({ id: `sim-${key}`, value: form[key], onChange: (e) => setForm((f) => ({ ...f, [key]: e.target.value })) });
+
+  const submit = (e) => {
+    e.preventDefault();
+    if (running) return;
+    const params = cleanParams({
+      v: 1, rules: { ...rules, deckCount: Number(decks) }, spots: Number(form.spots), rounds: Number(form.rounds), bankroll: Number(form.bankroll),
+      bet: strategy.betRamp ? DEFAULT_BET : Number(form.bet), seed: form.seed.trim() ? Number(form.seed) : NaN, strategy,
+    });
+    setInvalid(!params);
+    if (params) start(params);
+  };
+  // Focus goes up to the form, where the progress and then the results are.
+  const runAgain = (params) => {
+    setInvalid(false);
+    start(params);
+    runButton.current.focus();
+  };
+  const stop = () => {
+    cancel();
+    runButton.current.focus();
+  };
+  const percentDone = Math.round(progress * 100);
+
+  return (
+    <>
+      <form className="sim-form" onSubmit={submit} noValidate>
+        <div className="wide">
+          <label htmlFor="sim-strategyId">Strategy</label>
+          <select {...field("strategyId")} value={strategy.id}>
+            {all.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+        </div>
+        <div className="wide">
+          <label htmlFor="sim-preset">Rules to play</label>
+          {/* new rules bring their own deck count */}
+          <select id="sim-preset" value={form.preset} onChange={(e) => setForm((f) => ({ ...f, preset: e.target.value, decks: "" }))}>
+            <option value="">Current table</option>
+            {Object.keys(RULE_PRESETS).map((name) => <option key={name} value={name}>{name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="sim-decks">Decks</label>
+          <select {...field("decks")} value={decks}>
+            {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="sim-spots">Spots</label>
+          <select {...field("spots")}>
+            {[1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}
+          </select>
+        </div>
+        <div className="wide">
+          <label htmlFor="sim-rounds">Length</label>
+          <select {...field("rounds")}>
+            {LENGTHS.map(([value, name]) => <option key={value} value={value}>{name}</option>)}
+          </select>
+        </div>
+        <div>
+          <label htmlFor="sim-bankroll">Bankroll</label>
+          <input {...field("bankroll")} inputMode="decimal" autoComplete="off" />
+        </div>
+        {strategy.betRamp ? <p className="note">Bets follow the strategy&apos;s bet ramp.</p> : (
+          <div>
+            <label htmlFor="sim-bet">Bet</label>
+            <input {...field("bet")} inputMode="decimal" autoComplete="off" />
+          </div>
+        )}
+        <div className="wide">
+          <label htmlFor="sim-seed">Seed</label>
+          <input {...field("seed")} inputMode="numeric" autoComplete="off" />
+        </div>
+        <div className="sim-act wide">
+          <button ref={runButton} type="submit" className="btn primary" aria-disabled={running || undefined}>Run</button>
+          {running && <button type="button" className="btn" onClick={stop}>Cancel</button>}
+        </div>
+      </form>
+      {invalid && <p className="st-err" role="alert">{BAD_INPUT}</p>}
+      {error && <p className="st-err" role="alert">{error}</p>}
+      {running && (
+        <div className="sim-progress">
+          <label htmlFor="sim-progress">Simulating... {percentDone}%</label>
+          <progress id="sim-progress" max={100} value={percentDone} />
+        </div>
+      )}
+      <p className="sr-only" role="status">{done ? "Simulation finished" : ""}</p>
+      {done && (
+        <div className="grp">
+          <h3>Results</h3>
+          <SimResults params={done.params} summary={done.summary} scope={scope} />
+          <SaveRun key={done.id} done={done} busy={saved.busy} save={saved.save} />
+        </div>
+      )}
+      <SavedRuns saved={saved} running={running} onRunAgain={runAgain} scope={scope} />
+    </>
+  );
+}

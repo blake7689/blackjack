@@ -57,7 +57,7 @@ const MOVES = new Map([
   ["decline", ["Declined", "declined"]],
 ]);
 const moveName = (action) => MOVES.get(action)?.[0] ?? action;
-const wantedName = (action) => (action === "decline" ? "Decline" : moveName(action));
+export const wantedName = (action) => (action === "decline" ? "Decline" : moveName(action));
 
 export function decisionText({ a, want, offer }) {
   const declined = a === "decline" && MOVES.get(offer)?.[0];
@@ -65,7 +65,7 @@ export function decisionText({ a, want, offer }) {
   return isMatch(a, want) ? `✓ ${move}` : `${move} — wanted ${wantedName(want)}`;
 }
 
-function cellName(cell) {
+export function cellName(cell) {
   const words = describe(cell, "hard ");
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
