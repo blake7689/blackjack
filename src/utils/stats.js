@@ -70,19 +70,20 @@ function cellName(cell) {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-// The chart cells missed most often: [{ cell, text }], "Hard 16 vs 10 · stood 4× · wanted Hit".
+// The chart cells missed most often: [{ cell, text, misses }], "Hard 16 vs 10 · stood 4× · wanted Hit"; misses ([{ a, want }]) is what a cost is worked from.
 export function topMisses(rounds, limit = 10) {
   const cells = new Map();
   const misses = rounds.flatMap((round) => readDetail(round.detail).hands.flatMap((hand) => hand.decisions)).filter((d) => !isMatch(d.a, d.want));
   for (const { a, want, cell } of misses) {
-    const entry = cells.get(cell) ?? { cell, count: 0, did: new Map(), wanted: new Set() };
-    entry.count += 1;
+    const entry = cells.get(cell) ?? { cell, misses: [], did: new Map(), wanted: new Set() };
+    entry.misses.push({ a, want });
     entry.did.set(a, (entry.did.get(a) ?? 0) + 1);
     entry.wanted.add(want);
     cells.set(cell, entry);
   }
-  return [...cells.values()].sort((x, y) => y.count - x.count).slice(0, limit).map(({ cell, did, wanted }) => ({
+  return [...cells.values()].sort((x, y) => y.misses.length - x.misses.length).slice(0, limit).map(({ cell, misses, did, wanted }) => ({
     cell,
+    misses,
     text: `${cellName(cell)} · ${[...did].map(([a, n]) => `${MOVES.get(a)?.[1] ?? a} ${n}×`).join(", ")} · wanted ${[...wanted].map(wantedName).join(" or ")}`,
   }));
 }

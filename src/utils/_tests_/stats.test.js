@@ -85,7 +85,7 @@ describe("decision wording", () => {
 describe("topMisses", () => {
   it("says the cell, what the player did how often, and what was wanted; correct choices are not misses", () => {
     const rounds = Array.from({ length: 4 }, () => missed(d("stand", "hit", "h16v10"), d("hit", "hit", "h12v2"), d("triple", "double", "h11v6")));
-    expect(topMisses(rounds)).toEqual([{ cell: "h16v10", text: "Hard 16 vs 10 · stood 4× · wanted Hit" }]);
+    expect(topMisses(rounds)).toEqual([{ cell: "h16v10", text: "Hard 16 vs 10 · stood 4× · wanted Hit", misses: Array(4).fill({ a: "stand", want: "hit" }) }]);
   });
 
   it("merges the different moves and answers of one cell, and orders by count", () => {
@@ -105,7 +105,7 @@ describe("topMisses", () => {
   it("lists at most ten, and leaves an odd cell, move or round as it is", () => {
     const many = Array.from({ length: 12 }, (_, i) => missed(d("stand", "hit", `h${i + 5}v2`)));
     expect(topMisses(many)).toHaveLength(10);
-    expect(topMisses([missed(d("fold", "hit", "xyz")), { detail: null }])).toEqual([{ cell: "xyz", text: "Xyz · fold 1× · wanted Hit" }]);
+    expect(topMisses([missed(d("fold", "hit", "xyz")), { detail: null }])).toEqual([{ cell: "xyz", text: "Xyz · fold 1× · wanted Hit", misses: [{ a: "fold", want: "hit" }] }]);
     expect(topMisses([])).toEqual([]);
   });
 });

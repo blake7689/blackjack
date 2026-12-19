@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import "./TipLine.css";
 
 // Coach's "why": a text button and a bubble. Focus goes into the bubble so it is read; Escape, a tap outside or focus moving elsewhere closes it. It is not a
@@ -30,14 +30,24 @@ function Why({ text }) {
   );
 }
 
-// The tip slot above the dock (#3): `tip` is utils/strategy/advice.js `tipFor`. null (help off) is 0 px with nothing in it; else it keeps one
-// height for the whole session, so nothing moves between hands.
-export default function TipLine({ tip }) {
+// The tip slot above the dock (#3): `tip` is utils/strategy/advice.js `tipFor`, or empty words with only Show odds on. null (both off) is 0 px
+// with nothing in it; else it keeps one height for the whole session, so nothing moves between hands.
+// `odds` (#15, utils/odds/view.js): the dealer's bust chance, and each move's figure for the screens whose keys have no room for it (TipLine.css).
+export default function TipLine({ tip, odds }) {
   if (!tip) return <div className="tip-line" />;
+  const figures = odds?.list ?? [];
   return (
-    <div className="tip-line on">
-      <span className="tip-text">{tip.text}</span>
-      {tip.why && <Why key={tip.key} text={tip.why} />}
+    <div className={`tip-line on${odds ? " odds" : ""}${figures.length ? " figs" : ""}`}>
+      <span className="tip-words">
+        <span className={`tip-text${tip.why ? " said" : ""}`}>{tip.text}</span>
+        {tip.why && <Why key={tip.key} text={tip.why} />}
+        {odds?.bust && <span className="tip-bust">{odds.bust}</span>}
+        {figures.length > 0 && (
+          <span className="tip-figs">
+            {figures.map((f, i) => <Fragment key={f.move}>{i > 0 && " · "}<span className={f.best ? "best" : undefined}>{f.label} {f.text}</span></Fragment>)}
+          </span>
+        )}
+      </span>
     </div>
   );
 }

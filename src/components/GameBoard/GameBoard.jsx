@@ -21,6 +21,8 @@ import { centrePrint } from "../../utils/centrePrint";
 import { discardCount } from "../../utils/cards";
 import { severalSpots } from "../../utils/blackjackLogic";
 import { tipFor } from "../../utils/strategy/advice";
+import { oddsRequest, oddsView } from "../../utils/odds/view";
+import { startWorker, useAnalysis } from "../../hooks/useAnalysis";
 import { DEFAULT_CHIP, effectiveChip, visibleChips } from "../../utils/chips";
 import TopBar from "../TopBar/TopBar";
 import DealerArea from "../DealerArea/DealerArea";
@@ -36,6 +38,7 @@ import "./GameBoard.css";
 
 // Mirrors the API's "balance under 100" top-up guard; the API is the authority.
 const TOP_UP_BELOW = 100;
+const NO_TIP = { text: "", rec: [] }; // Show odds with Strategy help off: the tip line is there for the odds
 const SETTINGS_UNLOADED = "Saved settings not loaded. Rules may differ. Retrying...";
 // FeltPrint calls centrePrint (layout reads) after every one of its own renders; memoized, that is when its settings or box change, not on every board render (#140).
 const FeltPrint = memo(FeltPrintBase);
@@ -133,6 +136,13 @@ export default function GameBoard() {
   }, [kind]);
   // Strategy help (#3): the tip line's words and the keys Coach rings, worked out once for both. null when it is off.
   const tip = tipFor(state, { credits: player ? player.credits : 0, busy });
+  // Show odds (#15): asked as soon as there is a decision (cards may still be flying), shown once the player can act. The worker starts with
+  // the table, so the first figures don't wait for it to load.
+  const { showOdds } = settings;
+  useEffect(() => { if (showOdds) startWorker(); }, [showOdds]);
+  const answer = useAnalysis(showOdds ? oddsRequest(state) : null);
+  const odds = showOdds ? oddsView(state, { credits: player ? player.credits : 0, busy }, answer) : null;
+  const line = tip ?? (showOdds ? NO_TIP : null);
   const shownDiscard = shuf && !shuf.emptied ? shuf.pile : swept ? discard + onTable : discard;
 
   // Layout reads (#140): useSeatsScroll's overflow check and useCentrePrint measure boxes only when this string changes (a re-render that changes none of
@@ -161,7 +171,7 @@ export default function GameBoard() {
 
   return (
     <FlightContext.Provider value={flight}>
-    <div className={`board table-screen${busy ? " busy" : ""}${tip ? " tips" : ""}`}>
+    <div className={`board table-screen${busy ? " busy" : ""}${line ? " tips" : ""}`}>
       <ShuffleFx set={setShuf} seq={shoeSeq} mid={shoeMid} speed={speed} enter={phase === GamePhases.PRE_DEAL && seenIds.length === 0} pile={discard + onTable} />
       <TopBar tapEnabled={tapEnabled} onRules={() => setRules(true)} />
 
@@ -230,10 +240,10 @@ export default function GameBoard() {
        </div>
       </div>
 
-      {/* #3: the tips slot, 0 px tall with Strategy help off */}
-      <TipLine tip={tip} />
+      {/* #3: the tips slot, 0 px tall with Strategy help and Show odds off */}
+      <TipLine tip={line} odds={odds} />
 
-      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={tip?.rec} />
+      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={tip?.rec} figures={odds?.list} />
       <div className="flight-layer" ref={layerRef} />
       {rules && <Suspense fallback={null}><RulesSheet settings={settings} onClose={() => setRules(false)} /></Suspense>}
     </div>

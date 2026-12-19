@@ -12,3 +12,23 @@
   padding: 8px 12px; border-radius: var(--r1); background: var(--surf-3); color: var(--tx); font-size: 13px; line-height: 1.4; text-align: center;
   box-shadow: 0 8px 24px rgb(0 0 0 / .35);
 }
+.tip-words { display: contents; }
+/* odds (#15): the words may take two 12 px lines inside --tip-h */
+.tip-line.odds { line-height: 12px; }
+.tip-line.odds .tip-text { overflow: visible; white-space: normal; text-align: center; }
+.tip-bust { flex: none; }
+.tip-figs { display: none; }
+.tip-figs .best { font-weight: 800; color: var(--accent-tx); }
+/* where the keys have no sub line (Dock.css) the line carries the figures, and everything on it flows as one paragraph of two lines */
+@media (max-height: 520px), (max-width: 359px) {
+  .tip-line.figs .tip-words { display: block; min-width: 0; text-align: center; }
+  .tip-line.figs .tip-text, .tip-line.figs .tip-figs { display: inline; }
+  .tip-line.figs .tip-figs > span { white-space: nowrap; }
+  .tip-line.figs .tip-text:not(.said, :empty)::after, .tip-line.figs .tip-bust::after { content: " · "; }
+  .tip-line.figs .why { height: 12px; margin: 0 4px; line-height: 12px; vertical-align: top; }
+  .tip-line.figs .why::before { inset: -26px -12px -6px; }
+}
+/* 320 px: no room for Coach's words beside the figures. The ring shows the move; screen readers still get the words. */
+@media (max-width: 359px) {
+  .tip-line.figs .tip-text.said { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; white-space: nowrap; }
+}
