@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, fireEvent, act, within } from "@testing-library/react";
+import { screen, fireEvent, act, within, cleanup } from "@testing-library/react";
 import { renderUI } from "./testUtils";
 import { scrolls } from "./setup";
 import App from "../App";
@@ -245,6 +245,11 @@ describe("Overview", () => {
     expect(section.getByText("Outcome rates (share of hands)")).toBeTruthy();
   });
 
+  it("says that rounds of more than 12 hands are not kept, once (#238)", async () => {
+    const section = await show();
+    expect(section.getAllByText("Rounds of more than 12 hands are not kept.")).toHaveLength(1);
+  });
+
   it("draws net by day from the stats, fetching no rounds", async () => {
     const section = await show();
     const line = section.getByRole("slider", { name: "Net by day" });
@@ -363,6 +368,21 @@ describe("History", () => {
     expect(summary(groups()[1])).toEqual(["3 rounds", "$0", "Vegas, Atlantic City", "6 decks"]);
     expect(groups()[1].querySelector("h3").textContent).toContain("17");
     expect(more()).toBeNull();
+  });
+
+  it("ends with the note that rounds of more than 12 hands are not kept, also after Load more, and not when there are no rounds (#238)", async () => {
+    server.list = page([row(2), row(1)], 1);
+    await show();
+    const note = () => screen.queryAllByText("Rounds of more than 12 hands are not kept.");
+    expect(note()).toHaveLength(1);
+    expect(note()[0].className).toBe("note");
+    fireEvent.click(more());
+    await flush();
+    expect(note()).toHaveLength(1);
+    cleanup();
+    server.list = page([]);
+    await show();
+    expect(note()).toHaveLength(0);
   });
 
   it("shows a round as its cards, a tag per hand and the net, and opens to each hand's choices", async () => {

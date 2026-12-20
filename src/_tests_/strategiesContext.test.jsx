@@ -7,8 +7,9 @@ import { STRATEGIES } from "../utils/strategy/recommend";
 describe("useStrategies outside the provider", () => {
   it("has the built-ins, loaded and clean, and resolves save and remove false", async () => {
     const { result } = renderHook(() => useStrategies());
-    expect(result.current).toMatchObject({ all: Object.values(STRATEGIES), custom: [], status: "loaded", draft: null, dirty: false });
+    expect(result.current).toMatchObject({ all: Object.values(STRATEGIES), custom: [], status: "loaded", draft: null, dirty: false, lost: null });
     expect(result.current.setDraft(null)).toBeUndefined();
+    expect(result.current.dismissLost()).toBeUndefined();
     await expect(result.current.save({})).resolves.toBe(false);
     await expect(result.current.remove("x")).resolves.toBe(false);
   });

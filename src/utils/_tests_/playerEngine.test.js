@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   normalizePlayer, getMe, loginPlayer, registerPlayer, updateProfile, changePassword,
-  deleteMe, logoutPlayer, placeBet, settleRound, topUp, getSettings, saveSettings,
+  deleteMe, logoutPlayer, placeBet, settleRound, topUp, getSettings, saveSettings, getSessionStart,
 } from "../playerEngine";
 import { getToken, setToken, clearToken, apiGet, setUnauthorizedHandler } from "../api";
 
@@ -324,5 +324,95 @@ describe("settings", () => {
     await saveSettings({ v: 1, deckCount: 3 });
     expect(call()).toMatchObject({ method: "PUT", body: { v: 1, deckCount: 3 }, auth: "Bearer tok-9" });
     expect(call().url).toMatch(/\/player\/me\/settings$/);
+  });
+});
+
+describe("logoutPlayer and the kept strategy draft (#238)", () => {
+  it("forgets the draft with the token: a deliberate sign-out leaves nothing of it", () => {
+    sessionStorage.setItem("bj.strategyDraft", "{}");
+    setToken("tok-2");
+    logoutPlayer();
+    expect(sessionStorage.getItem("bj.strategyDraft")).toBeNull();
+    expect(getToken()).toBeNull();
+  });
+
+  it("deleteMe keeps it (the provider clears it through logoutPlayer after its session check)", async () => {
+    sessionStorage.setItem("bj.strategyDraft", "{}");
+    setToken("tok-3");
+    fetchMock.mockResolvedValueOnce(respond(null, 204));
+    await deleteMe("pw");
+    expect(sessionStorage.getItem("bj.strategyDraft")).toBe("{}");
+  });
+});
+
+describe("getSessionStart (#238)", () => {
+  const mine = (id, createdAt) => ({ id, shoeId: `key:${id}`, createdAt });
+  const other = (id) => ({ id, shoeId: id % 2 ? null : "elsewhere:1", createdAt: `foreign-${id}` });
+  const many = (from, n) => Array.from({ length: n }, (_, i) => other(from - i));
+  // Serves `pages` by the `before` the client sends (undefined for the first); anything not listed is the end of the history.
+  const serve = (pages) => {
+    fetchMock.mockImplementation(async (url) => {
+      const before = new URL(url, "http://api.test").searchParams.get("before") ?? "first";
+      return respond(pages[before] ?? { items: [], nextBefore: null });
+    });
+    return () => fetchMock.mock.calls.map(([url]) => new URL(url, "http://api.test").searchParams.get("before"));
+  };
+  const never = () => false;
+
+  it("is null for an empty history, after one request", async () => {
+    const asked = serve({});
+    expect(await getSessionStart("key", never)).toBeNull();
+    expect(asked()).toEqual([null]);
+  });
+
+  it("is the oldest of this sign-in's rounds on a page", async () => {
+    serve({ first: { items: [mine(9, "t9"), other(8), mine(7, "t7"), other(6)], nextBefore: null } });
+    expect(await getSessionStart("key", never)).toBe("t7");
+  });
+
+  it("keeps paging past pages with none of this sign-in's rounds, to the oldest of them", async () => {
+    const asked = serve({
+      first: { items: [mine(500, "newest"), ...many(499, 99)], nextBefore: "400" },
+      400: { items: many(400, 100), nextBefore: "300" }, // 100 foreign rounds in between
+      300: { items: [...many(300, 99), mine(201, "older")], nextBefore: "200" },
+      200: { items: many(200, 100), nextBefore: "100" }, // and 100 more after the last of its own
+      100: { items: many(100, 50), nextBefore: null },
+    });
+    expect(await getSessionStart("key", never)).toBe("older");
+    expect(asked()).toEqual([null, "400", "300", "200", "100"]);
+  });
+
+  it("stops at the end of the history (no nextBefore), even if a page was full", async () => {
+    const asked = serve({ first: { items: many(500, 100), nextBefore: null } });
+    expect(await getSessionStart("key", never)).toBeNull();
+    expect(asked()).toHaveLength(1);
+  });
+
+  it("stops after 10 pages and answers with the oldest of its rounds seen so far", async () => {
+    const pages = { first: { items: [mine(1000, "seen")], nextBefore: "p1" } };
+    for (let i = 1; i <= 12; i += 1) pages[`p${i}`] = { items: i === 11 ? [mine(5, "too old")] : many(900 - i, 3), nextBefore: `p${i + 1}` };
+    const asked = serve(pages);
+    expect(await getSessionStart("key", never)).toBe("seen");
+    expect(asked()).toHaveLength(10);
+    expect(asked().at(-1)).toBe("p9");
+  });
+
+  it("is null when none of the 10 pages has a round of its own", async () => {
+    const pages = { first: { items: many(1000, 3), nextBefore: "p1" } };
+    for (let i = 1; i <= 12; i += 1) pages[`p${i}`] = { items: many(900 - i, 3), nextBefore: `p${i + 1}` };
+    const asked = serve(pages);
+    expect(await getSessionStart("key", never)).toBeNull();
+    expect(asked()).toHaveLength(10);
+  });
+
+  it("stops paging once nobody wants the answer, keeping what it has", async () => {
+    let stale = false;
+    const asked = serve({
+      first: { items: [mine(9, "t9")], nextBefore: "5" },
+      5: { items: [mine(4, "t4")], nextBefore: "1" },
+    });
+    fetchMock.mockImplementationOnce(async () => { stale = true; return respond({ items: [mine(9, "t9")], nextBefore: "5" }); });
+    expect(await getSessionStart("key", () => stale)).toBe("t9");
+    expect(asked()).toHaveLength(1);
   });
 });

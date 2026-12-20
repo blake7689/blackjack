@@ -60,7 +60,9 @@ test('the total pill is 26 px high with 14 px text at every width (L1-16)', asyn
   const pill = page.locator('.seat .pill').first();
   await expect(pill).toBeVisible({ timeout: 15_000 });
   await expect(pill).toHaveCSS('opacity', '1'); // it fades in over 220 ms
-  expect(await pill.evaluate((el) => { const c = getComputedStyle(el); return [el.getBoundingClientRect().height, c.fontSize, c.borderTopLeftRadius]; })).toEqual([26, '14px', '13px']);
+  const [height, size, radius] = await pill.evaluate((el) => { const c = getComputedStyle(el); return [el.getBoundingClientRect().height, c.fontSize, c.borderTopLeftRadius]; });
+  expect(Math.abs(height - 26)).toBeLessThan(0.5); // WebKit measures 26.0009765625 at times: sub-pixel rounding, not a layout change
+  expect([size, radius]).toEqual(['14px', '13px']);
 });
 
 test('inline links are underlined: Create an account on Log in, Log out on Home (L1-17)', async ({ page }) => {

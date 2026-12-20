@@ -1,4 +1,6 @@
 // The simulator's pure side (#3, criteria 19 and 20): params, the driver over the real reducer, the stored summary and the worker's message.
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createShoe, mulberry32, cardsRemaining, shownTrueCount } from "../cards";
 import { GamePhases } from "../constants/gamePhases";
@@ -359,6 +361,78 @@ describe("the summary", () => {
     expect(fitted.step).toBe(1000);
     expect(fitted.series[0]).toBe(worst.series[1]); // the point at 2 x the old step
     expect(readSummary(fitted)).toEqual({ ...fitted, cells: fitted.cells.map((row) => [row[0], "surrender", "surrender", row[3], row[4]]) });
+  });
+});
+
+describe("the two workers' imports (#238)", () => {
+  // The files a module loads through its relative imports (source text only: no bundler).
+  const loaded = (entry) => {
+    const seen = new Set();
+    const visit = (file) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const [, spec] of readFileSync(file, "utf8").matchAll(/(?:from|import)\s*["'](\.[^"']+)["']/g)) {
+        const base = resolve(dirname(file), spec);
+        const found = ["", ".js", ".jsx"].map((ext) => base + ext).find((f) => existsSync(f) && statSync(f).isFile());
+        if (found) visit(found);
+      }
+    };
+    visit(resolve("src/utils", entry)); // vitest runs from the repo root
+    return [...seen].map((f) => relative(resolve("src/utils"), f).replaceAll("\\", "/"));
+  };
+
+  it("Show odds' worker loads neither the simulator nor the game reducer", () => {
+    const files = loaded("odds/analysis.worker.js");
+    expect(files).toContain("odds/odds.js");
+    expect(files.filter((f) => /^sim\/|gameReducer|gameEngine|playerEngine/.test(f))).toEqual([]);
+  });
+
+  it("the simulator's worker loads the simulator, apart from the odds worker", () => {
+    const files = loaded("sim/sim.worker.js");
+    expect(files).toEqual(expect.arrayContaining(["sim/simulate.js", "sim/summary.js", "sim/driver.js"]));
+    expect(files).not.toContain("odds/analysis.worker.js");
+    expect(files).not.toContain("odds/analysis.js");
+  });
+});
+
+describe("fit's thinning (#238)", () => {
+  // `pad` makes the summary too long to store whatever the line holds; the series is what is thinned.
+  const over = (length, patch) => ({ v: 1, dealt: 1000, step: 10, pad: "x".repeat(SUMMARY_LIMIT), series: Array.from({ length }, (_, i) => i), ...patch });
+
+  it("leaves a summary that fits alone", () => {
+    const small = { v: 1, step: 10, series: [1, 2, 3] };
+    expect(fit(small)).toBe(small);
+  });
+
+  it("keeps an odd-length line's odd indexes and its last point, on the doubled step", () => {
+    const fitted = fit(over(201, { pad: "x".repeat(SUMMARY_LIMIT - 400) })); // thins once and fits
+    expect(fitted.step).toBe(20);
+    expect(fitted.series).toHaveLength(101);
+    fitted.series.slice(0, -1).forEach((value, j) => expect(value).toBe(2 * j + 1)); // point j is the original point 2j + 1: round (2j + 2) * 10
+    expect(fitted.series.at(-1)).toBe(200); // the last point stays, at round min((200 + 1) * 10, dealt)
+  });
+
+  it("keeps an even-length line's odd indexes, the last of them the line's last", () => {
+    const fitted = fit(over(200, { pad: "x".repeat(SUMMARY_LIMIT - 400) }));
+    expect(fitted.step).toBe(20);
+    expect(fitted.series).toEqual(Array.from({ length: 100 }, (_, j) => 2 * j + 1));
+  });
+
+  it("keeps each point at the round it was at: min((i + 1) * step, dealt)", () => {
+    const at = (summary) => summary.series.map((_, i) => Math.min((i + 1) * summary.step, summary.dealt));
+    const line = over(201, { dealt: 1995, pad: "x".repeat(SUMMARY_LIMIT - 400) }); // the last point (index 200) is at dealt, not 2010
+    const fitted = fit(line);
+    const was = at(line);
+    fitted.series.forEach((value, j) => expect(Math.min((j + 1) * fitted.step, fitted.dealt)).toBe(was[value]));
+  });
+
+  it("thins a line of 2 to its last point, and a line of 3 down to its last, in two halvings", () => {
+    expect(fit(over(2))).toMatchObject({ step: 20, series: [1] });
+    expect(fit(over(3))).toMatchObject({ step: 40, series: [2] });
+  });
+
+  it("never goes below one point", () => {
+    expect(fit(over(1))).toMatchObject({ step: 10, series: [0] });
   });
 });
 

@@ -823,4 +823,66 @@ describe("saved runs", () => {
     expect(alerts()).toEqual(["That didn't work. Try again."]);
     expect(items()).toHaveLength(1);
   });
+
+  describe("a delete can be left while it waits (#238)", () => {
+    const inFlight = async () => {
+      const held = deferred();
+      server.runs = [stored(), second()];
+      server.remove = () => held.promise;
+      await view();
+      await click("Delete First run");
+      await click("Delete run");
+      return held;
+    };
+    const dialog = () => screen.queryByRole("dialog", { name: "Delete run?" });
+
+    it("shows the dialog busy and sends nothing twice, while Keep it still closes it", async () => {
+      await inFlight();
+      expect(dialog()).toBeTruthy();
+      expect(button("Delete run").getAttribute("aria-disabled")).toBe("true");
+      await click("Delete run");
+      expect(sent("DELETE")).toHaveLength(1);
+      expect(button("Keep it").getAttribute("aria-disabled")).toBeNull();
+      await click("Keep it");
+      expect(dialog()).toBeNull();
+      expect(sent("DELETE")).toHaveLength(1);
+    });
+
+    it("Escape closes it too", async () => {
+      await inFlight();
+      fireEvent.keyDown(document, { key: "Escape" });
+      await flush();
+      expect(dialog()).toBeNull();
+    });
+
+    it("a late success removes the row, and moves no focus after the dialog was left", async () => {
+      const held = await inFlight();
+      await click("Keep it");
+      button("Open Second run").focus();
+      held.resolve(null);
+      server.runs = server.runs.filter((r) => r.name !== "First run"); // what the server's own delete did
+      await flush();
+      expect(items().map((li) => li.querySelector(".run-name").textContent)).toEqual(["Second run"]);
+      expect(alerts()).toEqual([]);
+      expect(document.activeElement).toBe(button("Open Second run"));
+    });
+
+    it("a late success with the dialog still up closes it and focuses the heading", async () => {
+      const held = await inFlight();
+      held.resolve(null);
+      await flush();
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Saved runs" }));
+    });
+
+    it("a late failure shows its error in the section, and keeps the row", async () => {
+      const held = await inFlight();
+      await click("Keep it");
+      held.resolve(refuse(500, "boom"));
+      await flush();
+      expect(alerts()).toEqual(["That didn't work. Try again."]);
+      expect(items()).toHaveLength(2);
+      expect(dialog()).toBeNull();
+    });
+  });
 });

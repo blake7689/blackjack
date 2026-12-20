@@ -15,8 +15,8 @@
 
 /* the chart: a row label and ten narrow cells, 44 px high. It reaches into the section's padding so a 320 px screen has no sideways scroll. */
 .ed .chart { display: grid; gap: 2px; margin: 8px -12px 0; }
-/* the column headings stay under the page's sticky head (SettingsControls.css .s-head: 6 + 44 px, its border and the top safe area) while the rows scroll */
-.ed .chart .cr:first-child { position: sticky; top: calc(51px + var(--safe-t)); z-index: 2; padding: 4px 0; background: var(--sec-body); }
+/* the column headings stay under the page's sticky head (--s-head-h, SettingsControls.css) while the rows scroll */
+.ed .chart .cr:first-child { position: sticky; top: var(--s-head-h); z-index: 2; padding: 4px 0; background: var(--sec-body); }
 .cr { display: grid; grid-template-columns: 34px repeat(10, minmax(0, 1fr)); gap: 1px; align-items: center; }
 .cr > [role="columnheader"], .cr > [role="rowheader"] { font-size: 12px; font-weight: 700; color: var(--tx-3); text-align: center; font-variant-numeric: tabular-nums; }
 .cc { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--surf); color: var(--tx); font: 700 12px var(--font-ui); }

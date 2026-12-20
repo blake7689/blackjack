@@ -38,7 +38,7 @@ test('three spots: insurance spot by spot, a split on spot 1, one ledger bet per
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await stayToTheResults(page);
   expect(api.bets.map((b) => [b.amount, b.newRound])).toEqual([[10, true], [10, false], [10, false], [5, false], [10, false]]);
-  expect(api.settles).toHaveLength(1);
+  await expect.poll(() => api.settles.length).toBe(1); // the settle request may still be on its way when Next hand shows: wait for it (one settle for the round)
   await btn(page, 'Next hand').click();
   await expect(btn(page, 'Rebet')).toBeVisible();
   await btn(page, 'Rebet').click();
