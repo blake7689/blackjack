@@ -1,0 +1,33 @@
+/* The Simulator section of /stats (#3): the form, the progress, a run's figures and the saved runs. 320 px wide first. */
+.sim-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: end; gap: 12px; margin-top: 12px; }
+.sim-form > div, .sim-save, .sim-rename, .sim-progress { display: grid; gap: 4px; min-width: 0; }
+.sim-form > .wide { grid-column: 1 / -1; }
+.sim-form > .note { margin: 0; align-self: center; }
+.sim-form label, .sim-save label, .sim-rename label, .sim-progress label { font-size: 12px; color: var(--tx-3); }
+.sim-form :is(select, input), .sim-save input, .sim-rename input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--surf); color: var(--tx); font: 600 16px var(--font-ui); }
+.sim-form > .sim-act { display: flex; }
+.sim-act { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.sim-act .btn { padding: 0 14px; }
+.sim-progress, .sim-save, .sim-rename { margin-top: 12px; }
+.sim-progress progress { width: 100%; height: 12px; accent-color: var(--accent); }
+
+.sim-res h4 { margin: 18px 0 0; font-size: 14px; }
+.sim-what { margin: 8px 0 0; font-weight: 600; overflow-wrap: anywhere; } /* a strategy's name is player text */
+.sim-what + .note { margin-top: 2px; overflow-wrap: anywhere; }
+.sim-tiles.tiles { grid-template-columns: minmax(0, 1fr); } /* money with its range needs the width */
+.sim-tiles .tile dd { font-size: 18px; }
+.sim-tiles .tile .net { font-size: 22px; }
+.figs { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.figs caption { padding-bottom: 4px; font-weight: 600; text-align: left; }
+.figs :is(th, td) { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
+.figs thead th { color: var(--tx-3); font-weight: 600; }
+.figs tbody th { text-align: left; color: var(--tx-2); overflow-wrap: normal; }
+.figs .net, .sim-play .net, .run-sum .net { white-space: normal; }
+.sim-play { margin: 16px 0 0; font-size: 14px; }
+
+.runs { list-style: none; margin: 0; padding: 0; }
+.runs > li { padding: 12px 0; border-top: 1px solid var(--line); }
+.run-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; } /* 60 characters with no space */
+.run-sum { margin: 2px 0 0; font-size: 13px; color: var(--tx-2); }
+.runs .sim-act { margin-top: 8px; }
+.run-open { margin-top: 8px; }

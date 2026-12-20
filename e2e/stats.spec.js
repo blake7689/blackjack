@@ -156,3 +156,84 @@ test('a deep link opens its section after a reload, and a visitor is asked to lo
   await expect(page.getByText('Please log in to see your stats.')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
 });
+
+// The Simulator section (#3): the run happens in the real worker.
+const figures = (run) => Promise.all([run.locator('.sim-tiles').innerText(), run.locator('.figs').innerText()]);
+
+test('a simulated run is saved, opened, run again with the same figures, renamed, pinned and deleted, and no money moves (#3)', async ({ page }) => {
+  const api = await start(page);
+  await section(page, 'Simulator').click();
+  await expect(page.getByText('No saved runs yet')).toBeVisible();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('.sim-res .figs')).toBeVisible();
+  const first = await figures(page.locator('.sim-res'));
+  await page.getByRole('button', { name: 'Save run' }).click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  const name = 'Basic strategy · Vegas · 10 hours';
+  expect(api.runPuts).toHaveLength(1);
+  expect(api.runPuts[0].body).toMatchObject({ name, pinned: false, params: { rounds: 800 }, summary: { v: 1, dealt: 800 } });
+
+  await page.reload(); // only the server has it now
+  await section(page, 'Simulator').click();
+  await page.getByRole('button', { name: `Open ${name}` }).click();
+  const runs = page.locator('.sim-res');
+  await expect(runs).toHaveCount(1);
+  expect(await figures(runs)).toEqual(first);
+  await page.getByRole('button', { name: 'Run again' }).click();
+  await expect(runs).toHaveCount(2);
+  expect(await figures(runs.first())).toEqual(first);
+  await page.getByRole('button', { name: `Close ${name}` }).click();
+
+  await page.getByRole('button', { name: `Rename ${name}` }).click();
+  await page.getByLabel('New name').fill('Long session');
+  await page.getByRole('button', { name: 'Save name' }).click();
+  await page.getByRole('button', { name: 'Pin Long session' }).click();
+  await expect(page.locator('.runs > li')).toContainText('Pinned');
+  await page.getByRole('button', { name: 'Delete Long session' }).click();
+  await page.getByRole('dialog', { name: 'Delete run?' }).getByRole('button', { name: 'Delete run' }).click();
+  await expect(page.getByText('No saved runs yet')).toBeVisible();
+  expect(api.runDeletes).toEqual([api.runPuts[0].id]);
+
+  expect([api.bets, api.settles]).toEqual([[], []]);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page.locator('#bal')).toHaveText('$1,000');
+});
+
+// Click Run and time it in the page until the results are up. `steps`: how many different progress values were on show.
+const timeRun = (page) => page.evaluate(() => new Promise((resolve) => {
+  const seen = new Set();
+  const watch = new MutationObserver(() => {
+    const bar = document.querySelector('#sim-progress');
+    if (bar) seen.add(bar.value);
+    else if (seen.size && document.querySelector('.sim-res')) { watch.disconnect(); resolve({ ms: Math.round(performance.now() - from), steps: seen.size }); }
+  });
+  watch.observe(document.body, { subtree: true, childList: true, attributes: true });
+  const from = performance.now();
+  document.querySelector('.sim-form button[type=submit]').click();
+}));
+
+test('800 rounds run under 1 s and 100,000 under 20 s in the worker, with progress and Cancel (#3)', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'chromium', 'timed once, on one engine');
+  await start(page);
+  await section(page, 'Simulator').click();
+  const rounds = page.getByRole('row', { name: /^Rounds/ }).getByRole('cell');
+  const short = await timeRun(page);
+  console.log(`SIM TIMING 800 rounds, basic strategy: ${short.ms} ms`);
+  await expect(rounds).toHaveText(['800']);
+  expect(short.ms).toBeLessThan(1000);
+
+  await page.getByLabel('Strategy', { exact: true }).selectOption('basic-dev'); // compared with basic: two passes
+  await page.getByLabel('Length').selectOption('100000');
+  await page.getByRole('textbox', { name: 'Bankroll' }).fill('1000000000'); // never broke: all the rounds are played
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('#sim-progress')).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(page.locator('#sim-progress')).toHaveCount(0);
+  await expect(page.locator('.sim-res')).toHaveCount(0);
+
+  const long = await timeRun(page);
+  console.log(`SIM TIMING 100000 rounds, basic + deviations with the comparison: ${long.ms} ms, ${long.steps} progress values shown`);
+  await expect(rounds).toHaveText(['100,000', '100,000']);
+  expect(long.ms).toBeLessThan(20_000);
+  expect(long.steps).toBeGreaterThan(5);
+});

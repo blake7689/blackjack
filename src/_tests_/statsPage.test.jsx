@@ -98,7 +98,7 @@ describe("/stats", () => {
   });
 
   it("opens nothing for an unknown #section", async () => {
-    await view({ path: "/stats#simulator" });
+    await view({ path: "/stats#nothing" });
     expect(document.querySelectorAll('.sec-h[aria-expanded="true"]')).toHaveLength(0);
     expect(requests).toEqual([]);
   });

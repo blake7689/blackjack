@@ -414,6 +414,61 @@ for (const [w, h] of SIZES) {
   });
 }
 
+// The simulator (#3) at its fullest: a saved run with a 60-character name with no space, a 40-character strategy and figures larger than
+// any run reaches, against basic strategy, with the player's own result under it.
+const WIDE = Object.fromEntries(Object.entries({ rounds: 100000, dealt: 100000, hands: 2400000, net: -999999999.99, staked: 300000000000, wins: 1000000, losses: 1200000,
+  pushes: 200000, blackjacks: 100000, drawdown: 999999999.99, brokeAt: 99999, ev: -12345678.99, ci: 12345678.99, sd: 123456789.99 }));
+const WIDE_RUN = {
+  id: '00000000-0000-4000-8000-000000000099', name: 'W'.repeat(60), pinned: true, createdAt: '2026-12-18T10:00:00Z',
+  params: { v: 1, rules: VEGAS, spots: 3, rounds: 100000, bankroll: 999999999.99, bet: 999999.99, seed: 4294967295, strategy: { name: 'W'.repeat(40), chart: 'S'.repeat(340), deviations: false, betRamp: null } },
+  summary: { v: 1, ...WIDE, basic: WIDE, cells: Array(10).fill(['pAvA', 'surrender', 'surrender', 2400000, 12.34]), step: 500, series: Array.from({ length: 200 }, (_, i) => (i % 2 ? 999999999 : -999999999)) },
+};
+for (const [w, h] of SIZES) {
+  const size = `${w}x${h}`;
+  test.describe(`simulator at ${size} (#3)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+
+    test('the form, a run under way, its results, a saved run open, renaming and the delete dialog', async ({ page }) => {
+      await start(page, 'play', 'off', {}, { simRuns: [WIDE_RUN], rounds: sampleRounds(8) });
+      await btn(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
+      await page.getByRole('button', { name: /^Simulator/ }).click();
+      await expect(page.locator('.runs > li')).toHaveCount(1);
+      const step = async (name) => { await audit(page, size, name, 'settings'); await noSideways(page, size, name); };
+      await step('M0 the form and a saved run');
+
+      // the run is held where it starts: the message that would set the worker going is not sent
+      await page.evaluate(() => { window.post = Worker.prototype.postMessage; Worker.prototype.postMessage = () => {}; });
+      await btn(page, 'Run').click();
+      await expect(page.locator('#sim-progress')).toBeVisible();
+      await step('M1 a run under way');
+      await page.evaluate(() => { Worker.prototype.postMessage = window.post; });
+      await btn(page, 'Cancel').click();
+      await btn(page, 'Run').click();
+      await expect(page.locator('.sim-res .figs')).toBeVisible();
+      // a text field scrolls its own long value, which the audit counts as cut: the default name is one
+      await page.getByLabel('Run name').fill('Mine');
+      await step('M2 results');
+
+      await page.locator('.runs button[aria-expanded]').click();
+      await expect(page.locator('.run-open .sim-play')).toBeVisible();
+      await step('M3 the saved run open');
+      await page.locator('.run-open .viz-table summary').click();
+      await step('M4 the saved run, its table open');
+      await page.getByRole('button', { name: /^Rename / }).click();
+      await page.getByLabel('New name').fill('Mine');
+      await step('M5 renaming');
+      await btn(page, 'Cancel rename').click();
+
+      await page.getByRole('button', { name: /^Delete / }).click();
+      const box = await page.getByRole('dialog').boundingBox();
+      expect.soft(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, `${size}, delete dialog: ${JSON.stringify(box)}`).toBe(true);
+      await step('M6 delete, a 60-character name');
+    });
+  });
+}
+
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.
 for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {

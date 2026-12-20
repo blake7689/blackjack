@@ -10,15 +10,18 @@ import { RULE_PRESETS } from "../../utils/rulePresets";
 import { RANGES, rangeStart } from "../../utils/stats";
 import History from "./History";
 import Overview from "./Overview";
+import Simulator from "./Simulator";
 import Strategy from "./Strategy";
 import "./Stats.css";
 
-// Analytics (#15): Settings' shell. One filter row scopes every section; a section is mounted, and so fetched, only while it is open. //
-const SECTIONS = ["overview", "history", "strategy"];
+// Analytics (#15): Settings' shell. One filter row scopes every section (the simulator only its "Your play" line); a section is mounted, and so
+// fetched, only while it is open. //
+const SECTIONS = ["overview", "history", "strategy", "simulator"];
 const PARTS = [
   ["overview", "Overview", "Net, accuracy and bankroll", Overview],
   ["history", "History", "Rounds by shoe", History],
   ["strategy", "Strategy", "Accuracy and missed hands", Strategy],
+  ["simulator", "Simulator", "Thousands of hands in seconds", Simulator],
 ];
 
 export default function Stats() {
@@ -60,8 +63,8 @@ export default function Stats() {
           const Body = part;
           return (
             <Section key={id} id={id} title={title} summary={summary} dirty={dirty && id === "strategy"} open={open === id} onToggle={toggle(id)}>
-              {/* keyed by the filters: a change starts the section over, so an older answer has nowhere to land */}
-              {open === id && <Body key={`${range}|${preset}`} scope={scope} byRound={range === "session"} preset={preset} />}
+              {/* keyed by the filters: a change starts the section over, so an older answer has nowhere to land. The simulator is not: that would end a run. */}
+              {open === id && <Body key={id === "simulator" ? id : `${range}|${preset}`} scope={scope} byRound={range === "session"} preset={preset} />}
             </Section>
           );
         })}
