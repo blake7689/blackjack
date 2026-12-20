@@ -9,6 +9,8 @@ import { PlayerContext } from "../context/PlayerContext";
 import { useGameState } from "../hooks/useGame";
 import { useStrategies } from "../hooks/useStrategies";
 import { basicChart } from "../utils/strategy/charts";
+import { draftOf } from "../utils/strategy/draft";
+import { logoutPlayer } from "../utils/playerEngine";
 import { initialGameState } from "../utils/gameReducer";
 import { STRATEGIES } from "../utils/strategy/recommend";
 import { GamePhases } from "../utils/constants/gamePhases";
@@ -76,7 +78,7 @@ async function mount({ path = "/stats#strategy" } = {}) {
   const view = render(ui());
   await flush();
   ctx.signOut = async () => { player.player = null; view.rerender(ui()); await flush(); };
-  ctx.signIn = async () => { player.player = { userName: "bob", email: "b@example.com", firstName: "", lastName: "" }; view.rerender(ui()); await flush(); };
+  ctx.signIn = async (userName = "bob") => { player.player = { userName, email: "b@example.com", firstName: "", lastName: "" }; view.rerender(ui()); await flush(); };
   ctx.go = async (to) => { act(() => ctx.nav(to)); await flush(); };
   return ctx;
 }
@@ -458,7 +460,7 @@ describe("a refused save keeps the edits on screen", () => {
     await inDialog("Discard");
     held.resolve(reply(500, { message: "Boom" }));
     await flush();
-    expect(error()).toBe("");
+    expect(error()).toContain("Changes to \"Beta\" didn't go through"); // said on its own: the draft it came from is gone
     expect(nameBox().value).toBe("Zulu");
   });
 });
@@ -537,7 +539,7 @@ describe("Delete", () => {
       expect(settingsSaves()).toEqual([]);
     });
 
-  it("cannot be sent twice or cancelled while it is in flight", async () => {
+  it("cannot be sent twice, but can be left while it is in flight", async () => {
     const held = deferred();
     active();
     server.del = () => held.promise;
@@ -545,9 +547,9 @@ describe("Delete", () => {
     await del("Zulu");
     await inDialog("Delete strategy");
     await inDialog("Deleting...");
-    await inDialog("Keep it");
-    expect(dialog()).toBeTruthy();
     expect(of("DELETE")).toHaveLength(1);
+    await inDialog("Keep it");
+    expect(dialog()).toBeNull();
     held.resolve(reply(204));
     await flush();
     expect(dialog()).toBeNull();
@@ -1034,5 +1036,326 @@ describe("another account on the same screen (#212)", () => {
     await tick(10_000);
     expect(of("PUT")).toHaveLength(1);
     clean(ctx);
+  });
+});
+
+describe("an unsaved draft across a sign-out (#238)", () => {
+  const KEY = "bj.strategyDraft";
+  const kept = () => JSON.parse(sessionStorage.getItem(KEY));
+  const dirtyDraft = async (name = "Draft") => {
+    server.list = ok([rec(1, "Alpha")]);
+    const ctx = await mount();
+    await edit("Alpha");
+    type("Name", name);
+    return ctx;
+  };
+
+  it("is written while dirty, under the user name, with no error or note, and rewritten on each edit", async () => {
+    server.list = ok([rec(1, "Alpha")]);
+    await mount();
+    await edit("Alpha");
+    expect(sessionStorage.getItem(KEY)).toBeNull(); // clean
+    type("Name", "Draft");
+    expect(kept().user).toBe("alice");
+    expect(kept().draft).toMatchObject({ id: ID(1), name: "Draft", exists: true, error: "", note: "" });
+    type("Name", "Draft 2");
+    expect(kept().draft.name).toBe("Draft 2");
+  });
+
+  it("is removed once the draft is no longer dirty: saved, typed back, discarded or deleted", async () => {
+    await dirtyDraft();
+    expect(kept()).not.toBeNull();
+    await press("Save");
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+
+    type("Name", "Again");
+    expect(kept().draft.name).toBe("Again");
+    type("Name", "Draft"); // what was saved: clean again
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+
+    type("Name", "Third");
+    await press("Close");
+    await inDialog("Discard");
+    expect(editor()).toBeNull();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+
+    await edit("Draft");
+    type("Name", "Fourth");
+    await press("Delete");
+    await inDialog("Delete strategy");
+    expect(editor()).toBeNull();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("is removed when a draft that was never saved is closed without changes (only a changed draft is kept)", async () => {
+    await mount();
+    await press("New strategy");
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    type("Name", "Typed");
+    expect(kept()).not.toBeNull();
+    type("Name", "My strategy");
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("is kept through an expired session and handed back, dirty, when the same account signs in again", async () => {
+    const ctx = await dirtyDraft();
+    await ctx.signOut(); // a 401 or an expiry: no logoutPlayer
+    expect(editor()).toBeNull();
+    expect(kept().draft.name).toBe("Draft");
+    await ctx.signIn("alice");
+    expect(nameBox().value).toBe("Draft");
+    expect(ctx.strategies.dirty).toBe(true);
+    expect(ctx.strategies.draft).toMatchObject({ id: ID(1), exists: true });
+    expect(unload()).toBe(true);
+    expect(savable()).toBe(true);
+    await press("Save");
+    expect(of("PUT").at(-1).body.name).toBe("Draft");
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("stays kept over several sign-outs, until it is used", async () => {
+    const ctx = await dirtyDraft();
+    await ctx.signOut();
+    await ctx.signIn("alice");
+    await ctx.signOut();
+    await ctx.signIn("alice");
+    expect(nameBox().value).toBe("Draft");
+  });
+
+  it("is never shown to another account, and is deleted unread", async () => {
+    const ctx = await dirtyDraft();
+    await ctx.signOut();
+    await ctx.signIn("bob");
+    expect(ctx.strategies.draft).toBeNull();
+    expect(editor()).toBeNull();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    await ctx.signOut();
+    await ctx.signIn("alice"); // and it is gone for its own owner too
+    expect(editor()).toBeNull();
+  });
+
+  it("is forgotten by a deliberate log out or an account delete (logoutPlayer), so the next sign-in of that account starts clean", async () => {
+    const ctx = await dirtyDraft();
+    logoutPlayer(); // what the provider's logout and deletePlayer call
+    await ctx.signOut();
+    expect(sessionStorage.getItem(KEY)).toBeNull();
+    await ctx.signIn("alice");
+    expect(editor()).toBeNull();
+  });
+
+  it("is picked up at a reload too: a draft kept for the signed-in account is there once the table starts", async () => {
+    sessionStorage.setItem(KEY, JSON.stringify({ user: "alice", draft: { ...draftOf(rec(1, "Alpha"), true), name: "Reloaded" } }));
+    server.list = ok([rec(1, "Alpha")]);
+    await mount();
+    expect(nameBox().value).toBe("Reloaded");
+    expect(unload()).toBe(true);
+  });
+
+  it.each([["damaged", "{nope"], ["not a draft", JSON.stringify({ user: "alice", draft: { id: ID(1) } })], ["another account's", JSON.stringify({ user: "bob", draft: draftOf(rec(1, "Alpha"), true) })]])(
+    "ignores and deletes one that is %s", async (_, stored) => {
+      sessionStorage.setItem(KEY, stored);
+      server.list = ok([rec(1, "Alpha")]);
+      await mount();
+      expect(editor()).toBeNull();
+      expect(sessionStorage.getItem(KEY)).toBeNull();
+    });
+
+  it("a sign-out does not delete the copy: nothing is written while signed out", async () => {
+    const ctx = await dirtyDraft();
+    await ctx.signOut();
+    expect(sessionStorage.getItem(KEY)).not.toBeNull();
+    await flush();
+    expect(kept().draft.name).toBe("Draft");
+    expect(ctx.strategies.draft).toBeNull();
+  });
+});
+
+describe("a write that fails after its draft was closed (#238)", () => {
+  const MSG = "Couldn't save the strategy. Try again.";
+  // Edits Alpha to Beta, saves it (held), and opens Zulu over it (Discard): the save's draft is gone.
+  const orphan = async (answer = no(500, "Boom")) => {
+    const held = deferred();
+    server.list = ok([rec(1, "Alpha"), rec(2, "Zulu")]);
+    server.put = () => held.promise;
+    const ctx = await mount();
+    await edit("Alpha");
+    type("Name", "Beta");
+    await press("Save");
+    await edit("Zulu");
+    await inDialog("Discard");
+    held.resolve(answer());
+    await flush();
+    return ctx;
+  };
+
+  it("says so in an alert with its own Dismiss, naming the strategy and why", async () => {
+    const ctx = await orphan();
+    expect(error()).toBe(`Changes to "Beta" didn't go through. ${MSG}Dismiss`);
+    expect(ctx.strategies.lost).toMatchObject({ name: "Beta", verb: "save" });
+    expect(nameBox().value).toBe("Zulu"); // the open draft carries no error of its own
+    await press("Dismiss");
+    expect(error()).toBe("");
+    expect(ctx.strategies.lost).toBeNull();
+  });
+
+  it("is not set while the draft it came from is still open: that draft shows the error itself", async () => {
+    server.list = ok([rec(1, "Alpha")]);
+    server.put = no(500, "Boom");
+    const ctx = await mount();
+    await edit("Alpha");
+    type("Name", "Beta");
+    await press("Save");
+    expect(error()).toBe(MSG);
+    expect(ctx.strategies.lost).toBeNull();
+    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
+  });
+
+  it("goes with the next write, success or not", async () => {
+    const ctx = await orphan();
+    expect(ctx.strategies.lost).not.toBeNull();
+    server.put = ok({});
+    await press("New strategy"); // Zulu is open and clean
+    await press("Save");
+    expect(of("PUT")).toHaveLength(2);
+    expect(ctx.strategies.lost).toBeNull();
+    expect(error()).toBe("");
+  });
+
+  it("goes with a sign-out, and a sign-in does not bring it back", async () => {
+    const ctx = await orphan();
+    await ctx.signOut();
+    expect(ctx.strategies.lost).toBeNull();
+    await ctx.signIn("alice");
+    expect(ctx.strategies.lost).toBeNull();
+    expect(error()).toBe("");
+  });
+
+  it.each([["save", "put", "draft"], ["delete", "del", "list"]])("a %s that fails after the sign-out sets nothing", async (kind, request) => {
+    const held = deferred();
+    server.list = ok([rec(1, "Alpha")]);
+    server[request] = () => held.promise;
+    const ctx = await mount();
+    await edit("Alpha");
+    if (kind === "save") {
+      type("Name", "Beta");
+      await press("Save");
+    } else {
+      await press("Delete");
+      await inDialog("Delete strategy");
+    }
+    await ctx.signOut();
+    held.resolve(reply(500, { message: "Boom" }));
+    await flush();
+    expect(ctx.strategies.lost).toBeNull();
+    await ctx.signIn("alice");
+    expect(error()).toBe("");
+  });
+
+  it("a delete whose draft was closed meanwhile says Deleting, by the strategy's trimmed name", async () => {
+    const held = deferred();
+    server.list = ok([rec(1, "Alpha"), rec(2, "Zulu")]);
+    server.del = () => held.promise;
+    const ctx = await mount();
+    await edit("Zulu");
+    await press("Delete");
+    await inDialog("Delete strategy");
+    await inDialog("Keep it"); // leaves the dialog; the delete goes on
+    await press("Close");
+    held.resolve(reply(500, { message: "Boom" }));
+    await flush();
+    expect(error()).toBe("Deleting \"Zulu\" didn't go through. Couldn't delete the strategy. Try again.Dismiss");
+    expect(ctx.strategies.lost).toMatchObject({ name: "Zulu", verb: "delete" });
+    expect(names()).toEqual(["Alpha", "Zulu"]);
+  });
+
+  it("a clash that never clears is said the same way, with the server's words", async () => {
+    vi.useFakeTimers();
+    server.put = no(409, CLASH);
+    const ctx = await mount();
+    await press("New strategy");
+    await press("Save");
+    await press("Close"); // the save waits out its retries; a new draft with no edits closes without asking
+    expect(editor()).toBeNull();
+    await tick(1_500);
+    expect(ctx.strategies.lost).toMatchObject({ verb: "save" });
+    expect(error()).toContain(`"My strategy" didn't go through. ${CLASH}`);
+  });
+});
+
+describe("leaving the delete question while it waits (#238)", () => {
+  const two = () => { server.list = ok([rec(1, "Alpha"), rec(2, "Zulu")]); };
+  const delay = async () => {
+    const held = deferred();
+    two();
+    server.del = () => held.promise;
+    const ctx = await mount();
+    await edit("Zulu");
+    await press("Delete");
+    await inDialog("Delete strategy");
+    return { ctx, held };
+  };
+  const escape = async () => { fireEvent.keyDown(document, { key: "Escape" }); await flush(); };
+
+  it("Keep it and Escape close the dialog, and the Delete key stays off, with one request sent", async () => {
+    const { held } = await delay();
+    expect(within(dialog()).getByRole("button", { name: "Deleting..." }).getAttribute("aria-disabled")).toBe("true");
+    await escape();
+    expect(dialog()).toBeNull();
+    expect(button("Deleting...").getAttribute("aria-disabled")).toBe("true"); // the editor's own Delete key
+    await press("Deleting...");
+    expect(dialog()).toBeNull();
+    expect(of("DELETE")).toHaveLength(1);
+    held.resolve(reply(204));
+    await flush();
+  });
+
+  it("a late success removes the row and the draft", async () => {
+    const { held } = await delay();
+    await inDialog("Keep it");
+    expect(names()).toEqual(["Alpha", "Zulu"]);
+    held.resolve(reply(204));
+    await flush();
+    expect(names()).toEqual(["Alpha"]);
+    expect(editor()).toBeNull();
+    expect(error()).toBe("");
+  });
+
+  it("a late failure shows its error on the draft, which is still open", async () => {
+    const { held } = await delay();
+    await inDialog("Keep it");
+    held.resolve(reply(500, { message: "Boom" }));
+    await flush();
+    expect(error()).toBe("Couldn't delete the strategy. Try again.");
+    expect(names()).toEqual(["Alpha", "Zulu"]);
+    expect(nameBox().value).toBe("Zulu");
+    expect(dialog()).toBeNull();
+  });
+
+  it("an answer for a dialog that was left does not close a newer one for another strategy", async () => {
+    const { held } = await delay();
+    await inDialog("Keep it");
+    await press("Close");
+    await edit("Alpha");
+    await press("Delete");
+    expect(dialog("Delete strategy?").textContent).toContain('"Alpha"');
+    held.resolve(reply(204)); // Zulu's delete answers
+    await flush();
+    expect(names()).toEqual(["Alpha"]);
+    expect(dialog("Delete strategy?").textContent).toContain('"Alpha"'); // still asking about Alpha
+    expect(of("DELETE")).toHaveLength(1);
+    await inDialog("Keep it");
+    expect(dialog()).toBeNull();
+  });
+
+  it("the question is not shown over another strategy's draft, if the draft changes under it", async () => {
+    two();
+    const ctx = await mount();
+    await edit("Zulu");
+    await press("Delete");
+    expect(dialog("Delete strategy?")).toBeTruthy();
+    act(() => ctx.strategies.setDraft(draftOf(rec(1, "Alpha"), true)));
+    await flush();
+    expect(nameBox().value).toBe("Alpha");
+    expect(dialog()).toBeNull();
   });
 });

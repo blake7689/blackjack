@@ -23,7 +23,7 @@ export function useSimRun() {
     };
     setState({ ...IDLE, running: true });
     try {
-      const mine = new Worker(new URL("../utils/odds/analysis.worker.js", import.meta.url), { type: "module" });
+      const mine = new Worker(new URL("../utils/sim/sim.worker.js", import.meta.url), { type: "module" });
       worker.current = mine;
       mine.onmessage = ({ data: { result } }) => {
         if (worker.current !== mine) return; // an answer already on its way when the run was ended

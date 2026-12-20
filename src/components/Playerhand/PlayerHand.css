@@ -110,4 +110,6 @@
   .spot-row:has(.dbl) .ins { transform: none; }
   .side-spot i { left: 50%; right: auto; top: 100%; transform: translateX(-50%); margin: 2px 0 0; }
   .spot-name { line-height: 12px; }
+  /* scrolling mid-round (#238): a hand scrolled partly out keeps its cards but not its bet circle, which the row's edge would cut in two (it is back at the results) */
+  .seats.scroll.turns .seat:not(.active) .spot-row { visibility: hidden; }
 }

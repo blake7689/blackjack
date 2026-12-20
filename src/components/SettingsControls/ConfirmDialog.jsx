@@ -5,12 +5,14 @@ import "./Dialog.css";
 
 // A confirm for a destructive step (Delete profile, Discard, Start a new shoe): the safe button comes first and takes focus, the danger
 // button is an outline (DESIGN sections 5 and 8). Escape means the safe answer, Tab stays inside, and focus goes back where it was.
-// `children` (Delete profile's password field) sit between the text and the buttons. While `busy`, both buttons and Escape do nothing. //
-export default function ConfirmDialog({ title, body, safe, danger, onSafe, onDanger, children, busy }) {
+// `children` (Delete profile's password field) sit between the text and the buttons. While `busy`, both buttons and Escape do nothing, unless
+// `leavable`: then the safe answer still closes the dialog (a write that may take 90 s goes on without it) and only the danger button waits. //
+export default function ConfirmDialog({ title, body, safe, danger, onSafe, onDanger, children, busy, leavable }) {
   const ref = useRef(null);
   const titleId = useId();
   const bodyId = useId();
-  useDialogFocus(ref, busy ? () => {} : onSafe);
+  const stuck = busy && !leavable;
+  useDialogFocus(ref, stuck ? () => {} : onSafe);
 
   return createPortal(
     <div className="dlg-overlay">
@@ -19,7 +21,7 @@ export default function ConfirmDialog({ title, body, safe, danger, onSafe, onDan
         <p id={bodyId}>{body}</p>
         {children}
         <div className="dlg-act">
-          <button type="button" className="btn plain" aria-disabled={busy || undefined} onClick={busy ? undefined : onSafe}>{safe}</button>
+          <button type="button" className="btn plain" aria-disabled={stuck || undefined} onClick={stuck ? undefined : onSafe}>{safe}</button>
           <button type="button" className="btn danger-o" aria-disabled={busy || undefined} onClick={busy ? undefined : onDanger}>{danger}</button>
         </div>
       </div>

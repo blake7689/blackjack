@@ -35,12 +35,12 @@ function breakdown(differences, rules) {
   }).sort((x, y) => y[3] * (y[4] ?? 0) - x[3] * (x[4] ?? 0)).slice(0, CELLS);
 }
 
-// Halves the line's points until the summary fits what the server stores.
-// shortcut: thinning a line of odd length puts its points one old step early; only figures near the caps ever get here.
+// Halves the line's points until the summary fits what the server stores. Point i (0-based) is at round min((i + 1) * step, dealt): the odd
+// indexes are on the doubled step, and the last point (at `dealt`) is kept even when its index is even.
 export function fit(summary) {
   let fitted = summary;
   while (fitted.series.length > 1 && JSON.stringify(fitted).length > SUMMARY_LIMIT) {
-    fitted = { ...fitted, step: fitted.step * 2, series: fitted.series.filter((_, i, all) => i % 2 === (all.length - 1) % 2) };
+    fitted = { ...fitted, step: fitted.step * 2, series: fitted.series.filter((_, i, all) => i % 2 === 1 || i === all.length - 1) };
   }
   return fitted;
 }

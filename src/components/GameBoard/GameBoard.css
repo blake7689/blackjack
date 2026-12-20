@@ -185,8 +185,11 @@
 .stage-in.multi:has(.seats.tight) { --fixed: 226px; --rows: 5.254; } /* the room kept under narrow seats for the side stacks (#82) */
 @media (max-height: 740px) and (min-height: 521px) { .stage-in { --stage-pt: 15px; } }
 /* L4-2: a phone under 900 px wide and up to 820 px high keeps more for the middle (print, message, two-line verdict) so the verdict is 8 px clear of the first card: --fixed + 12 px up to 740 px high, + 20 px from 741 to 820 (taller or wider-capped phones have the room already). The cards are 2 to 4 px narrower where the height limits them (51 -> 48 px at 320 x 568). */
-@media (max-height: 740px) and (min-height: 521px) and (max-width: 899px) { .stage-in { --fixed: 184px; } .stage-in.multi { --fixed: 216px; } .stage-in.multi:has(.seats.tight) { --fixed: 238px; } }
-@media (min-height: 741px) and (max-height: 820px) and (max-width: 899px) { .stage-in { --fixed: 192px; } .stage-in.multi { --fixed: 224px; } .stage-in.multi:has(.seats.tight) { --fixed: 246px; } }
+/* #238: the verdict's word grows with the width (28 px up to 378 px wide, 40 px from 540), so from 405 px wide the two-line verdict is up to 13 px taller than the 8 px clear of L4-2 allows for, and a window 821 to 899 px high has no room to spare either (cards up to 118 px, not 102): --fixed grows 2 px per px of it, and from 821 px high is 192 px like the band below. */
+@media (max-width: 899px) and (min-height: 521px) and (max-height: 899px) { .stage-in { --vx: calc(2 * max(0px, min(40px, 7.4cqi) - 30px)); } }
+@media (max-height: 740px) and (min-height: 521px) and (max-width: 899px) { .stage-in { --fixed: calc(184px + var(--vx)); } .stage-in.multi { --fixed: 216px; } .stage-in.multi:has(.seats.tight) { --fixed: 238px; } }
+@media (min-height: 741px) and (max-height: 899px) and (max-width: 899px) { .stage-in { --fixed: calc(192px + var(--vx)); } }
+@media (min-height: 741px) and (max-height: 820px) and (max-width: 899px) { .stage-in.multi { --fixed: 224px; } .stage-in.multi:has(.seats.tight) { --fixed: 246px; } }
 @media (min-width: 900px) { .stage-in { --cmax: 128px; --cwi: 15cqi; } .stage-in.multi { --cwi: 12cqi; } }
 /* landscape phone, and wide desktop (900 px and 5:4 or wider): up to four hands in one row */
 @media (max-height: 520px), (min-width: 900px) and (min-aspect-ratio: 5/4) {
@@ -202,6 +205,11 @@
   .stage-in { --mid-room: clamp(40px, 11cqb, 110px); --slack: max(0px, calc(100cqb - var(--fixed) - var(--lbl) - var(--rows) * var(--cw) - var(--mid-room))); padding-top: calc(var(--stage-pt) + var(--slack) / 2); padding-bottom: calc(var(--stage-pb) + var(--slack) / 2); }
 }
 @media (max-height: 520px) {
+  /* #238: the shoe and pile boxes start 4 px lower, below the 44 px Menu / Settings hit areas in the 40 px bar; what is drawn in them moves back up 4 px, so nothing visible changes */
+  .shoe, .discard { top: calc(var(--rail) * -1 + 4px); }
+  .shoe { height: calc(var(--cw) * .8 - 4px); }
+  .discard { height: calc(var(--cw) * .9 - 4px); }
+  .shoe::before, .shoe > *, .discard > * { translate: 0 -4px; }
   .stage-in, .stage-in.multi { --fixed: 88px; }
   .stage-in.spots { --lbl: 12px; } /* a 320 px high table has 12 px to give the "Spot n" label, not 16 */
   .stage-in.multi { --cwr: clamp(40px, min((100cqb - var(--fixed) - var(--lbl)) / var(--rows), 13cqi, 100px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 104px); }

@@ -573,6 +573,23 @@ describe("Dock", () => {
         expect(classes(container)).toEqual(["scroll", "more-l", "more-r"]);
       });
 
+      it("keeps its scroll classes when the table starts or stops shuffling: `off` is toggled by hand, not through className (#238)", () => {
+        layout();
+        const { container, rerender } = show(betting(), { props: { chip: 5, shuffling: true } }); // mounted while the table shuffles
+        expect(wrap(container).classList.contains("off")).toBe(true);
+        expect(classes(container)).toEqual(["scroll", "more-r"]);
+        expect(wrap(container).style.getPropertyValue("--rgap")).toBe("8px");
+        expect(screen.getByRole("button", { name: "$5 chip" }).getAttribute("aria-disabled")).toBe("true");
+        rerender(<Dock busy={false} chip={5} shuffling={false} />);
+        expect(wrap(container).classList.contains("off")).toBe(false);
+        expect(classes(container)).toEqual(["scroll", "more-r"]);
+        expect(screen.getByRole("button", { name: "$5 chip" }).getAttribute("aria-disabled")).toBeNull();
+        rerender(<Dock busy={false} chip={5} shuffling />);
+        expect(wrap(container).classList.contains("off")).toBe(true);
+        expect(classes(container)).toEqual(["scroll", "more-r"]);
+        expect(wrap(container).style.getPropertyValue("--rpad")).toBe("24px");
+      });
+
       it("measures again when the chips on offer change (the balance moved), and stops listening on unmount", () => {
         layout();
         const { container, rerender, playerCtx, unmount } = show(betting(), { props: { chip: 5 } });

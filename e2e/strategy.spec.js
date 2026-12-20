@@ -262,3 +262,56 @@ test('a slow save reads Saving... and the editor\'s buttons still fit 320 px (#2
   await expect(btn(page, 'Save')).toBeVisible();
   expect(api.strategyPuts).toHaveLength(1);
 });
+
+test('the chart\'s column headings stay just under the page head while the rows scroll (#238)', async ({ page }) => {
+  await stubApi(page);
+  await login(page);
+  await openStrategy(page);
+  await btn(page, 'New strategy').click();
+  const headings = page.locator('.ed .chart .cr').first();
+  const lastRow = page.locator('.ed .chart .cr').last();
+  const clearance = async () => { // the headings' top below the page head's bottom edge
+    const [row, bar] = await Promise.all([headings.boundingBox(), page.locator('.s-head').boundingBox()]);
+    return row.y - (bar.y + bar.height);
+  };
+  expect(await clearance(), 'before scrolling the headings sit in the flow, below the head').toBeGreaterThan(40);
+  await lastRow.scrollIntoViewIfNeeded();
+  await expect.poll(async () => Math.abs(await clearance()), 'stuck right under the head, not behind it and not floating below it').toBeLessThan(1);
+  expect(await lastRow.evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
+  const [top, last] = await Promise.all([headings.boundingBox(), lastRow.boundingBox()]);
+  expect(last.y, 'the rows go on beneath the headings').toBeGreaterThan(top.y + top.height);
+});
+
+test('an edit survives a session that expires on Save: signing in again as the same player brings the unsaved draft back (#238)', async ({ page }) => {
+  const mine = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'My e2e strategy', chart: 'H'.repeat(340), deviations: false, betRamp: null };
+  const api = await stubApi(page, { strategies: [mine] });
+  const expired = (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ status: 401, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify({ message: 'Unauthorized' }) })
+    : route.fallback());
+  await page.route('http://api.e2e.test/api/player/me/strategies/*', expired);
+  await login(page);
+  await openStrategy(page);
+  await btn(page, 'Edit My e2e strategy').click();
+  await page.getByLabel('Name', { exact: true }).fill('Renamed while expired');
+  await btn(page, 'Save').click();
+  await expect(page.getByText('Please log in to see your stats.')).toBeVisible(); // the 401 signed the player out
+  expect(await page.evaluate(() => sessionStorage.getItem('bj.token'))).toBeNull();
+  expect(api.strategyPuts).toEqual([]);
+
+  await page.getByRole('link', { name: 'Log in', exact: true }).click();
+  await page.getByPlaceholder('Username or Email').fill('tester');
+  await page.getByPlaceholder('Password').fill('not-a-real-password');
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+  await expect(page).toHaveURL(/\/game$/);
+  await openStrategy(page);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Renamed while expired');
+  await expect(page.getByRole('button', { name: /^Strategy/ })).toContainText('unsaved changes');
+  await expect(btn(page, 'Save')).not.toHaveAttribute('aria-disabled', 'true');
+
+  await page.unroute('http://api.e2e.test/api/player/me/strategies/*', expired); // the new session saves it
+  await btn(page, 'Save').click();
+  await expect(page.locator('.ed-note')).toHaveText('Saved');
+  expect(api.strategyPuts).toHaveLength(1);
+  expect(api.strategyPuts[0]).toMatchObject({ id: mine.id, body: { name: 'Renamed while expired' } });
+  await expect(page.getByRole('button', { name: /^Strategy/ })).not.toContainText('unsaved changes');
+});

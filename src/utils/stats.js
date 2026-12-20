@@ -13,6 +13,8 @@ export function rangeStart(range, now = Date.now()) {
   return days ? new Date(now - days * 86_400_000).toISOString() : undefined;
 }
 
+// With unlimited splits a round can pass the 12 hands the history stores: it settles, but has no row here (the client cannot tell which).
+export const NOT_KEPT = "Rounds of more than 12 hands are not kept.";
 export const netOf = (round) => cents(round.payout - round.stake);
 export const percent = (part, whole) => Math.floor((100 * part) / whole);
 

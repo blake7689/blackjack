@@ -1,10 +1,12 @@
 // The simulator's pure side (#3, criteria 19 and 20): params, the driver over the real reducer, the stored summary and the worker's message.
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { dirname, relative, resolve } from "node:path";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { createShoe, mulberry32, cardsRemaining, shownTrueCount } from "../cards";
 import { GamePhases } from "../constants/gamePhases";
 import { initialGameState } from "../gameReducer";
 import { houseEdge } from "../houseEdge";
-import { analyse } from "../odds/analysis";
+import { simulate } from "../sim/simulate";
 import { RULE_PRESETS } from "../rulePresets";
 import { suggestedBet } from "../strategy/advice";
 import { basicChart } from "../strategy/charts";
@@ -362,6 +364,78 @@ describe("the summary", () => {
   });
 });
 
+describe("the two workers' imports (#238)", () => {
+  // The files a module loads through its relative imports (source text only: no bundler).
+  const loaded = (entry) => {
+    const seen = new Set();
+    const visit = (file) => {
+      if (seen.has(file)) return;
+      seen.add(file);
+      for (const [, spec] of readFileSync(file, "utf8").matchAll(/(?:from|import)\s*["'](\.[^"']+)["']/g)) {
+        const base = resolve(dirname(file), spec);
+        const found = ["", ".js", ".jsx"].map((ext) => base + ext).find((f) => existsSync(f) && statSync(f).isFile());
+        if (found) visit(found);
+      }
+    };
+    visit(resolve("src/utils", entry)); // vitest runs from the repo root
+    return [...seen].map((f) => relative(resolve("src/utils"), f).replaceAll("\\", "/"));
+  };
+
+  it("Show odds' worker loads neither the simulator nor the game reducer", () => {
+    const files = loaded("odds/analysis.worker.js");
+    expect(files).toContain("odds/odds.js");
+    expect(files.filter((f) => /^sim\/|gameReducer|gameEngine|playerEngine/.test(f))).toEqual([]);
+  });
+
+  it("the simulator's worker loads the simulator, apart from the odds worker", () => {
+    const files = loaded("sim/sim.worker.js");
+    expect(files).toEqual(expect.arrayContaining(["sim/simulate.js", "sim/summary.js", "sim/driver.js"]));
+    expect(files).not.toContain("odds/analysis.worker.js");
+    expect(files).not.toContain("odds/analysis.js");
+  });
+});
+
+describe("fit's thinning (#238)", () => {
+  // `pad` makes the summary too long to store whatever the line holds; the series is what is thinned.
+  const over = (length, patch) => ({ v: 1, dealt: 1000, step: 10, pad: "x".repeat(SUMMARY_LIMIT), series: Array.from({ length }, (_, i) => i), ...patch });
+
+  it("leaves a summary that fits alone", () => {
+    const small = { v: 1, step: 10, series: [1, 2, 3] };
+    expect(fit(small)).toBe(small);
+  });
+
+  it("keeps an odd-length line's odd indexes and its last point, on the doubled step", () => {
+    const fitted = fit(over(201, { pad: "x".repeat(SUMMARY_LIMIT - 400) })); // thins once and fits
+    expect(fitted.step).toBe(20);
+    expect(fitted.series).toHaveLength(101);
+    fitted.series.slice(0, -1).forEach((value, j) => expect(value).toBe(2 * j + 1)); // point j is the original point 2j + 1: round (2j + 2) * 10
+    expect(fitted.series.at(-1)).toBe(200); // the last point stays, at round min((200 + 1) * 10, dealt)
+  });
+
+  it("keeps an even-length line's odd indexes, the last of them the line's last", () => {
+    const fitted = fit(over(200, { pad: "x".repeat(SUMMARY_LIMIT - 400) }));
+    expect(fitted.step).toBe(20);
+    expect(fitted.series).toEqual(Array.from({ length: 100 }, (_, j) => 2 * j + 1));
+  });
+
+  it("keeps each point at the round it was at: min((i + 1) * step, dealt)", () => {
+    const at = (summary) => summary.series.map((_, i) => Math.min((i + 1) * summary.step, summary.dealt));
+    const line = over(201, { dealt: 1995, pad: "x".repeat(SUMMARY_LIMIT - 400) }); // the last point (index 200) is at dealt, not 2010
+    const fitted = fit(line);
+    const was = at(line);
+    fitted.series.forEach((value, j) => expect(Math.min((j + 1) * fitted.step, fitted.dealt)).toBe(was[value]));
+  });
+
+  it("thins a line of 2 to its last point, and a line of 3 down to its last, in two halvings", () => {
+    expect(fit(over(2))).toMatchObject({ step: 20, series: [1] });
+    expect(fit(over(3))).toMatchObject({ step: 40, series: [2] });
+  });
+
+  it("never goes below one point", () => {
+    expect(fit(over(1))).toMatchObject({ step: 10, series: [0] });
+  });
+});
+
 describe("readSummary", () => {
   it("reads nothing but a version 1 summary", () => {
     for (const bad of [null, undefined, "x", 1, [], {}, { v: 2 }, { v: "1" }]) expect(readSummary(bad)).toBeNull();
@@ -404,7 +478,7 @@ describe("words", () => {
 describe("the worker's simulate message", () => {
   it("posts progress and then the summary, each with the message's id", () => {
     const posted = [];
-    analyse({ id: 9, type: "simulate", params: params() }, (m) => posted.push(m));
+    simulate({ id: 9, params: params() }, (m) => posted.push(m));
     expect(posted.every((m) => m.id === 9)).toBe(true);
     expect(posted.at(-1).result.summary).toEqual(runSimulation(params()));
     expect(posted[0].result.progress).toBeGreaterThan(0);
@@ -412,7 +486,17 @@ describe("the worker's simulate message", () => {
 
   it("answers invalid params with an error and runs nothing", () => {
     const posted = [];
-    analyse({ id: 1, type: "simulate", params: raw({ rounds: 1e9 }) }, (m) => posted.push(m));
+    simulate({ id: 1, params: raw({ rounds: 1e9 }) }, (m) => posted.push(m));
     expect(posted).toEqual([{ id: 1, result: { error: "invalid" } }]);
+  });
+
+  it("the worker file passes messages through", async () => {
+    const posted = [];
+    const self = { postMessage: (m) => posted.push(m) };
+    vi.stubGlobal("self", self);
+    await import("../sim/sim.worker.js");
+    self.onmessage({ data: { id: 2, type: "simulate", params: raw({ rounds: 1e9 }) } });
+    expect(posted).toEqual([{ id: 2, result: { error: "invalid" } }]);
+    vi.unstubAllGlobals();
   });
 });

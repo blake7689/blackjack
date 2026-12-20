@@ -1,5 +1,5 @@
 // The Simulator section of /stats (#3, criteria 19 to 21): the real page, hooks, playerEngine and api.js. Only fetch and Worker are fake; the fake
-// worker answers with the real `analyse`, so a run's figures are real.
+// worker answers with the real `simulate`, so a run's figures are real.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, fireEvent, act, renderHook } from "@testing-library/react";
 import { renderUI } from "./testUtils";
@@ -11,7 +11,7 @@ import { useSimRun } from "../hooks/useSimRun";
 import { getSimRuns } from "../utils/playerEngine";
 import { initialGameState } from "../utils/gameReducer";
 import { setCurrency } from "../utils/money";
-import { analyse } from "../utils/odds/analysis";
+import { simulate } from "../utils/sim/simulate";
 import { RULE_PRESETS } from "../utils/rulePresets";
 import { cleanParams } from "../utils/sim/params";
 import { runSimulation } from "../utils/sim/summary";
@@ -24,9 +24,9 @@ class FakeWorker {
   postMessage(job) { this.sent.push(structuredClone(job)); }
   terminate() { this.terminated = true; }
   say(result) { act(() => this.onmessage({ data: { id: this.sent[0]?.id, result } })); }
-  run() { // what analysis.worker.js would do with what was sent
+  run() { // what sim.worker.js would do with what was sent
     const out = [];
-    analyse(this.sent[0], (m) => out.push(m));
+    simulate(this.sent[0], (m) => out.push(m));
     act(() => out.forEach((data) => this.onmessage({ data })));
   }
 }
@@ -822,5 +822,67 @@ describe("saved runs", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(alerts()).toEqual(["That didn't work. Try again."]);
     expect(items()).toHaveLength(1);
+  });
+
+  describe("a delete can be left while it waits (#238)", () => {
+    const inFlight = async () => {
+      const held = deferred();
+      server.runs = [stored(), second()];
+      server.remove = () => held.promise;
+      await view();
+      await click("Delete First run");
+      await click("Delete run");
+      return held;
+    };
+    const dialog = () => screen.queryByRole("dialog", { name: "Delete run?" });
+
+    it("shows the dialog busy and sends nothing twice, while Keep it still closes it", async () => {
+      await inFlight();
+      expect(dialog()).toBeTruthy();
+      expect(button("Delete run").getAttribute("aria-disabled")).toBe("true");
+      await click("Delete run");
+      expect(sent("DELETE")).toHaveLength(1);
+      expect(button("Keep it").getAttribute("aria-disabled")).toBeNull();
+      await click("Keep it");
+      expect(dialog()).toBeNull();
+      expect(sent("DELETE")).toHaveLength(1);
+    });
+
+    it("Escape closes it too", async () => {
+      await inFlight();
+      fireEvent.keyDown(document, { key: "Escape" });
+      await flush();
+      expect(dialog()).toBeNull();
+    });
+
+    it("a late success removes the row, and moves no focus after the dialog was left", async () => {
+      const held = await inFlight();
+      await click("Keep it");
+      button("Open Second run").focus();
+      held.resolve(null);
+      server.runs = server.runs.filter((r) => r.name !== "First run"); // what the server's own delete did
+      await flush();
+      expect(items().map((li) => li.querySelector(".run-name").textContent)).toEqual(["Second run"]);
+      expect(alerts()).toEqual([]);
+      expect(document.activeElement).toBe(button("Open Second run"));
+    });
+
+    it("a late success with the dialog still up closes it and focuses the heading", async () => {
+      const held = await inFlight();
+      held.resolve(null);
+      await flush();
+      expect(dialog()).toBeNull();
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Saved runs" }));
+    });
+
+    it("a late failure shows its error in the section, and keeps the row", async () => {
+      const held = await inFlight();
+      await click("Keep it");
+      held.resolve(refuse(500, "boom"));
+      await flush();
+      expect(alerts()).toEqual(["That didn't work. Try again."]);
+      expect(items()).toHaveLength(2);
+      expect(dialog()).toBeNull();
+    });
   });
 });

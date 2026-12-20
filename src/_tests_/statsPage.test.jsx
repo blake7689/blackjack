@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, fireEvent, act, within } from "@testing-library/react";
+import { screen, fireEvent, act, within, cleanup } from "@testing-library/react";
 import { renderUI } from "./testUtils";
 import { scrolls } from "./setup";
 import App from "../App";
@@ -245,6 +245,11 @@ describe("Overview", () => {
     expect(section.getByText("Outcome rates (share of hands)")).toBeTruthy();
   });
 
+  it("says that rounds of more than 12 hands are not kept, once (#238)", async () => {
+    const section = await show();
+    expect(section.getAllByText("Rounds of more than 12 hands are not kept.")).toHaveLength(1);
+  });
+
   it("draws net by day from the stats, fetching no rounds", async () => {
     const section = await show();
     const line = section.getByRole("slider", { name: "Net by day" });
@@ -318,13 +323,14 @@ describe("the Session range", () => {
       undefined: page([mine(9, { createdAt: "2026-12-18T11:00:00Z" }), other(8)], 8),
       8: page([other(7), mine(6), other(5)], 5),
       5: page([other(4)], 4),
+      4: page([]), // the end of the history: the lookup goes on to it, not stopping at a page with none of its rounds
     };
     server.list = (params) => (params.from ? page([mine(9)], params.before ? null : 9) : pages[params.before]);
     await session();
     await open("History");
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await flush();
-    expect(lookups().map((r) => r.params.before)).toEqual([undefined, "8", "5"]);
+    expect(lookups().map((r) => r.params.before)).toEqual([undefined, "8", "5", "4"]);
     expect(requests.filter((r) => r.params.from).map((r) => r.params)).toEqual([{ from: START, limit: "50" }, { from: START, limit: "50", before: "9" }]);
   });
 
@@ -362,6 +368,21 @@ describe("History", () => {
     expect(summary(groups()[1])).toEqual(["3 rounds", "$0", "Vegas, Atlantic City", "6 decks"]);
     expect(groups()[1].querySelector("h3").textContent).toContain("17");
     expect(more()).toBeNull();
+  });
+
+  it("ends with the note that rounds of more than 12 hands are not kept, also after Load more, and not when there are no rounds (#238)", async () => {
+    server.list = page([row(2), row(1)], 1);
+    await show();
+    const note = () => screen.queryAllByText("Rounds of more than 12 hands are not kept.");
+    expect(note()).toHaveLength(1);
+    expect(note()[0].className).toBe("note");
+    fireEvent.click(more());
+    await flush();
+    expect(note()).toHaveLength(1);
+    cleanup();
+    server.list = page([]);
+    await show();
+    expect(note()).toHaveLength(0);
   });
 
   it("shows a round as its cards, a tag per hand and the net, and opens to each hand's choices", async () => {

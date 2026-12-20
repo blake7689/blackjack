@@ -51,6 +51,8 @@ function ChipRack({ chips, chip, onTap, off }) {
   const wrapRef = useRef(null);
   const rackRef = useRef(null);
   const list = chips.join();
+  // `off` is toggled by hand too: a className set by React would wipe the scroll classes below when it changes (a rack that mounted while the table swept lost its scrolling, #238)
+  useLayoutEffect(() => { wrapRef.current.classList.toggle("off", !!off); }, [off]);
   useLayoutEffect(() => {
     const wrap = wrapRef.current;
     const rack = rackRef.current;
@@ -82,7 +84,7 @@ function ChipRack({ chips, chip, onTap, off }) {
     return () => { rack.removeEventListener("scroll", more); observer?.disconnect(); window.removeEventListener("resize", fit); };
   }, [list]);
   return (
-    <div className={`rack-wrap${off ? " off" : ""}`} ref={wrapRef}>
+    <div className="rack-wrap" ref={wrapRef}>
       <div className="rack" role="group" aria-label="Chips" ref={rackRef}>
         {chips.map((v, i) => (
           <button key={v} type="button" className="rc" data-chip={v} data-key={i < 9 ? i + 1 : undefined} aria-pressed={v === chip} aria-disabled={off || undefined} aria-label={`${money(v)} chip`} onClick={off ? undefined : () => onTap(v)}>
