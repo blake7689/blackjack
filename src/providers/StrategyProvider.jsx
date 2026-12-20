@@ -24,6 +24,8 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
   const signedIn = player != null;
   const [store, setStore] = useState(EMPTY);
   const [draft, setDraft] = useState(null);
+  const [writing, setWriting] = useState({}); // id -> "save" | "delete" while that write is in flight
+  const writes = useRef(new Map());
   const session = useRef(0);
   const changes = useRef(new Map()); // saved (record) and deleted (null) before the list arrived: they win over it
   const idRef = useRef(strategyId); // read after a delete answers
@@ -50,6 +52,8 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
       session.current += 1;
       clearTimeout(timer);
       changes.current = new Map();
+      writes.current = new Map();
+      setWriting({});
       setStore(EMPTY);
       setDraft(null);
     };
@@ -63,8 +67,22 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
     });
   }, []);
 
+  // One write per id at a time, held here so it outlives the page and a discarded draft. An ignored call resolves false.
+  const once = useCallback(async (id, kind, write) => {
+    const held = writes.current;
+    if (held.has(id)) return false;
+    held.set(id, kind);
+    setWriting(Object.fromEntries(held));
+    try {
+      return await write();
+    } finally {
+      held.delete(id);
+      if (writes.current === held) setWriting(Object.fromEntries(held)); // not after a sign-out
+    }
+  }, []);
+
   // Both resolve false when the session changed meanwhile: the answer is another account's.
-  const save = useCallback(async (record) => {
+  const save = useCallback((record) => once(record.id, "save", async () => {
     const mine = session.current;
     for (let attempt = 0; ; attempt += 1) {
       try {
@@ -79,9 +97,9 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
         if (session.current !== mine) return false; // never re-sent with the next account's token
       }
     }
-  }, [put]);
+  }), [once, put]);
 
-  const remove = useCallback(async (id) => {
+  const remove = useCallback((id) => once(id, "delete", async () => {
     const mine = session.current;
     try {
       await deleteStrategy(id);
@@ -95,15 +113,15 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
     // The saved setting follows. A failed save is harmless: an id with no strategy plays basic.
     if (idRef.current === id) changeSettings({ strategyId: "basic" }).catch(() => {});
     return true;
-  }, [put, changeSettings]);
+  }), [once, put, changeSettings]);
 
   const custom = signedIn ? store.custom : NONE;
   const shownDraft = signedIn ? draft : null;
   const dirty = isDirty(shownDraft);
   const all = useMemo(() => [...BUILT_IN, ...custom], [custom]);
   const value = useMemo(
-    () => ({ all, custom, status: store.status, draft: shownDraft, dirty, setDraft, save, remove }),
-    [all, custom, store.status, shownDraft, dirty, save, remove],
+    () => ({ all, custom, status: store.status, draft: shownDraft, dirty, writing, setDraft, save, remove }),
+    [all, custom, store.status, shownDraft, dirty, writing, save, remove],
   );
 
   useEffect(() => {

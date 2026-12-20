@@ -23,9 +23,8 @@ function failure(err, verb) {
 // The player's own strategies and the editor (#3). The draft is in StrategyProvider, so it outlives this component.
 export default function Editor() {
   const { settings } = useGameState();
-  const { custom, status, draft, dirty, setDraft, save, remove } = useStrategies();
+  const { custom, status, draft, dirty, writing, setDraft, save, remove } = useStrategies();
   const [asking, setAsking] = useState(null); // { kind: "discard", go } | { kind: "delete" }
-  const [deleting, setDeleting] = useState(false);
   const newButton = useRef(null);
   const heading = useRef(null);
   const toHeading = useRef(false); // only after a press: coming back to the section must not move focus
@@ -42,34 +41,33 @@ export default function Editor() {
   const edit = (values) => setDraft((d) => ({ ...d, ...values, error: "", note: "" }));
   const duplicate = () => {
     toHeading.current = true;
-    setDraft({ ...draft, id: newRequestId(), name: copyName(draft.name), exists: false, base: "", busy: false, error: "", note: "" });
+    setDraft({ ...draft, id: newRequestId(), name: copyName(draft.name), exists: false, base: "", error: "", note: "" });
   };
 
   const unnamed = !!draft && !draft.name.trim();
   const badRamp = !!draft && rampInvalid(draft);
-  const canSave = !!draft && !draft.busy && !unnamed && !badRamp && (dirty || !draft.exists);
+  const inFlight = draft ? writing[draft.id] : undefined;
+  const canSave = !!draft && !inFlight && !unnamed && !badRamp && (dirty || !draft.exists);
 
   // The answer may land after this component has gone, or on another draft: it is written only to the draft it was sent from.
   const patch = (id, values) => setDraft((d) => (d?.id === id ? { ...d, ...values } : d));
   const onSave = async () => {
     if (!canSave) return;
     const record = recordOf(draft);
-    patch(record.id, { busy: true, error: "", note: "" });
+    patch(record.id, { error: "", note: "" });
     try {
-      if (await save(record)) patch(record.id, { busy: false, exists: true, base: JSON.stringify(record), note: "Saved" });
+      if (await save(record)) patch(record.id, { exists: true, base: JSON.stringify(record), note: "Saved" });
     } catch (err) {
-      patch(record.id, { busy: false, error: failure(err, "save") });
+      patch(record.id, { error: failure(err, "save") });
     }
   };
   const onDelete = async () => {
     const { id } = draft;
-    setDeleting(true);
     try {
       if (await remove(id)) newButton.current?.focus();
     } catch (err) {
       patch(id, { error: failure(err, "delete"), note: "" });
     }
-    setDeleting(false);
     setAsking(null);
   };
 
@@ -83,7 +81,8 @@ export default function Editor() {
             {custom.map((s) => (
               <li key={s.id} data-strategy={s.id}>
                 <span>{s.name}</span>
-                <button type="button" className="btn" aria-label={`Edit ${s.name}`} onClick={() => draft?.id !== s.id && show(draftOf(s, true))}>Edit</button>
+                <button type="button" className="btn" aria-label={`Edit ${s.name}`} aria-disabled={!!writing[s.id]}
+                  onClick={() => !writing[s.id] && draft?.id !== s.id && show(draftOf(s, true))}>Edit</button>
               </li>
             ))}
           </ul>
@@ -128,9 +127,9 @@ export default function Editor() {
           <ChartGrid key={draft.id} chart={draft.chart} basic={basicChart(settings)} onChange={(chart) => edit({ chart })} />
           {draft.error && <p className="st-err" role="alert">{draft.error}</p>}
           <div className="btn-row ed-act">
-            <button type="button" className="btn primary" aria-disabled={!canSave} onClick={onSave}>Save</button>
+            <button type="button" className="btn primary" aria-disabled={!canSave} onClick={onSave}>{inFlight === "save" ? "Saving..." : "Save"}</button>
             <button type="button" className="btn" onClick={duplicate}>Duplicate</button>
-            {draft.exists && <button type="button" className="btn danger-o" aria-disabled={draft.busy} onClick={() => !draft.busy && setAsking({ kind: "delete" })}>Delete</button>}
+            {draft.exists && <button type="button" className="btn danger-o" aria-disabled={!!inFlight} onClick={() => !inFlight && setAsking({ kind: "delete" })}>{inFlight === "delete" ? "Deleting..." : "Delete"}</button>}
             <button type="button" className="btn plain" onClick={close}>Close</button>
           </div>
           <p className="ed-note" role="status">{!dirty && draft.note}</p> {/* not over what was typed while the save was in flight */}
@@ -142,8 +141,8 @@ export default function Editor() {
           onSafe={() => setAsking(null)} onDanger={() => { setAsking(null); asking.go(); }} />
       )}
       {asking?.kind === "delete" && draft && (
-        <ConfirmDialog title="Delete strategy?" body={`"${draft.name.trim()}" will be removed from your account.`} safe="Keep it" danger="Delete strategy"
-          busy={deleting} onSafe={() => setAsking(null)} onDanger={onDelete} />
+        <ConfirmDialog title="Delete strategy?" body={`"${draft.name.trim()}" will be removed from your account.`} safe="Keep it" danger={inFlight === "delete" ? "Deleting..." : "Delete strategy"}
+          busy={inFlight === "delete"} onSafe={() => setAsking(null)} onDanger={onDelete} />
       )}
     </>
   );

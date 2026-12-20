@@ -50,9 +50,13 @@ function YourPlay({ preset, scope }) {
   }, [preset, scope]);
 
   return stats && (
-    <p className="sim-play">
-      Your play on {preset}, at your own bets: <Net value={cents((stats.net / stats.hands) * 100)} /> per 100 hands over {count(stats.hands)} hands
-    </p>
+    <>
+      <p className="sim-play">
+        Your play on {preset}, at your own bets: <Net value={cents((stats.net / stats.hands) * 100)} /> per 100 hands over {count(stats.hands)} hands
+      </p>
+      {/* the stats API sends no spot count, so this figure cannot be made the way the run's is */}
+      <p className="note">Here a split counts as two hands. The run's expected value counts only hands dealt to spots, so don't compare the two directly.</p>
+    </>
   );
 }
 

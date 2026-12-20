@@ -10,9 +10,10 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 - Coverage: `npm run coverage` (v8, report in `coverage/`; `src/main.jsx` and tests excluded). CI runs this
   and fails below 100% lines, branches, functions or statements: every change ships its tests.
 - Lint: `npm run lint` (`.claude/**`, where app-made worktrees live, is ignored by lint and by the tests)
-- Simulator check (#3): `npm run sim:check` plays basic strategy for 1,000,000 rounds per rules preset against `utils/houseEdge.js` (a few minutes, exits 1 on a miss;
-  `npm run sim:check -- <rounds> <seed>` for another sample). The default seed 1 misses three presets by sampling noise, and more rounds on one seed does not settle it (four miss at 10,000,000; presets with the
-  same deck count share shoes): pool many seeds per preset before calling a miss a bug. Manual, not in CI.
+- Simulator check (#3): `npm run sim:check` plays basic strategy per rules preset against `utils/houseEdge.js`, pooling 5 seeds of 1,000,000 rounds each per preset
+  (preset number p, 0-based in `RULE_PRESETS` order, uses seeds p*100+1 to p*100+5, so presets share none; about 7 minutes, exits 1 on a miss).
+  `npm run sim:check -- <rounds>` plays that many rounds per pooled seed; `-- <rounds> <seed>` plays that one seed for every preset. Manual, not in CI.
+  Atlantic City FAILs on these seeds (0.240 against 0.387): sampling chance, not a bug (60,000,000 rounds gave 0.388). Don't change seeds to make it pass.
 - Build: `npm run build` (output `dist/`)
 - E2E (#93): `npm run e2e` builds with `.env.e2e` (fake API origin) and runs the Playwright smoke tests in `e2e/` against it, API stubbed;
   `npm run e2e:ui` for the UI runner, `--headed` to watch (keep the window focused: animation timing needs it). First run: `npx playwright install chromium`;

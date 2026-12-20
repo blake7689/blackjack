@@ -74,8 +74,9 @@ async function getArray(url) {
 
 // The player's own strategies (#3): PUT creates or replaces (the client makes the id).
 export const getStrategies = () => getArray("/player/me/strategies");
-export const saveStrategy = ({ id, ...strategy }) => apiPut(`/player/me/strategies/${id}`, strategy);
-export const deleteStrategy = (id) => apiDelete(`/player/me/strategies/${id}`);
+// A write may be the first call after the API has gone cold, so it waits that out.
+export const saveStrategy = ({ id, ...strategy }) => apiPut(`/player/me/strategies/${id}`, strategy, false, COLD_START_TIMEOUT_MS);
+export const deleteStrategy = (id) => apiDelete(`/player/me/strategies/${id}`, undefined, COLD_START_TIMEOUT_MS);
 
 // Saved simulator runs (#3), newest first. PUT creates, renames or pins (the client makes the id), so it sends the whole run; at 50 the server
 // drops the oldest unpinned one. A write may be the first call after the API has gone cold, so it waits that out too.

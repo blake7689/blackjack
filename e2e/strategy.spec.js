@@ -228,3 +228,37 @@ test('Check grades against a saved strategy of the player\'s own and names it, c
   await nextHand(page);
   await expect(line(page)).toHaveText('Session 0% · 1 miss');
 });
+
+test('a slow save reads Saving... and the editor\'s buttons still fit 320 px (#238)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const mine = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'My e2e strategy', chart: 'H'.repeat(340), deviations: false, betRamp: null };
+  const api = await stubApi(page, { strategies: [mine] });
+  let answer;
+  const held = new Promise((resolve) => { answer = resolve; });
+  await page.route('**/player/me/strategies/*', async (route) => {
+    if (route.request().method() === 'PUT') await held;
+    await route.fallback();
+  });
+  await login(page);
+  await openStrategy(page);
+  await btn(page, 'Edit My e2e strategy').click();
+  await page.getByLabel('Name', { exact: true }).fill('Renamed');
+  await btn(page, 'Save').click();
+
+  await expect(btn(page, 'Saving...')).toHaveAttribute('aria-disabled', 'true');
+  await expect(btn(page, 'Delete')).toHaveAttribute('aria-disabled', 'true');
+  await expect(btn(page, 'Edit My e2e strategy')).toHaveAttribute('aria-disabled', 'true');
+  const keys = await page.locator('.ed-act button').evaluateAll((list) => list.map((el) => {
+    const { left, right, height } = el.getBoundingClientRect();
+    return { name: el.textContent, height, out: Math.max(el.scrollWidth - el.clientWidth, -left, right - document.documentElement.clientWidth) };
+  }));
+  expect(keys.map((k) => k.name)).toEqual(['Saving...', 'Duplicate', 'Delete', 'Close']);
+  expect(keys.filter((k) => k.out > 0 || k.height < 44)).toEqual([]);
+  const over = await page.locator('.ed-act').evaluate((row) => Math.max(...[row, row.closest('.stats'), document.documentElement].map((el) => el.scrollWidth - el.clientWidth)));
+  expect(over).toBe(0);
+
+  answer();
+  await expect(page.locator('.ed-note')).toHaveText('Saved');
+  await expect(btn(page, 'Save')).toBeVisible();
+  expect(api.strategyPuts).toHaveLength(1);
+});
