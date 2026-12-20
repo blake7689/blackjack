@@ -120,3 +120,7 @@
   .dock-in .key.big { flex: none; min-width: 96px; }
   .summary .s-l b { font-size: 22px; }
 }
+/* Triple on (#238): four small move keys and the two big ones leave Surrender's word 12 px short of its key below 620 px wide, so those keys show words only */
+@media (max-height: 520px) and (max-width: 619px) {
+  .dock-in[data-face="play"] .dock-row:has(> .key:nth-child(4):not(.big)) > .key:not(.big) > svg { display: none; }
+}

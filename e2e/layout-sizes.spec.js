@@ -1,10 +1,11 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, sampleRounds, VEGAS } from './fixtures';
 
-// Layout at eight sizes (#168). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
+// Layout at nine sizes (#168), the plain round also at four more (EXTRA, #238). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
 // sections and the three Analytics sections (#15), and the strategy editor with its pickers (#3). The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
 // After every step the page is audited, and a violation fails the test with every offender listed:
 //   - no sideways scroll; - nothing outside the viewport, cut by an overflow ancestor, or with its text cut in its own box;
 //   - no overlap between table pieces (or between controls on Settings); - top bar and dock heights per DESIGN section 4; - tap targets >= 44 px high.
+//   - the balance change badge (step 4 of the round audits with it on show; every other step waits for it to fade), and an overlap is judged on what a scroller shows of a piece (the rack's off-screen chips).
 // Chromium project only (the sizes are set here, not by Playwright projects). Reduced motion keeps every step still when it is measured.
 // Seeds: picked for the order of shoe builds before the deal (CLAUDE.md "E2E seeds"; how to re-pick is the comment at the bottom).
 const SEEDS = { insurance: 18128, pair: 1522024, play: 1149 }; // 9 vs ace (insurance offered) / 8,8 vs 6 / 10,9 vs 6
@@ -12,6 +13,8 @@ const SIZES = [[320, 568], [375, 667], [414, 760], [568, 320], [844, 390], [412,
 const SECTIONS = { rules: /^Table rules/, play: /^Gameplay/, chips: /^Chips/, look: /^Appearance/, sound: /^Sound/, account: /^Account/ };
 // 1024x600 (a short desktop window) is inside the 521-620 px band where the felt print gives up its room to the tip line.
 const HELPED = [...SIZES, [1024, 600]];
+// Sizes only the plain round runs at (#238): a tablet-ish portrait (the two-line insurance verdict), and two landscape sizes between the phone and the desktop dock.
+const EXTRA = [[600, 800], [640, 360], [740, 360], [899, 700]];
 const RUNS = [['off', SIZES], ['coach', HELPED]];
 // Show odds (#15): the figures under the keys, or in the tip line where the keys have no room. The split rounds and the three spots run with
 // them, help off and Coach; the three spots also with Check, for its miss line.
@@ -24,8 +27,6 @@ const LONGEST = 'Spot 3: Basic strategy: Surrender · pair of aces vs 10';
 const WAIVERS = [
   { name: 'rack-edge-chip', kind: 'clipped', match: /\.rack/, reason: 'the chip rack scrolls sideways and fades its edge chip with a mask, so one chip is cut by design' },
   { name: 'rack-scroller-box', kind: 'text', match: /rack-wrap/, reason: 'the same masked rack scroller: its content is a few px wider or taller than its box because it scrolls' },
-  { name: 'hit-area-landscape', kind: 'overlap', sizes: ['844x390', '568x320'], match: /icon-btn.* x div\.(discard|shoe)/, reason: 'the 44 px Menu / Settings hit areas stick 4 px out of the 40 px top bar over the empty shoe and discard boxes; nothing visible touches' },
-  { name: 'rack-chip-under-key-568x320', kind: 'overlap', sizes: ['568x320'], match: /button\.rc ".*chip" .* x button\.key/, reason: 'the rack scrolls in a 222 px box (12-234) and masks its edge chip, so the chips whose boxes reach under Undo / Clear / Rebet are clipped out of sight (geometry only)' },
   { name: 'neighbour-pill-scrolled-568x320', kind: 'clipped', sizes: ['568x320'], match: /span\.pill\.num "\d+" .* cut by section\.seats\.scroll/, reason: 'four or more hands scroll the seats row, and the total pill of a neighbouring hand is cut by its masked edge: a hand scrolled partly out by design' },
   // The single-spot split results (step 10) at 568x320: a LOSE tag (y 237.6) ends 2.4 px past the felt over the dock; it is the same at 426a58c, not caused by multi-hand.
   { name: 'split-lose-tag-clipped-568x320', kind: 'clipped', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,.* cut by div\.felt/, reason: 'split results at 568x320: the LOSE tag ends 2.4 px below the felt (pre-existing)' },
@@ -46,7 +47,7 @@ function expected(w, h) {
 // Runs in the page. kind 'table' (no page scroll: all four edges) or 'settings' (an inner scroller: horizontal only). Returns plain violation lists.
 function auditInPage({ kind }) {
   const INT = 'button,a[href],input,select,textarea,summary,[role=button],[role=radio],[role=switch],[role=checkbox],[role=tab],[role=option],[role=menuitem],[role=slider]';
-  const PIECES = '.top,.bal,.count,.msg,.verdict,.pill,.spot,.side-spot,.dock,.rack-wrap,.shoe,.discard,.hand .card,.player-hand .card,.dealer-hand .card,.tag,.tip-line,.tip-text';
+  const PIECES = '.top,.bal,.delta,.count,.msg,.verdict,.pill,.spot,.side-spot,.dock,.rack-wrap,.shoe,.discard,.hand .card,.player-hand .card,.dealer-hand .card,.tag,.tip-line,.tip-text';
   const EXEMPT_CLIP = '.shoe,.discard,.cut-rest'; // meant to sit partly off the felt
   const SKIP = '.flight-layer,.riffle,.shuffle,[class*=shuffle]';
   const vis = (e) => { const r = e.getBoundingClientRect(); const c = getComputedStyle(e); return r.width > 0 && r.height > 0 && c.visibility !== 'hidden' && c.display !== 'none' && +c.opacity > 0.01; };
@@ -93,10 +94,12 @@ function auditInPage({ kind }) {
     return false;
   };
   const subjects = kind === 'settings' ? all.filter((e) => e.matches(INT)) : all.filter((e) => !e.matches('.print,.print-hit'));
+  // What a player can see of a piece: its box cut to the scrollers it sits in (the chip rack's off-screen chips and a scrolled-away hand lie under their neighbours in the box, not on screen)
+  const visibleBox = (e) => { let { left, top, right, bottom } = e.getBoundingClientRect(); for (let p = e.parentElement; p && p !== root; p = p.parentElement) { const c = getComputedStyle(p); if (!/auto|scroll/.test(c.overflowX + c.overflowY)) continue; const pr = p.getBoundingClientRect(); if (/auto|scroll/.test(c.overflowX)) { left = Math.max(left, pr.left); right = Math.min(right, pr.right); } if (/auto|scroll/.test(c.overflowY) && kind === 'table') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); } } return { left, top, right, bottom }; };
   const shown = new Set();
   for (let i = 0; i < subjects.length; i++) for (let j = i + 1; j < subjects.length; j++) {
     const a = subjects[i], b = subjects[j]; if (ok(a, b)) continue;
-    const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect();
+    const ra = visibleBox(a), rb = visibleBox(b);
     const w = Math.min(ra.right, rb.right) - Math.max(ra.left, rb.left), h = Math.min(ra.bottom, rb.bottom) - Math.max(ra.top, rb.top);
     if (w > 1.5 && h > 1.5) { const k = desc(a) + '|' + desc(b); if (shown.has(k)) continue; shown.add(k); out.overlaps.push(`${desc(a)} ${R(a)} x ${desc(b)} ${R(b)} by ${Math.round(w * 10) / 10}x${Math.round(h * 10) / 10}`); }
   }
@@ -155,10 +158,11 @@ const btn = (page, name) => page.getByRole('button', MOVES.test(name) ? { name: 
 const waived = (kind, size, text) => WAIVERS.some((w) => w.kind === kind && (!w.sizes || w.sizes.includes(size)) && w.match.test(text));
 
 // Settles the page, audits it, and fails the test (softly, so every step is reported) with the offenders listed.
-async function audit(page, size, step, kind = 'table') {
+async function audit(page, size, step, kind = 'table', badge = false) {
   await page.evaluate(() => document.fonts.ready);
   await page.mouse.move(2, 2); // no hover state on a key
-  await expect(page.locator('.bal .delta')).toHaveCount(0, { timeout: 10_000 });
+  if (badge) await expect(page.locator('.bal .delta')).toBeVisible(); // the balance change badge is on show (#238): audited with the rest
+  else await expect(page.locator('.bal .delta')).toHaveCount(0, { timeout: 10_000 });
   await expect(page.locator('.flight-layer > *')).toHaveCount(0, { timeout: 10_000 });
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   const a = await page.evaluate(auditInPage, { kind });
@@ -192,7 +196,7 @@ const hitReady = (page) => expect(btn(page, 'Hit')).toBeEnabled({ timeout: 20_00
 const figuresIn = (page, odds) => (odds ? expect(page.locator('.dock .key.odds:not([aria-disabled]) small', { hasText: '·' })).toHaveCount(0) : null);
 const nextReady = (page) => expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 25_000 });
 
-for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS]) for (const [w, h] of sizes) {
+for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, false, true]]) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
   test.describe(`layout at ${size}${title(help, odds)} (#168)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes'); // (the phone project does not match this file; a guard only)
@@ -209,7 +213,7 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS]) for (const [w, h] of 
       await audit(page, size, '3 offers');
       await offers.getByRole('button', { name: /^Insurance/ }).click();
       await hitReady(page);
-      await audit(page, size, '4 your move (insurance taken)');
+      await audit(page, size, '4 your move (insurance taken, balance badge on show)', 'table', true);
       if (help === 'coach') { // the why bubble, over the felt, stays on the screen
         await btn(page, 'why').click();
         const box = await page.getByRole('note').boundingBox();
@@ -224,7 +228,7 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS]) for (const [w, h] of 
       await audit(page, size, '6 next hand (betting)');
     });
 
-    test('split round: split, double, results', async ({ page }) => {
+    if (!thin) test('split round: split, double, results', async ({ page }) => {
       await start(page, 'pair', help, { showOdds: !!odds });
       await placeBet(page, 25);
       await btn(page, 'Deal').click();
@@ -251,7 +255,7 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS]) for (const [w, h] of 
       await audit(page, size, '10 split results');
     });
 
-    if (help === 'off' && !odds) test('settings: the six sections in turn', async ({ page }) => {
+    if (help === 'off' && !odds && !thin) test('settings: the six sections in turn', async ({ page }) => {
       await start(page, 'play', help);
       await btn(page, 'Settings').click();
       await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
@@ -478,9 +482,8 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
     test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
 
     test('betting, offers, a split and the results', async ({ page }) => {
-      // With odds, Triple is on too: six figures, the most the line and the keys can hold. Not at 568x320, where the Triple row already cuts
-      // the Double and Surrender words with Show odds off (pre-existing, not the figures').
-      await start(page, 8956, help, { handSpots: 3, showOdds: !!odds, tripleDown: !!odds && size !== '568x320' });
+      // Triple is on too: with odds, six figures, the most the line and the keys can hold.
+      await start(page, 8956, help, { handSpots: 3, showOdds: !!odds, tripleDown: true });
       await audit(page, size, 'M1 three empty circles');
       await btn(page, '$25 chip').click();
       for (const n of [1, 2, 3]) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();
@@ -502,16 +505,6 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
         await words.evaluate((el, to) => { el.textContent = to; }, LONGEST);
         await audit(page, size, 'M4 with the longest tip words');
         await words.evaluate((el, to) => { el.textContent = to; }, was);
-      }
-      // At 568x320 the scrolled seats row cuts a neighbouring bet circle mid-split in every mode, odds or not (pre-existing): there the Check
-      // miss is taken before any split (standing on a pair of 8s against an ace).
-      if (help === 'check' && size === '568x320') {
-        await btn(page, 'Stay').click();
-        await expect(page.locator('.tip-line .tip-text')).toContainText('Basic strategy:');
-        await hitReady(page);
-        await figuresIn(page, odds);
-        await audit(page, size, 'M5 Check miss');
-        return;
       }
       await btn(page, 'Split').click();
       await expect(page.locator('.player-hand')).toHaveCount(4);

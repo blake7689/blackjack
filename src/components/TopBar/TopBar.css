@@ -44,8 +44,8 @@
   .bal-top { position: static; height: 0; }
   .bal-lbl { position: absolute; right: calc(100% + 8px); top: 50%; translate: 0 -50%; line-height: 1; }
   #bal { font-size: 17px; }
-  .delta { left: calc(100% + 8px); top: 50%; translate: 0 -50%; }
-  .bal.changing .bal-lbl { opacity: 1; }
+  .delta { left: auto; right: calc(100% + 8px); top: 50%; translate: 0 -50%; } /* #238: on the label's side (it hides meanwhile): the right side is the count's, 29 px from the number at 568 wide */
+  .bal.changing .bal-lbl { opacity: 0; }
   .count { flex-direction: row; gap: 12px; }
 }
 
