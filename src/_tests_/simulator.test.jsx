@@ -1,5 +1,5 @@
 // The Simulator section of /stats (#3, criteria 19 to 21): the real page, hooks, playerEngine and api.js. Only fetch and Worker are fake; the fake
-// worker answers with the real `analyse`, so a run's figures are real.
+// worker answers with the real `simulate`, so a run's figures are real.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, fireEvent, act, renderHook } from "@testing-library/react";
 import { renderUI } from "./testUtils";
@@ -11,7 +11,7 @@ import { useSimRun } from "../hooks/useSimRun";
 import { getSimRuns } from "../utils/playerEngine";
 import { initialGameState } from "../utils/gameReducer";
 import { setCurrency } from "../utils/money";
-import { analyse } from "../utils/odds/analysis";
+import { simulate } from "../utils/sim/simulate";
 import { RULE_PRESETS } from "../utils/rulePresets";
 import { cleanParams } from "../utils/sim/params";
 import { runSimulation } from "../utils/sim/summary";
@@ -24,9 +24,9 @@ class FakeWorker {
   postMessage(job) { this.sent.push(structuredClone(job)); }
   terminate() { this.terminated = true; }
   say(result) { act(() => this.onmessage({ data: { id: this.sent[0]?.id, result } })); }
-  run() { // what analysis.worker.js would do with what was sent
+  run() { // what sim.worker.js would do with what was sent
     const out = [];
-    analyse(this.sent[0], (m) => out.push(m));
+    simulate(this.sent[0], (m) => out.push(m));
     act(() => out.forEach((data) => this.onmessage({ data })));
   }
 }

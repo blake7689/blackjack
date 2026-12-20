@@ -5,6 +5,10 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 ## Commands
 - Install: `npm ci`
 - Run locally: `npm run dev` -> <http://localhost:5173> (API: run blackJackAPI, `https://localhost:7248`)
+- Check the running app with the local API (#238): two terminals, vite from this worktree (the API's CORS allows only `http://localhost:5173`, so keep `--strictPort`) and the API HTTP-only (the desktop app's browser rejects the ASP.NET dev cert on `https://localhost:7248`).
+  Terminal 1: `cd D:\repos\blackJackAPI; $env:ASPNETCORE_ENVIRONMENT="Development"; dotnet run --project BlackJackAPI --no-launch-profile --urls http://localhost:5166`.
+  Terminal 2: `$env:VITE_API_URL="http://localhost:5166/api"; npx vite --port 5173 --strictPort`. Sign up a throwaway account at `/signup` (first and last name required).
+  The claude-hq `launch.json` `web` entry serves the main checkout, not a worktree: start vite by hand from the worktree.
 - Test: `npm test -- --run`
 - Install-script retry check (#131): `scripts/install-playwright-browser.test.js` runs `scripts/install-playwright-browser.sh` through its `PW_*` env hooks (needs `bash` + `timeout`, else skipped; the lock tests (#159) also need `pgrep` + `pkill`, so they run on Linux CI; about 14 s there); `npm test` and `npm run coverage` run it, so CI does. Single run: `npx vitest run scripts`.
 - Coverage: `npm run coverage` (v8, report in `coverage/`; `src/main.jsx` and tests excluded). CI runs this
@@ -17,7 +21,7 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 - Build: `npm run build` (output `dist/`)
 - E2E (#93): `npm run e2e` builds with `.env.e2e` (fake API origin) and runs the Playwright smoke tests in `e2e/` against it, API stubbed;
   `npm run e2e:ui` for the UI runner, `--headed` to watch (keep the window focused: animation timing needs it). First run: `npx playwright install chromium`;
-  if that browser will not start, `E2E_CHANNEL=chrome npm run e2e` uses the installed Chrome. A second project, `phone` (#121), re-runs smoke + topup + split (#133) + layout (#80) + sound (#86) + screens (#87) + loop1 + loop2 (#166) + a11y + reauth (BlackJackAPI#71) + multihand (#59) + strategy (#3) + stats (#15) at Pixel 7 size
+  if that browser will not start, `E2E_CHANNEL=chrome npm run e2e` uses the installed Chrome. A second project, `phone` (#121), re-runs smoke + topup + split (#133) + layout (#80) + tableart (#81) + chips (#82) + animations (#83) + sound (#86) + screens (#87) + loop1 + loop2 (#166) + a11y + reauth (BlackJackAPI#71) + multihand (#59) + strategy (#3) + stats (#15) + odds (#15) at Pixel 7 size
   (`npm run e2e -- --project=phone`); the smoke test also asserts the board has no horizontal scroll. A third, `webkit` (#167), runs the same specs in WebKit at iPhone 14 size (`npm run e2e -- --project=webkit`; first run `npx playwright install webkit`). CI has an `e2e` job in `ci.yml` that gates the deploy; there chromium runs as 3 shards (#238) and webkit as 2 (#208; run one locally: `npm run e2e -- --project=webkit --shard=1/2`, or `2/2`).
   `e2e/a11y.spec.js` (#120) scans each screen with axe (`@axe-core/playwright`): serious and critical violations fail e2e; the helper is `expectNoSeriousA11y` in `e2e/a11y.js`; to waive a rule pass `{ disableRules: ['rule-id'] }` with a one-line comment giving the reason, never a blanket disable.
   `e2e/layout-sizes.spec.js` (#168, chromium project only) plays a round, a split round and the Settings sections at 9 sizes (320x568 to 1920x1080, incl. 568x320 small landscape #232), the rounds again with Coach on (#3; also at 1024x600), and fails on sideways scroll, clipped or overlapping pieces, top bar / dock heights off DESIGN section 4, and tap targets under 44 px; each accepted finding is a named entry in its `WAIVERS` table with a one-line reason (a fix removes its waiver); a change to when shoes are built means re-picking its `SEEDS`. The three-spot M-tests run at every size too; 568x320's known pre-existing findings (also at 426a58c) are `WAIVERS` entries: hit areas over the shoe/discard, rack chips under the keys, the scrolled neighbour's pill, a single-spot split LOSE tag 2.4 px low.
@@ -314,9 +318,11 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   `--money-down`, never `--win` / `--lose`. The API allows 120 history reads a minute; `getRecentRounds` pages 100 at a time, at most 1,000.
   The Session range never compares the device clock with the server's: each section load asks `getSessionStart` for the `createdAt` of this sign-in's oldest round (`shoeId` starts `getShoeKey():`) and uses it as `from`.
 - Simulator (#3): `utils/sim` plays whole rounds through the real `gameReducer` on a state of its own (credit events ignored, so no ledger), with shoes from
-  `createShoe(..., mulberry32(...))`. `/stats` runs it in its own instance of `analysis.worker.js` (`useSimRun`; Cancel terminates it). Seeds come from `crypto`, never
+  `createShoe(..., mulberry32(...))`. `/stats` runs it in its own worker, `utils/sim/sim.worker.js` (`useSimRun`; Cancel terminates it; the reducer stays out of `analysis.worker.js`, #238). Seeds come from `crypto`, never
   `Math.random`. A run's `params` hold everything it depends on, the resolved chart included; the stored summary stays within the API's 4000 characters (`fit`);
   anything read back from the server goes through `cleanParams` / `readSummary`.
+- Long player text (#238): test every player-entered text (name, strategy name, run name) at its maximum length with no spaces; a 40-character name with no spaces overflowed the delete dialog.
+- CSS class names are global (#238): scope a page's rules under its root class. A bare `.chart` rule in `Editor.css` matched the Analytics charts and made them 12 px too wide (now `.ed .chart`).
 
 ## Do not
 - Commit secrets; edit `dist/`; change the API contract here without changing blackJackAPI.

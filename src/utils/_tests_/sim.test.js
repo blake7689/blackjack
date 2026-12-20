@@ -4,7 +4,7 @@ import { createShoe, mulberry32, cardsRemaining, shownTrueCount } from "../cards
 import { GamePhases } from "../constants/gamePhases";
 import { initialGameState } from "../gameReducer";
 import { houseEdge } from "../houseEdge";
-import { analyse } from "../odds/analysis";
+import { simulate } from "../sim/simulate";
 import { RULE_PRESETS } from "../rulePresets";
 import { suggestedBet } from "../strategy/advice";
 import { basicChart } from "../strategy/charts";
@@ -404,7 +404,7 @@ describe("words", () => {
 describe("the worker's simulate message", () => {
   it("posts progress and then the summary, each with the message's id", () => {
     const posted = [];
-    analyse({ id: 9, type: "simulate", params: params() }, (m) => posted.push(m));
+    simulate({ id: 9, params: params() }, (m) => posted.push(m));
     expect(posted.every((m) => m.id === 9)).toBe(true);
     expect(posted.at(-1).result.summary).toEqual(runSimulation(params()));
     expect(posted[0].result.progress).toBeGreaterThan(0);
@@ -412,7 +412,17 @@ describe("the worker's simulate message", () => {
 
   it("answers invalid params with an error and runs nothing", () => {
     const posted = [];
-    analyse({ id: 1, type: "simulate", params: raw({ rounds: 1e9 }) }, (m) => posted.push(m));
+    simulate({ id: 1, params: raw({ rounds: 1e9 }) }, (m) => posted.push(m));
     expect(posted).toEqual([{ id: 1, result: { error: "invalid" } }]);
+  });
+
+  it("the worker file passes messages through", async () => {
+    const posted = [];
+    const self = { postMessage: (m) => posted.push(m) };
+    vi.stubGlobal("self", self);
+    await import("../sim/sim.worker.js");
+    self.onmessage({ data: { id: 2, type: "simulate", params: raw({ rounds: 1e9 }) } });
+    expect(posted).toEqual([{ id: 2, result: { error: "invalid" } }]);
+    vi.unstubAllGlobals();
   });
 });
