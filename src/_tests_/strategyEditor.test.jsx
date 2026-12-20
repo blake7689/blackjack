@@ -458,7 +458,7 @@ describe("a refused save keeps the edits on screen", () => {
     await inDialog("Discard");
     held.resolve(reply(500, { message: "Boom" }));
     await flush();
-    expect(error()).toBe("");
+    expect(error()).toContain("Changes to \"Beta\" didn't go through"); // said on its own: the draft it came from is gone
     expect(nameBox().value).toBe("Zulu");
   });
 });
@@ -537,7 +537,7 @@ describe("Delete", () => {
       expect(settingsSaves()).toEqual([]);
     });
 
-  it("cannot be sent twice or cancelled while it is in flight", async () => {
+  it("cannot be sent twice, but can be left while it is in flight", async () => {
     const held = deferred();
     active();
     server.del = () => held.promise;
@@ -545,9 +545,9 @@ describe("Delete", () => {
     await del("Zulu");
     await inDialog("Delete strategy");
     await inDialog("Deleting...");
-    await inDialog("Keep it");
-    expect(dialog()).toBeTruthy();
     expect(of("DELETE")).toHaveLength(1);
+    await inDialog("Keep it");
+    expect(dialog()).toBeNull();
     held.resolve(reply(204));
     await flush();
     expect(dialog()).toBeNull();

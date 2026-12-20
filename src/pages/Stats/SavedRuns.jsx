@@ -45,9 +45,14 @@ export default function SavedRuns({ saved, running, onRunAgain, scope }) {
     if (!name || busy) return;
     if (await save(run.id, { ...run, name }) === "") endRename();
   };
+  // The dialog may be closed while the delete waits: the answer then closes and focuses nothing, and a failure shows in the section's own error line.
+  const stillAsking = useRef(null);
+  stillAsking.current = asking?.id;
   const onDelete = async () => {
-    if (await remove(asking.id) === "") toFocus.current = "sim-saved";
-    setAsking(null);
+    const { id } = asking;
+    const words = await remove(id);
+    if (words === "" && stillAsking.current === id) toFocus.current = "sim-saved";
+    setAsking((a) => (a?.id === id ? null : a));
   };
 
   return (
@@ -98,7 +103,7 @@ export default function SavedRuns({ saved, running, onRunAgain, scope }) {
       )}
       {asking && (
         <ConfirmDialog title="Delete run?" body={`"${asking.name}" will be removed from your account.`} safe="Keep it" danger="Delete run"
-          busy={busy} onSafe={() => setAsking(null)} onDanger={onDelete} />
+          busy={busy} leavable onSafe={() => setAsking(null)} onDanger={onDelete} />
       )}
     </div>
   );

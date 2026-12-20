@@ -1,4 +1,5 @@
 import { apiGet, apiPost, apiPut, apiDelete, getToken, setToken, clearToken, swapToken, COLD_START_TIMEOUT_MS } from "./api";
+import { dropDraft } from "./strategy/savedDraft";
 
 // The API's /api/player/me profile; it never includes a password or a player id. //
 export function normalizePlayer(profile) {
@@ -58,7 +59,11 @@ export const changePassword = (currentPassword, newPassword, userName) => swapTo
 // The caller drops the token, and only if the same session is still signed in (#212).
 export const deleteMe = (currentPassword) => apiDelete("/player/me", { currentPassword });
 
-export const logoutPlayer = () => clearToken();
+// A deliberate sign-out (log out, account delete) also forgets the kept strategy draft; an expired session does not (savedDraft.js).
+export const logoutPlayer = () => {
+  clearToken();
+  dropDraft();
+};
 
 // Ledger (ADR-0003): the server owns the balance and answers with it. //
 // Game settings saved on the server (#36): one flat object, or {} when none are saved.
@@ -108,15 +113,15 @@ export const getRounds = (params) => getListed(`/player/me/rounds${query(params)
 export const getRoundStats = (params) => getListed(`/player/me/rounds/stats${query(params)}`, "daily");
 
 // Where the Session range starts, by the server's clock: the createdAt of this sign-in's oldest round (its shoeIds are `<key>:<n>`), null before one.
-// shortcut: stops at a page with none of them (100+ newer or in-between rounds from another device) or at 10 pages; a session filter in the API would lift it.
+// It pages through the whole history (100 a page, newest first), since rounds from another device may sit between this sign-in's; a page with none of
+// them is no reason to stop. shortcut: at most 10 pages (the latest 1,000 rounds), so past that the answer is the oldest of this sign-in's rounds seen
+// (null if none); a session filter in the API would lift it.
 export async function getSessionStart(key, stale) {
   let start = null;
   let before;
   for (let page = 0; page === 0 || (page < 10 && before && !stale()); page += 1) {
     const { items, nextBefore } = await getRounds({ limit: 100, before });
-    const oldest = items.findLast((round) => round.shoeId?.startsWith(`${key}:`));
-    if (!oldest) break;
-    start = oldest.createdAt;
+    start = items.findLast((round) => round.shoeId?.startsWith(`${key}:`))?.createdAt ?? start;
     before = nextBefore;
   }
   return start;

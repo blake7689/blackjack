@@ -5,7 +5,7 @@ import Net from "../../components/Charts/Net";
 import StatTile from "../../components/Charts/StatTile";
 import { signed } from "../../utils/money";
 import { getRecentRounds, getRoundStats } from "../../utils/playerEngine";
-import { netByDay, netByRound, percent } from "../../utils/stats";
+import { netByDay, netByRound, NOT_KEPT, percent } from "../../utils/stats";
 import Loadable from "./Loadable";
 
 const RATES = [["Won", "wins"], ["Pushed", "pushes"], ["Lost", "losses"], ["Blackjacks", "blackjacks"]];
@@ -36,6 +36,7 @@ export default function Overview({ scope, byRound }) {
             label, share: percent(stats[key], stats.hands), detail: `${stats[key]} of ${stats.hands} hands`,
           }))} />
           <p className="note">A blackjack also counts as won or pushed.</p>
+          <p className="note">{NOT_KEPT}</p>
         </>
       )}
     </Loadable>

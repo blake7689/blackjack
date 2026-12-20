@@ -5,6 +5,7 @@ import { usePlayer } from "../hooks/usePlayer";
 import { deleteStrategy, getStrategies, saveStrategy } from "../utils/playerEngine";
 import { retryWait } from "../utils/retryWait";
 import { isDirty } from "../utils/strategy/draft";
+import { dropDraft, keepDraft, takeDraft } from "../utils/strategy/savedDraft";
 import { STRATEGIES } from "../utils/strategy/recommend";
 
 const BUILT_IN = Object.values(STRATEGIES);
@@ -18,6 +19,9 @@ const byName = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
 // The player's strategies (#3) and the editor's draft, and the reducer's active strategy kept in step with the `strategyId` setting (an unknown id
 // plays basic). It watches the record itself too: SIGN_OUT puts basic back while the settings stay.
 // Accounts change only through a sign-out (#204): `session` counts them, and an answer from an earlier one is dropped (#212).
+// An unsaved draft is kept in sessionStorage under the user name while it is dirty and handed back at the next sign-in of that same account, so an expired
+// session loses no edits (savedDraft.js; a deliberate log out deletes it, another account never sees it). `lost` is a save or delete that failed after its
+// draft was closed, which has no draft left to show the error on.
 export function StrategyProvider({ strategyId, active, dispatch, children }) {
   const { player } = usePlayer();
   const { changeSettings } = useGameActions();
@@ -25,6 +29,12 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
   const [store, setStore] = useState(EMPTY);
   const [draft, setDraft] = useState(null);
   const [writing, setWriting] = useState({}); // id -> "save" | "delete" while that write is in flight
+  const [lost, setLost] = useState(null); // { name, err, verb }
+  const user = player?.userName;
+  const userRef = useRef(user);
+  const open = useRef(null); // the open draft's id, read when an answer lands
+  useEffect(() => { userRef.current = user; open.current = draft?.id; });
+  const wasDirty = useRef(false);
   const writes = useRef(new Map());
   const session = useRef(0);
   const changes = useRef(new Map()); // saved (record) and deleted (null) before the list arrived: they win over it
@@ -35,6 +45,8 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
     if (!signedIn) return undefined;
     const mine = session.current;
     let timer;
+    const kept = takeDraft(userRef.current);
+    if (kept) setDraft(kept);
     const load = (attempt) => getStrategies().then(
       (list) => {
         if (session.current !== mine) return;
@@ -56,6 +68,7 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
       setWriting({});
       setStore(EMPTY);
       setDraft(null);
+      setLost(null);
     };
   }, [signedIn]);
 
@@ -72,6 +85,7 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
     const held = writes.current;
     if (held.has(id)) return false;
     held.set(id, kind);
+    setLost(null);
     setWriting(Object.fromEntries(held));
     try {
       return await write();
@@ -79,6 +93,12 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
       held.delete(id);
       if (writes.current === held) setWriting(Object.fromEntries(held)); // not after a sign-out
     }
+  }, []);
+
+  // The failure of a write whose draft is no longer open is kept for the editor to say; the caller still gets it to throw.
+  const fail = useCallback((id, name, verb, err) => {
+    if (open.current !== id) setLost({ name, err, verb });
+    return err;
   }, []);
 
   // Both resolve false when the session changed meanwhile: the answer is another account's.
@@ -92,20 +112,20 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
         return true;
       } catch (err) {
         if (session.current !== mine) return false;
-        if (err.status !== 409 || !err.message.includes(CLASH) || attempt === CLASH_RETRIES) throw err;
+        if (err.status !== 409 || !err.message.includes(CLASH) || attempt === CLASH_RETRIES) throw fail(record.id, record.name, "save", err);
         await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
         if (session.current !== mine) return false; // never re-sent with the next account's token
       }
     }
-  }), [once, put]);
+  }), [once, put, fail]);
 
-  const remove = useCallback((id) => once(id, "delete", async () => {
+  const remove = useCallback((id, name) => once(id, "delete", async () => {
     const mine = session.current;
     try {
       await deleteStrategy(id);
     } catch (err) {
       if (session.current !== mine) return false;
-      if (err.status !== 404) throw err; // 404: already gone
+      if (err.status !== 404) throw fail(id, name, "delete", err); // 404: already gone
     }
     if (session.current !== mine) return false;
     put(id, null);
@@ -113,16 +133,29 @@ export function StrategyProvider({ strategyId, active, dispatch, children }) {
     // The saved setting follows. A failed save is harmless: an id with no strategy plays basic.
     if (idRef.current === id) changeSettings({ strategyId: "basic" }).catch(() => {});
     return true;
-  }), [once, put, changeSettings]);
+  }), [once, put, changeSettings, fail]);
 
   const custom = signedIn ? store.custom : NONE;
   const shownDraft = signedIn ? draft : null;
   const dirty = isDirty(shownDraft);
   const all = useMemo(() => [...BUILT_IN, ...custom], [custom]);
   const value = useMemo(
-    () => ({ all, custom, status: store.status, draft: shownDraft, dirty, writing, setDraft, save, remove }),
-    [all, custom, store.status, shownDraft, dirty, writing, save, remove],
+    () => ({ all, custom, status: store.status, draft: shownDraft, dirty, writing, lost, dismissLost: () => setLost(null), setDraft, save, remove }),
+    [all, custom, store.status, shownDraft, dirty, writing, lost, save, remove],
   );
+
+  // Kept while dirty, dropped when it stops being (saved, discarded, closed). A sign-out wipes the draft on screen, never the kept copy.
+  useEffect(() => {
+    if (!signedIn) {
+      wasDirty.current = false;
+    } else if (dirty) {
+      keepDraft(user, shownDraft);
+      wasDirty.current = true;
+    } else if (wasDirty.current) {
+      dropDraft();
+      wasDirty.current = false;
+    }
+  }, [signedIn, dirty, shownDraft, user]);
 
   useEffect(() => {
     if (!dirty) return undefined;

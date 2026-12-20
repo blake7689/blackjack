@@ -318,13 +318,14 @@ describe("the Session range", () => {
       undefined: page([mine(9, { createdAt: "2026-12-18T11:00:00Z" }), other(8)], 8),
       8: page([other(7), mine(6), other(5)], 5),
       5: page([other(4)], 4),
+      4: page([]), // the end of the history: the lookup goes on to it, not stopping at a page with none of its rounds
     };
     server.list = (params) => (params.from ? page([mine(9)], params.before ? null : 9) : pages[params.before]);
     await session();
     await open("History");
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await flush();
-    expect(lookups().map((r) => r.params.before)).toEqual([undefined, "8", "5"]);
+    expect(lookups().map((r) => r.params.before)).toEqual([undefined, "8", "5", "4"]);
     expect(requests.filter((r) => r.params.from).map((r) => r.params)).toEqual([{ from: START, limit: "50" }, { from: START, limit: "50", before: "9" }]);
   });
 

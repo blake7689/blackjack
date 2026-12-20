@@ -2,7 +2,7 @@ import { useCallback, useId, useState } from "react";
 import Net from "../../components/Charts/Net";
 import { cents } from "../../utils/blackjackLogic";
 import { getRounds } from "../../utils/playerEngine";
-import { decisionText, groupByShoe, netOf, readDetail, RESULT_TAGS, timeLabel } from "../../utils/stats";
+import { decisionText, groupByShoe, netOf, NOT_KEPT, readDetail, RESULT_TAGS, timeLabel } from "../../utils/stats";
 import "../../components/Playerhand/PlayerHand.css"; // the table's result tags (.tag)
 import Loadable from "./Loadable";
 
@@ -79,6 +79,7 @@ function Shoes({ first }) {
       {groupByShoe(items).map((rounds) => <Shoe key={rounds[0].id} rounds={rounds} partial={!!nextBefore && rounds[0].shoeId === oldest} />)}
       {more === "failed" && <p className="st-err" role="alert">Couldn&apos;t load more rounds.</p>}
       {nextBefore && <button type="button" className="btn more" aria-disabled={more === "loading"} onClick={loadMore}>Load more</button>}
+      <p className="note">{NOT_KEPT}</p>
     </>
   );
 }

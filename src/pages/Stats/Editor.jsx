@@ -23,7 +23,7 @@ function failure(err, verb) {
 // The player's own strategies and the editor (#3). The draft is in StrategyProvider, so it outlives this component.
 export default function Editor() {
   const { settings } = useGameState();
-  const { custom, status, draft, dirty, writing, setDraft, save, remove } = useStrategies();
+  const { custom, status, draft, dirty, writing, lost, dismissLost, setDraft, save, remove } = useStrategies();
   const [asking, setAsking] = useState(null); // { kind: "discard", go } | { kind: "delete" }
   const newButton = useRef(null);
   const heading = useRef(null);
@@ -64,11 +64,11 @@ export default function Editor() {
   const onDelete = async () => {
     const { id } = draft;
     try {
-      if (await remove(id)) newButton.current?.focus();
+      if (await remove(id, draft.name.trim())) newButton.current?.focus();
     } catch (err) {
       patch(id, { error: failure(err, "delete"), note: "" });
     }
-    setAsking(null);
+    setAsking((a) => (a?.kind === "delete" && a.id === id ? null : a)); // not a dialog opened since, if this one was closed while the delete waited
   };
 
   return (
@@ -88,6 +88,12 @@ export default function Editor() {
           </ul>
         )}
         <button ref={newButton} type="button" className="btn ed-new" onClick={create}>New strategy</button>
+        {lost && (
+          <div className="st-err" role="alert">
+            <p>{`${lost.verb === "save" ? "Changes to" : "Deleting"} "${lost.name}" didn't go through. ${failure(lost.err, lost.verb)}`}</p>
+            <button type="button" className="btn plain" onClick={dismissLost}>Dismiss</button>
+          </div>
+        )}
       </div>
 
       {draft && (
@@ -129,7 +135,7 @@ export default function Editor() {
           <div className="btn-row ed-act">
             <button type="button" className="btn primary" aria-disabled={!canSave} onClick={onSave}>{inFlight === "save" ? "Saving..." : "Save"}</button>
             <button type="button" className="btn" onClick={duplicate}>Duplicate</button>
-            {draft.exists && <button type="button" className="btn danger-o" aria-disabled={!!inFlight} onClick={() => !inFlight && setAsking({ kind: "delete" })}>{inFlight === "delete" ? "Deleting..." : "Delete"}</button>}
+            {draft.exists && <button type="button" className="btn danger-o" aria-disabled={!!inFlight} onClick={() => !inFlight && setAsking({ kind: "delete", id: draft.id })}>{inFlight === "delete" ? "Deleting..." : "Delete"}</button>}
             <button type="button" className="btn plain" onClick={close}>Close</button>
           </div>
           <p className="ed-note" role="status">{!dirty && draft.note}</p> {/* not over what was typed while the save was in flight */}
@@ -140,9 +146,9 @@ export default function Editor() {
         <ConfirmDialog title="Discard your changes?" body="This strategy has changes that aren't saved." safe="Keep editing" danger="Discard"
           onSafe={() => setAsking(null)} onDanger={() => { setAsking(null); asking.go(); }} />
       )}
-      {asking?.kind === "delete" && draft && (
+      {asking?.kind === "delete" && draft?.id === asking.id && (
         <ConfirmDialog title="Delete strategy?" body={`"${draft.name.trim()}" will be removed from your account.`} safe="Keep it" danger={inFlight === "delete" ? "Deleting..." : "Delete strategy"}
-          busy={inFlight === "delete"} onSafe={() => setAsking(null)} onDanger={onDelete} />
+          busy={inFlight === "delete"} leavable onSafe={() => setAsking(null)} onDanger={onDelete} />
       )}
     </>
   );
