@@ -39,17 +39,18 @@ beforeEach(() => {
     settings: ok({}), saveSettings: ok({}), list: ok([]), put: ok({}), del: () => reply(204),
     stats: ok({ rounds: 0, daily: [] }), rounds: ok({ items: [], nextBefore: null }),
   };
-  vi.stubGlobal("fetch", vi.fn(async (url, { method, body }) => {
+  vi.stubGlobal("fetch", vi.fn(async (url, { method, body, signal }) => {
     const path = new URL(url, "http://api.test").pathname.replace(/^.*\/player\/me/, "");
     sent.push({ method, path, body: body && JSON.parse(body) });
     if (path === "/settings") return (method === "GET" ? server.settings : server.saveSettings)();
     if (path === "/strategies") return server.list();
-    if (path.startsWith("/strategies/")) return (method === "PUT" ? server.put : server.del)();
+    if (path.startsWith("/strategies/")) return (method === "PUT" ? server.put : server.del)(signal);
     return (path.endsWith("stats") ? server.stats : server.rounds)();
   }));
 });
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   sessionStorage.clear();
 });
@@ -418,7 +419,7 @@ describe("a refused save keeps the edits on screen", () => {
     await edit("Alpha");
     type("Name", "Beta");
     await press("Save");
-    await press("Save");
+    await press("Saving...");
     expect(of("PUT")).toHaveLength(1);
     expect(button("Delete").getAttribute("aria-disabled")).toBe("true");
     await press("Delete");
@@ -543,7 +544,7 @@ describe("Delete", () => {
     await mount();
     await del("Zulu");
     await inDialog("Delete strategy");
-    await inDialog("Delete strategy");
+    await inDialog("Deleting...");
     await inDialog("Keep it");
     expect(dialog()).toBeTruthy();
     expect(of("DELETE")).toHaveLength(1);
@@ -567,6 +568,184 @@ describe("Delete", () => {
     expect(nameBox().value).toBe("Alpha");
     expect(names()).toEqual(["Alpha"]);
   });
+});
+
+describe("a write still in flight (#238)", () => {
+  const two = () => { server.list = ok([rec(1, "Alpha"), rec(2, "Zulu")]); };
+  const off = (name) => button(name).getAttribute("aria-disabled") === "true";
+  const call = async (run) => { let result = "no answer"; act(() => { run().then((r) => { result = r; }); }); await flush(); return result; }; // never hangs on a held write
+  // Edits Alpha and starts the write; `held` answers it.
+  const start = async (kind) => {
+    const held = deferred();
+    two();
+    server[kind === "save" ? "put" : "del"] = () => held.promise;
+    const ctx = await mount();
+    await edit("Alpha");
+    type("Name", "Beta");
+    if (kind === "save") await press("Save");
+    else {
+      await press("Delete");
+      await inDialog("Delete strategy");
+    }
+    return { ctx, held };
+  };
+  const away = async (ctx) => { await ctx.go("/settings"); expect(editor()).toBeNull(); };
+  const back = (ctx) => ctx.go("/stats#strategy");
+
+  // The API may be cold: a write is given 90 s, not the ledger's 10 s. The signal here times out on the fake clock and fetch obeys it.
+  it.each([["save", "saved"], ["delete", "deleted"]])("gives a %s 90 s, so a slow answer is not No connection", async (kind, done) => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(new DOMException("timed out", "TimeoutError")), ms);
+      return Object.assign(controller.signal, { ms });
+    });
+    const waits = [];
+    let answer;
+    const slow = (signal) => new Promise((resolve, reject) => {
+      waits.push(signal.ms);
+      answer = resolve;
+      signal.addEventListener("abort", () => reject(signal.reason));
+    });
+    two();
+    server.put = server.del = slow;
+    await mount();
+    const write = async () => {
+      if (kind === "save") await press("Save");
+      else {
+        await press("Delete");
+        await inDialog("Delete strategy");
+      }
+    };
+    await edit("Alpha");
+    type("Name", "Beta");
+    await write();
+    await tick(89_999);
+    expect(error()).toBe("");
+    await tick(1);
+    expect(error()).toBe(`No connection, so this wasn't ${done}. Try again.`);
+    await write(); // the lock went with the failure
+    await tick(30_000);
+    answer(reply(kind === "save" ? 200 : 204, {}));
+    await flush();
+    expect(error()).toBe("");
+    expect(names()).toEqual(kind === "save" ? ["Beta", "Zulu"] : ["Zulu"]);
+    expect(waits).toEqual([90_000, 90_000]);
+  });
+
+  it("allows one write per strategy: another save or delete of it sends nothing and resolves false", async () => {
+    const { ctx, held } = await start("save");
+    expect(button("Saving...")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(ctx.strategies.writing).toEqual({ [ID(1)]: "save" });
+    expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toBe(false);
+    expect(await call(() => ctx.strategies.remove(ID(1)))).toBe(false);
+    expect([of("PUT").length, of("DELETE").length]).toEqual([1, 0]);
+    server.put = ok({});
+    expect(await call(() => ctx.strategies.save(rec(2, "Zulu 2")))).toBe(true); // another strategy is not held
+    expect(off("Edit Alpha")).toBe(true);
+    expect(off("Edit Zulu 2")).toBe(false);
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(ctx.strategies.writing).toEqual({});
+    expect(button("Save")).toBeTruthy();
+    expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toBe(true);
+    expect(of("PUT")).toHaveLength(3);
+  });
+
+  it("says Deleting... and takes no other write of that strategy meanwhile", async () => {
+    const { ctx, held } = await start("delete");
+    expect(within(dialog()).getByRole("button", { name: "Deleting..." })).toBeTruthy();
+    expect(ctx.strategies.writing).toEqual({ [ID(1)]: "delete" });
+    expect(button("Save")).toBeTruthy(); // not "Saving...": nothing is being saved
+    expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toBe(false);
+    expect(await call(() => ctx.strategies.remove(ID(1)))).toBe(false);
+    expect([of("PUT").length, of("DELETE").length]).toEqual([0, 1]);
+    held.resolve(reply(204));
+    await flush();
+    expect(ctx.strategies.writing).toEqual({});
+  });
+
+  it("keeps that row's Edit disabled after Close and Discard during a save, until the answer", async () => {
+    const { held } = await start("save");
+    await press("Close");
+    await inDialog("Discard");
+    expect(off("Edit Alpha")).toBe(true);
+    await edit("Alpha");
+    expect(editor()).toBeNull();
+    expect(off("Edit Zulu")).toBe(false);
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(off("Edit Beta")).toBe(false);
+    await edit("Beta");
+    expect(nameBox().value).toBe("Beta");
+  });
+
+  it("leaves Duplicate usable: the copy saves while the first save is still out", async () => {
+    const { held } = await start("save");
+    server.put = ok({});
+    await press("Duplicate");
+    expect(savable()).toBe(true);
+    await press("Save");
+    expect(of("PUT")).toHaveLength(2);
+    expect(of("PUT")[1].path).not.toContain(ID(1));
+    expect(screen.getByText("Saved")).toBeTruthy();
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(names()).toEqual(["Beta", "Beta copy", "Zulu"]);
+  });
+
+  it("keeps the draft and the disabled buttons over leaving and coming back during a save", async () => {
+    const { ctx, held } = await start("save");
+    await away(ctx);
+    await back(ctx);
+    expect(nameBox().value).toBe("Beta");
+    expect(off("Saving...")).toBe(true);
+    expect(off("Delete")).toBe(true);
+    expect(off("Edit Alpha")).toBe(true);
+    await press("Saving...");
+    expect(of("PUT")).toHaveLength(1);
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(off("Delete")).toBe(false);
+    expect(off("Edit Beta")).toBe(false);
+    expect(savable()).toBe(false); // saved: nothing left to send
+  });
+
+  it("keeps them during a delete too, and the delete then removes the draft", async () => {
+    const { ctx, held } = await start("delete");
+    await away(ctx);
+    await back(ctx);
+    expect(nameBox().value).toBe("Beta");
+    expect(dialog()).toBeNull();
+    expect(off("Save")).toBe(true);
+    expect(off("Deleting...")).toBe(true);
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull(); // the label says it is working
+    expect(off("Edit Alpha")).toBe(true);
+    await press("Save");
+    await press("Deleting...");
+    expect(dialog()).toBeNull();
+    expect([of("PUT").length, of("DELETE").length]).toEqual([0, 1]);
+    held.resolve(reply(204));
+    await flush();
+    expect(editor()).toBeNull();
+    expect(names()).toEqual(["Zulu"]);
+  });
+
+  it.each([["save", "Couldn't save the strategy. Try again."], ["delete", "Couldn't delete the strategy. Try again."]])(
+    "shows a %s that failed while away on return, with the edits and the buttons back", async (kind, message) => {
+      const { ctx, held } = await start(kind);
+      await away(ctx);
+      held.resolve(reply(500, { message: "Boom" }));
+      await flush();
+      await back(ctx);
+      expect(error()).toBe(message);
+      expect(nameBox().value).toBe("Beta");
+      expect(savable()).toBe(true);
+      expect(off("Delete")).toBe(false);
+      expect(off("Edit Alpha")).toBe(false);
+    });
 });
 
 describe("unsaved edits", () => {
@@ -810,6 +989,40 @@ describe("another account on the same screen (#212)", () => {
       await flush();
       clean(ctx);
     });
+
+  it.each([["save", "put"], ["delete", "del"]])("holds nothing of a %s over to the next account, and its answer frees none of theirs (#238)", async (kind, request) => {
+    const alices = deferred();
+    const bobs = deferred();
+    server.list = ok([rec(5, "Alice's")]); // the same id as one of Bob's
+    server[request] = () => alices.promise;
+    const ctx = await mount();
+    await edit("Alice's");
+    if (kind === "save") {
+      type("Name", "Alice's 2");
+      await press("Save");
+    } else {
+      await press("Delete");
+      await inDialog("Delete strategy");
+    }
+    await swap(ctx);
+    expect(ctx.strategies.writing).toEqual({});
+    expect(button("Edit Bob's").getAttribute("aria-disabled")).toBe("false");
+    await edit("Bob's");
+    expect(button("Delete").getAttribute("aria-disabled")).toBe("false");
+    type("Name", "Bob's 2");
+    server.put = () => bobs.promise;
+    await press("Save");
+    expect(of("PUT").at(-1).body.name).toBe("Bob's 2");
+    alices.resolve(reply(200, {}));
+    await flush();
+    expect(ctx.strategies.writing).toEqual({ [ID(5)]: "save" }); // Bob's write is still out
+    expect(button("Saving...").getAttribute("aria-disabled")).toBe("true");
+    expect(button("Delete").getAttribute("aria-disabled")).toBe("true");
+    bobs.resolve(reply(200, {}));
+    await flush();
+    expect(ctx.strategies.writing).toEqual({});
+    expect(names()).toEqual(["Bob's 2"]);
+  });
 
   it("sends no clash retry after the sign-out", async () => {
     vi.useFakeTimers();

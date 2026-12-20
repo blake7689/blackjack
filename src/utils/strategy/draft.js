@@ -9,7 +9,7 @@ export const isDirty = (draft) => !!draft && JSON.stringify(recordOf(draft)) !==
 
 export function draftOf({ id, name, chart, deviations, betRamp }, exists) {
   const [unit, units] = (betRamp ?? DEFAULT_RAMP).split(":");
-  const draft = { id, name, chart, deviations, bet: betRamp != null, unit, units: units.split(","), exists, busy: false, error: "", note: "" };
+  const draft = { id, name, chart, deviations, bet: betRamp != null, unit, units: units.split(","), exists, error: "", note: "" };
   return { ...draft, base: JSON.stringify(recordOf(draft)) };
 }
 

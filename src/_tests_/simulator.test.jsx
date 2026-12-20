@@ -348,6 +348,7 @@ describe("results", () => {
     await view();
     await run();
     expect(document.querySelector(".sim-play").textContent).toBe("Your play on Vegas, at your own bets: +$25 per 100 hands over 200 hands");
+    expect(screen.getByText(/^Here a split counts as two hands\. .* don't compare the two directly\.$/)).toBeTruthy(); // #238
     expect(requests.find((r) => r.path === "/rounds/stats").params).toEqual({ preset: "Vegas" });
     set("Range", "30");
     await flush();
@@ -377,6 +378,7 @@ describe("results", () => {
     await flush();
     expect(results()).toBeTruthy();
     expect(document.querySelector(".sim-play")).toBeNull();
+    expect(screen.queryByText(/Here a split counts as two hands/)).toBeNull();
     expect(requests.filter((r) => r.path === "/rounds/stats")).toHaveLength(asked);
   });
 

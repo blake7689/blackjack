@@ -98,6 +98,40 @@ test('a four-figure net stays inside its tile at 320 px (#15)', async ({ page })
   expect(needs, `the amount needs ${needs} px, the tile has ${has}`).toBeLessThanOrEqual(has);
 });
 
+// The editor's strategy chart reaches 12 px into its section's padding; that margin once leaked onto every `.chart`. jsdom loads no CSS.
+test('charts stay inside their section\'s padding, and the strategy chart fits 320 px with no sideways scroll (#238)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await start(page, { rounds: sampleRounds(8) });
+  const charts = page.locator('figure.chart:visible');
+  // How far each chart reaches past the content box of what holds it, in px.
+  const inPadding = async (where, count) => {
+    await expect(charts).toHaveCount(count);
+    const over = await charts.evaluateAll((list) => list.map((chart) => {
+      const parent = chart.parentElement;
+      const [box, room, css] = [chart.getBoundingClientRect(), parent.getBoundingClientRect(), getComputedStyle(parent)];
+      return Math.max(room.left + parseFloat(css.paddingLeft) - box.left, box.right - (room.right - parseFloat(css.paddingRight)));
+    }));
+    over.forEach((px, i) => expect(px, `${where}: chart ${i + 1} reaches ${px} px into the padding`).toBeLessThanOrEqual(0.5));
+  };
+  const sideways = () => page.evaluate(() => Math.max(...[document.documentElement, document.querySelector('.stats')].map((el) => el.scrollWidth - el.clientWidth)));
+
+  await section(page, 'Overview').click();
+  await inPadding('Overview', 2);
+  await section(page, 'Strategy').click();
+  await inPadding('Strategy', 1);
+  await page.getByRole('button', { name: 'New strategy' }).click();
+  const grid = page.getByRole('grid');
+  const [chart, body] = [await grid.boundingBox(), await page.locator('#sec-strategy-b').boundingBox()];
+  expect(chart.x).toBeGreaterThanOrEqual(body.x);
+  expect(chart.x + chart.width).toBeLessThanOrEqual(body.x + body.width);
+  expect(await sideways()).toBe(0);
+  await section(page, 'Simulator').click();
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  await expect(page.locator('.sim-res figure.chart')).toBeVisible();
+  await inPadding('Simulator results', 1);
+  expect(await sideways()).toBe(0);
+});
+
 test('a failed load says so, and Try again loads it (#15)', async ({ page }) => {
   await start(page, { rounds: sampleRounds(2), roundsFailures: 1 });
   await section(page, 'History').click();
