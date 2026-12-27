@@ -1,4 +1,5 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, sampleRounds, settleBody, VEGAS } from './fixtures';
+import { expectNoSeriousA11y } from './a11y';
 
 // Analytics (#15) at /stats, over the stubbed history API (e2e/fixtures.js).
 
@@ -231,6 +232,36 @@ test('a simulated run is saved, opened, run again with the same figures, renamed
   expect([api.bets, api.settles]).toEqual([[], []]);
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(page.locator('#bal')).toHaveText('$1,000');
+});
+
+test('a run that goes broke says what its expected value covers, at 320 px too, and still says it when opened from the server (#238)', async ({ page }) => {
+  const api = await start(page);
+  await section(page, 'Simulator').click();
+  await page.getByRole('textbox', { name: 'Bankroll' }).fill('50');
+  await page.getByRole('textbox', { name: 'Seed' }).fill('7');
+  await page.getByRole('button', { name: 'Run', exact: true }).click();
+  const results = page.locator('.sim-res');
+  const note = results.getByText(/^Went broke at round \d+\. Expected value and SD cover all 800 rounds; the other figures stop there\.$/);
+  await expect(note).toBeVisible();
+  const [, round] = /round (\d+)\./.exec(await note.textContent());
+  await expect(page.getByRole('row', { name: /^Rounds/ }).getByRole('cell')).toHaveText(round); // the session stops where the note says
+  await expect(page.getByRole('row', { name: /^Went broke/ }).getByRole('cell')).toHaveText(`Round ${round}`);
+  await expect(results.getByText('Too short to tell strategies apart')).toBeVisible(); // 800 rounds, however early it broke
+
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(note).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  const [inner, outer] = await Promise.all([note.boundingBox(), results.boundingBox()]);
+  expect(inner.x + inner.width).toBeLessThanOrEqual(outer.x + outer.width + 0.5);
+  await expectNoSeriousA11y(page, 'a broke simulator run');
+
+  await page.getByRole('button', { name: 'Save run' }).click();
+  await expect(page.getByRole('button', { name: 'Saved', exact: true })).toBeVisible();
+  expect(api.runPuts[0].body.summary).toMatchObject({ evRounds: 800, rounds: Number(round), brokeAt: Number(round) });
+  await page.reload(); // only the server has it now
+  await section(page, 'Simulator').click();
+  await page.getByRole('button', { name: /^Open / }).click();
+  await expect(note).toBeVisible();
 });
 
 // Click Run and time it in the page until the results are up. `steps`: how many different progress values were on show.

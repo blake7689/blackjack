@@ -228,6 +228,17 @@ for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, f
       await audit(page, size, '6 next hand (betting)');
     });
 
+    // Early surrender with insurance (#238): the only offers with three figures, one of them under No thanks as "Play on".
+    if (odds) test('offers: insurance and early surrender', async ({ page }) => {
+      await start(page, 'insurance', help, { showOdds: true, surrender: 'early' });
+      await placeBet(page);
+      await btn(page, 'Deal').click();
+      const offers = page.getByRole('group', { name: 'Offers' });
+      await expect(offers.getByRole('button', { name: /^No thanks/ }).locator('small')).toHaveText(/^Play on −\d+¢$/, { timeout: 20_000 });
+      await expect(offers.getByRole('button', { name: /^Surrender/ })).toBeEnabled();
+      await audit(page, size, '3 offers, insurance and early surrender');
+    });
+
     if (!thin) test('split round: split, double, results', async ({ page }) => {
       await start(page, 'pair', help, { showOdds: !!odds });
       await placeBet(page, 25);
