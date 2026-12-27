@@ -50,6 +50,8 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   sends ledger calls one at a time and shows server balance + chips still on the table + optimistic
   changes awaiting an answer. Any ledger error reloads the balance from `/me`. `getCredits()` never reads
   a stale balance.
+  Each round has a `roundId` (#238, a PlayerProvider ref: a `newRound` bet makes it, every bet and settle captures it when applied, retries resend it),
+  so the API keeps one stake per round and a second tab cannot take this round's payout; a settle whose round had no accepted bet is refused.
 - Game rules are pure functions in `src/utils/`: `blackjackLogic.js` (hand evaluation), `gameEngine.js`
   (deal, hit, settle), `cards.js` (shoe), `playerEngine.js`, `validation.js`. Constants in `src/utils/constants/`.
 - API client: `src/utils/api.js` (`apiPost/Put/Delete`), base URL from `VITE_API_URL`.

@@ -94,9 +94,10 @@ export const saveSimRun = (id, { name, pinned, params, summary }) => apiPut(`/pl
 export const deleteSimRun = (id) => apiDelete(`/player/me/simruns/${id}`, undefined, COLD_START_TIMEOUT_MS);
 
 // requestId makes a call safe to repeat: the server applies a given id once and replays its answer.
-export const placeBet = (amount, newRound, requestId) => apiPost("/ledger/bet", { amount, newRound, requestId });
+// roundId is the same on every bet of a round and on its settle: the server keeps that round's stake apart from another tab's (#238).
+export const placeBet = (amount, newRound, requestId, roundId) => apiPost("/ledger/bet", { amount, newRound, requestId, roundId });
 // `round` is the round's optional summary for the history (#15): the server settles the same without it, and an undefined one is not sent.
-export const settleRound = (payout, requestId, round) => apiPost("/ledger/settle", { payout, requestId, round });
+export const settleRound = (payout, requestId, round, roundId) => apiPost("/ledger/settle", { payout, requestId, round, roundId });
 export const topUp = (code, requestId) => apiPost("/ledger/topup", { code, requestId });
 
 // Round history (#15). The player may open the Analytics page on a cold API, so these wait it out. An answer without its list is a failure.

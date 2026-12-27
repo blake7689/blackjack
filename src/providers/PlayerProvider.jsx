@@ -20,6 +20,8 @@ export function PlayerProvider({ children }) {
   const queueRef = useRef(Promise.resolve());
   // Set when a round's opening bet is refused: the rest of that round's bets are then dropped unsent.
   const roundRefusedRef = useRef(false);
+  // The API keeps a stake per round (#238). A round's opening bet makes its id; each bet and settle reads it when applied, so queued and retried calls keep their own.
+  const roundIdRef = useRef();
   const [reconnecting, setReconnecting] = useState(false);
   // A saved session is being restored (up to a cold API start): the table shows Loading, not Home, until it is answered.
   const [restoring, setRestoring] = useState(() => !!getToken());
@@ -214,7 +216,9 @@ export function PlayerProvider({ children }) {
       showChange(event.amount);
     } else if (event.kind === "bet") {
       const requestId = newRequestId(); // once per event; every retry reuses it
-      const call = () => placeBet(event.amount, event.newRound, requestId);
+      if (event.newRound) roundIdRef.current = newRequestId();
+      const roundId = roundIdRef.current;
+      const call = () => placeBet(event.amount, event.newRound, requestId, roundId);
       if (event.alreadyDeducted) {
         // The chips already left the shown balance as local moves; they are now held as pending until the server answers. A deal can queue
         // several (#59): each stays held until its own answer, so an earlier answer or a reload never shows a later one as unspent.
@@ -234,7 +238,8 @@ export function PlayerProvider({ children }) {
         const { shoeSeq, ...summary } = event.round;
         round = { ...summary, shoeId: `${shoeKeyRef.current}:${shoeSeq}` };
       }
-      enqueue({ seq: event.seq, optimistic: event.amount, call: () => settleRound(event.amount, requestId, round) }, report);
+      const roundId = roundIdRef.current;
+      enqueue({ seq: event.seq, optimistic: event.amount, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
     }
   }, [enqueue, setCredits, showChange]);
 

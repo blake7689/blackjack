@@ -18,8 +18,8 @@ export { VEGAS }; // the Vegas rules live in ./vegas.js (no Playwright import, s
 
 const V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const SHOE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:\d+$/;
-// A settle body as the app sends it: exactly the payout, the request id and the round's summary for the history (#15).
-export const settleBody = (payout) => ({ payout, requestId: expect.stringMatching(V4), round: expect.objectContaining({ v: 1, shoeId: expect.stringMatching(SHOE_ID), detail: expect.any(Object) }) });
+// A settle body as the app sends it: exactly the payout, the request id, the round's id (#238) and its summary for the history (#15).
+export const settleBody = (payout) => ({ payout, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4), round: expect.objectContaining({ v: 1, shoeId: expect.stringMatching(SHOE_ID), detail: expect.any(Object) }) });
 
 // Stored rounds for the history (#15), newest first, a few per shoe: a split with a refused hand, three spots and twelve hands, a surrender, seven
 // figure amounts (only in the newest four, so the net of any sample stays at the 1,234,567.50 the app must fit), both presets, one miss each. Dates count back from now, one round an hour.
