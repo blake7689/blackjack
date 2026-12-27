@@ -241,7 +241,7 @@ test('a run that goes broke says what its expected value covers, at 320 px too, 
   await page.getByRole('textbox', { name: 'Seed' }).fill('7');
   await page.getByRole('button', { name: 'Run', exact: true }).click();
   const results = page.locator('.sim-res');
-  const note = results.getByText(/^Went broke at round \d+\. Expected value and SD cover all 800 rounds; the other figures stop there\.$/);
+  const note = results.getByText(/^This run went broke at round \d+\. Its expected value and SD cover the whole run; its other figures stop there\.$/);
   await expect(note).toBeVisible();
   const [, round] = /round (\d+)\./.exec(await note.textContent());
   await expect(page.getByRole('row', { name: /^Rounds/ }).getByRole('cell')).toHaveText(round); // the session stops where the note says
