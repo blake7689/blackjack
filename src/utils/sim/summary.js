@@ -1,6 +1,8 @@
 // A finished run as the page shows it and the server stores it (#3): { v: 1, ...figures, basic: figures | null, cells, step, series }.
 // `figures`: rounds (with money on them), dealt, hands (a split counts twice), net, staked (initial bets only), ev and sd per 100 hands
 // dealt to spots, in money (ci: ev's 95% half width), wins, losses (surrenders too), pushes, blackjacks, drawdown, brokeAt (round or null).
+// ev, ci and sd (and `cells`) cover the whole length asked for, `evRounds` rounds with money on them, whatever the bankroll; the other
+// figures and the series are the session as played, which stops when it goes broke.
 // `cells`: [chart cell, strategy's move, basic's move, times, cost per $1 bet or null]. `series[i]`: net after min((i + 1) * step, dealt)
 // rounds, whole units, from 0 before the first.
 import { cents } from "../blackjackLogic";
@@ -14,11 +16,12 @@ const COUNTS = ["rounds", "dealt", "hands", "net", "staked", "wins", "losses", "
 
 // From the per-round samples. Every counted round dealt one hand to each of `spots`, so ev compares with the house edge.
 export function figures(tally, spots) {
-  const { rounds, net, squares } = tally;
+  const { rounds, net, squares } = tally.full ?? tally;
   const mean = rounds ? net / rounds : 0;
   const sd = rounds > 1 ? Math.sqrt(Math.max(0, (squares - rounds * mean * mean) / (rounds - 1))) : null;
   return {
     ...Object.fromEntries(COUNTS.map((key) => [key, tally[key]])),
+    evRounds: rounds,
     ev: rounds ? cents((mean / spots) * 100) : null,
     ci: sd === null ? null : cents((1.96 * sd * 100) / (spots * Math.sqrt(rounds))),
     sd: sd === null ? null : cents(sd * Math.sqrt(100 / spots)),
@@ -77,7 +80,7 @@ const list = (v, limit) => (Array.isArray(v) ? v.slice(0, limit) : []);
 
 const readFigures = (f) => ({
   ...Object.fromEntries(COUNTS.map((key) => [key, number(f?.[key])])),
-  ev: orNull(f?.ev), ci: orNull(f?.ci), sd: orNull(f?.sd), brokeAt: orNull(f?.brokeAt),
+  evRounds: number(f?.evRounds ?? f?.rounds), ev: orNull(f?.ev), ci: orNull(f?.ci), sd: orNull(f?.sd), brokeAt: orNull(f?.brokeAt),
 });
 
 // A saved run's summary is client-written JSON the server returns as it got it: the same shape out, numbers and short strings only.

@@ -319,8 +319,12 @@ describe("results", () => {
 
   const summaryWith = (patch) => ({ ...runSimulation(params()), ...patch });
   it.each([
-    ["drops the warning from 10,000 rounds", { rounds: 10000 }, () => expect(screen.queryByText("Too short to tell strategies apart")).toBeNull()],
-    ["keeps it at 9,999", { rounds: 9999 }, () => expect(screen.getByText("Too short to tell strategies apart")).toBeTruthy()],
+    ["drops the warning from 10,000 rounds", { evRounds: 10000 }, () => expect(screen.queryByText("Too short to tell strategies apart")).toBeNull()],
+    ["says the expected value covers every round of a broke run", { brokeAt: 1234, rounds: 1234, evRounds: 10000, cells: [] },
+      () => expect(screen.getByText("This run went broke at round 1,234. Its expected value and SD cover the whole run; its other figures stop there.")).toBeTruthy()],
+    ["says so too when it was broke from the start", { brokeAt: 0, rounds: 0, evRounds: 800, cells: [["h16v10", "stand", "hit", 1, 0.01]] },
+      () => expect(screen.getByText("This run went broke before the first round. Its expected value, SD and differences from basic cover the whole run; its other figures stop there.")).toBeTruthy()],
+    ["keeps it at 9,999", { evRounds: 9999 }, () => expect(screen.getByText("Too short to tell strategies apart")).toBeTruthy()],
     ["shows no expected value without a range", { ev: 3, ci: null, sd: null, hands: 0 }, () => {
       expect(results().querySelectorAll(".sim-tiles dd")[1].textContent).toBe("—");
       expect(figs().find((row) => row[0] === "SD per 100 hands")[1]).toBe("—");
@@ -334,6 +338,17 @@ describe("results", () => {
     await click("Run");
     worker().say({ summary: summaryWith(patch) });
     check();
+  });
+
+  // The ramp bets only at a high count, so the run lasts; basic strategy, flat at the same $10, does not.
+  it("say when only the basic comparison went broke", async () => {
+    const summary = runSimulation(params({ rounds: 10000, bankroll: 200, seed: 7, strategy: { ...STRATEGIES.basic, betRamp: "10:0,0,0,0,1" } }));
+    expect(summary.brokeAt).toBeNull();
+    await view();
+    await click("Run");
+    worker().say({ summary });
+    expect(screen.getByText(`Basic strategy went broke at round ${summary.basic.brokeAt.toLocaleString("en-US")}. Its expected value and SD cover the whole run; its other figures stop there.`)).toBeTruthy();
+    expect(screen.queryByText(/^This run went broke/)).toBeNull();
   });
 
   it("say how many spots and that the ramp set the bets", async () => {

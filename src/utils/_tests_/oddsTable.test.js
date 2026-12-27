@@ -228,8 +228,8 @@ describe("oddsView", () => {
     const even = dealt(["A", "A", "K", "7"], { blackjackPaysImmediately: false });
 
     it("insurance is worth taking only above nothing", () => {
-      expect(figures(oddsView(insurance, me, { dealerBust: 0.11, insurance: -0.04 }))).toEqual([["insurance", "Insurance", "−4¢", "down", false]]);
-      expect(figures(oddsView(insurance, me, { dealerBust: 0.11, insurance: 0.04 }))).toEqual([["insurance", "Insurance", "+4¢", "up", true]]);
+      expect(figures(oddsView(insurance, me, { dealerBust: 0.11, insurance: -0.04 }))).toEqual([["insurance", "Insurance", "−4¢", "down", false], ["decline", "No thanks", "0¢", "", true]]);
+      expect(figures(oddsView(insurance, me, { dealerBust: 0.11, insurance: 0.04 }))).toEqual([["insurance", "Insurance", "+4¢", "up", true], ["decline", "No thanks", "0¢", "", false]]);
     });
 
     it("an insurance the balance cannot cover has no figure", () => {
@@ -237,8 +237,12 @@ describe("oddsView", () => {
     });
 
     it("even money is marked when it beats playing the blackjack on", () => {
-      expect(figures(oddsView(even, me, { dealerBust: 0.11, evenMoney: 1, declineEvenMoney: 1.04 }))).toEqual([["evenMoney", "Even money", "+100¢", "up", false]]);
+      expect(figures(oddsView(even, me, { dealerBust: 0.11, evenMoney: 1, declineEvenMoney: 1.04 }))).toEqual([["evenMoney", "Even money", "+100¢", "up", false], ["decline", "No thanks", "+104¢", "up", true]]);
       expect(oddsView(even, me, { dealerBust: 0.11, evenMoney: 1, declineEvenMoney: 0.9 }).list[0].best).toBe(true);
+    });
+
+    it("shows what declining even money is worth", () => {
+      expect(figures(oddsView(even, me, { dealerBust: 0.11, evenMoney: 1, declineEvenMoney: 1.04 })).map((f) => f[2])).toContain("+104¢");
     });
 
     // Criterion 16: every legal button shows a figure. Surrender gives back half: -50¢ (known gap when written: phase 5 review).

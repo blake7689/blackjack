@@ -201,7 +201,7 @@ describe("the driver's rules", () => {
       expect(playRun(p)).toMatchObject({ brokeAt: 0, dealt: 0, rounds: 0, net: 0, series: [] });
     }
     const summary = runSimulation(params({ bankroll: 5 }));
-    expect(summary).toMatchObject({ brokeAt: 0, ev: null, sd: null, ci: null, series: [] });
+    expect(summary).toMatchObject({ brokeAt: 0, net: 0, rounds: 0, evRounds: 800, series: [] }); // the expected value still covers the run
     expect(readSummary(summary)).toEqual(summary);
   });
 
@@ -215,6 +215,76 @@ describe("the driver's rules", () => {
     expect(tally.net).toBeLessThan(-120); // under 10 left
     expect(tally.series.at(-1)).toBe(Math.round(tally.net));
     for (const { action } of of(entries, "ADD_BET")) expect(action.spots[0]).toBeLessThanOrEqual(130 + tally.net + 1000);
+  });
+
+  it("gives the same expected value whether or not the bankroll lasted", () => {
+    const poor = runSimulation(params({ bankroll: 30 }));
+    const rich = runSimulation(params({ bankroll: MAX_BANKROLL }));
+    expect(poor.brokeAt).not.toBeNull();
+    expect(poor.rounds).toBeLessThan(800);
+    for (const key of ["ev", "ci", "sd", "evRounds"]) expect(poor[key]).toBe(rich[key]);
+  });
+
+  // The two tables (#238): `full` and `differences` must be exactly an endless-bankroll run, however and whenever the money got in the way.
+  const ramped = (ramp, deviations = true) => custom("S", { chart: null, betRamp: ramp, deviations });
+  const oneDeck = { ...RULE_PRESETS.Vegas, deckCount: 1 };
+  it.each([
+    ["a flat bet that runs out", { bankroll: 100 }],
+    ["a bet of odd cents", { bankroll: 25, bet: 7.77, rules: { ...RULE_PRESETS.Europe, deckCount: 1 }, strategy: DEV }],
+    ["three spots, sat-out rounds and insurance, short of money", { spots: 3, bankroll: 600, seed: 11, rules: { ...RULE_PRESETS.Europe, deckCount: 1 }, strategy: ramped("10:0,1,2,4,8") }],
+    ["a capped bet in a run that lasts", { bankroll: 600, seed: 2, rules: oneDeck, strategy: ramped("5:1,2,4,8,40") }],
+    ["no second stake for doubles and splits", { spots: 2, bankroll: 40, rules: { ...RULE_PRESETS.Vegas, surrender: "early" }, strategy: custom("D") }],
+    ["a chart that splits and doubles, no cut card", { spots: 3, bankroll: 90, rules: { ...oneDeck, includeCutCard: false }, strategy: custom("P") }],
+    ["broke before the first round", { bankroll: 5, strategy: ramped("10:0,0,1,2,8") }],
+    // the two seeds below each need one of the driver's `bound` checks and no other
+    ["only a split, then a double, short of money", { spots: 3, bankroll: 60, seed: 2, strategy: custom("D", { chart: "D".repeat(240) + "P".repeat(100) }) }],
+    ["only a capped bet on a blackjack, with nothing to decide", { bankroll: 100, seed: 16, strategy: ramped("10:50,1,50,50,50", false) }],
+  ])("has the samples of an endless bankroll with %s", (_, patch) => {
+    for (const seed of [patch.seed ?? 7, 1234]) {
+      const p = params({ ...patch, seed });
+      const opts = { basic: basicChart(p.rules) };
+      const poor = playRun(p, opts);
+      const endless = playRun({ ...p, bankroll: Infinity }, opts);
+      expect(poor.full).toEqual({ rounds: endless.rounds, net: endless.net, squares: endless.squares });
+      expect([...poor.differences].sort()).toEqual([...endless.differences].sort());
+      expect(poor.net).not.toBe(endless.net); // the bankroll did change the session: the case is a real one
+    }
+  });
+
+  // Figures taken from the driver before #238 (1bbd3d7^): the session as played must not have moved.
+  it.each([
+    ["broke, flat bet", { bankroll: 100 },
+      { rounds: 42, dealt: 42, hands: 42, net: -100, staked: 420, wins: 14, losses: 23, pushes: 5, blackjacks: 0, drawdown: 100, brokeAt: 42 }, [11, -100]],
+    ["broke, three spots and a ramp that sits out", { spots: 3, bankroll: 600, seed: 11, rules: { ...RULE_PRESETS.Europe, deckCount: 1 }, strategy: ramped("10:0,1,2,4,8") },
+      { rounds: 18, dealt: 96, hands: 56, net: -599.99, staked: 2184.99, wins: 15, losses: 36, pushes: 5, blackjacks: 3, drawdown: 699.99, brokeAt: 96 }, [24, -600]],
+    ["capped but never broke", { bankroll: 600, seed: 2, rules: oneDeck, strategy: ramped("5:1,2,4,8,40") },
+      { rounds: 800, dealt: 800, hands: 820, net: -497.5, staked: 13372.5, wins: 366, losses: 395, pushes: 59, blackjacks: 40, drawdown: 2240, brokeAt: null }, [200, -497]],
+  ])("keeps the session as it was: %s", (_, patch, figuresThen, [points, last]) => {
+    const tally = playRun(params(patch));
+    expect(tally).toMatchObject(figuresThen);
+    expect([tally.series.length, tally.series.at(-1)]).toEqual([points, last]);
+  });
+
+  it("covers the whole length in the summary's EV, SD, differences and comparison, and in the progress", () => {
+    const patch = { spots: 3, strategy: custom("S") };
+    const seen = [];
+    const poor = runSimulation(params({ ...patch, bankroll: 5 }), (share) => seen.push(share));
+    const rich = runSimulation(params({ ...patch, bankroll: MAX_BANKROLL }));
+    expect(poor).toMatchObject({ brokeAt: 0, rounds: 0, net: 0, evRounds: 800 });
+    expect(poor.cells).toEqual(rich.cells);
+    for (const key of ["ev", "ci", "sd", "evRounds"]) {
+      expect(poor[key], key).toBe(rich[key]);
+      expect(poor.basic[key], `basic ${key}`).toBe(rich.basic[key]);
+    }
+    expect(seen).toEqual([...seen].sort((a, b) => a - b));
+    expect(seen.at(-1)).toBe(1);
+    expect(seen.length).toBeGreaterThan(50);
+  });
+
+  it("reads a run saved before the expected value covered every round", () => {
+    const { evRounds, ...old } = runSimulation(params({ bankroll: 100 }));
+    expect(evRounds).toBe(800);
+    expect(readSummary(old).evRounds).toBe(old.rounds);
   });
 
   it("plays three spots, each with the bet", () => {
@@ -352,7 +422,7 @@ describe("the summary", () => {
 
     // And longer numbers than any run can reach: every figure negative with cents, 200 points of thirteen digits.
     const big = -2_400_000_000_000.55;
-    const one = Object.fromEntries(["rounds", "dealt", "hands", "net", "staked", "wins", "losses", "pushes", "blackjacks", "drawdown", "brokeAt", "ev", "ci", "sd"].map((k) => [k, big]));
+    const one = Object.fromEntries(["rounds", "dealt", "hands", "net", "staked", "wins", "losses", "pushes", "blackjacks", "drawdown", "brokeAt", "evRounds", "ev", "ci", "sd"].map((k) => [k, big]));
     const worst = { v: 1, ...one, basic: one, cells: Array(10).fill(["p10v10", "surrender", "surrender", 2400000, -123.4567]), step: 500, series: Array.from({ length: 200 }, (_, i) => -1_000_000_000_000 - i) };
     expect(JSON.stringify(worst).length).toBeGreaterThan(SUMMARY_LIMIT);
     const fitted = fit(worst);

@@ -43,7 +43,7 @@
   .key.odds:not(.big) svg { width: 16px; height: 16px; }
   .key.odds:not(.big) small { line-height: 13px; }
 }
-.key small.best { font-weight: 800; }
+.key .best { font-weight: 800; }
 /* win / lose and the best's accent on the plain and offer keys only: the primary and solid fills keep their own ink */
 .key:not(.primary, .solid) .up { color: var(--win-tx); }
 .key:not(.primary, .solid) .down { color: var(--lose-tx); }

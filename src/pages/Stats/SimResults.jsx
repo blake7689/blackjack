@@ -81,7 +81,13 @@ export default function SimResults({ params, summary, scope }) {
         <StatTile label="Net"><Net value={summary.net} /></StatTile>
         <StatTile label="Expected value"><Ev figures={summary} /></StatTile>
       </dl>
-      {summary.rounds < 10000 && <p className="note">Too short to tell strategies apart</p>}
+      {/* each column that went broke, the comparison included. No round count: evRounds leaves out the rounds a bet ramp sat out. */}
+      {columns.map(({ brokeAt, evRounds, rounds }, i) => brokeAt !== null && evRounds > rounds && (
+        <p className="note" key={i}>
+          {i ? "Basic strategy" : "This run"} went broke {brokeAt ? `at round ${count(brokeAt)}` : "before the first round"}. Its expected value{!i && cells.length > 0 ? ", SD and differences from basic" : " and SD"} cover the whole run; its other figures stop there.
+        </p>
+      ))}
+      {summary.evRounds < 10000 && <p className="note">Too short to tell strategies apart</p>}
       <table className="figs">
         <caption>{basic ? "This run beside basic strategy on the same shoes" : "This run"}</caption>
         {basic && <thead><tr><td /><th scope="col">This run</th><th scope="col">Basic</th></tr></thead>}

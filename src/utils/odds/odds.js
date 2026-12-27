@@ -212,11 +212,13 @@ function insuranceEv(counts) {
 }
 
 // The figures at the offers, before any peek: the dealer may still have a blackjack. `declineEvenMoney`: playing the blackjack on.
-export function offerOdds(upCard, counts, settings) {
+// With the `hand` offered early surrender, also `natural`, the chance of that blackjack: playing on loses the bet to it first.
+export function offerOdds(upCard, counts, settings, hand) {
   const shoe = table(upCard.value, counts, settings, false);
   const pays = settings.blackjackPayout === BlackjackPayouts.SIX_FIVE ? 1.2 : 1.5;
   return {
     dealerBust: shoe.dealer()[BUST],
+    ...(hand && { natural: shoe.natural() }),
     ...(upCard.value === 11 && { insurance: insuranceEv(counts), evenMoney: 1, declineEvenMoney: (1 - shoe.natural()) * pays }),
   };
 }

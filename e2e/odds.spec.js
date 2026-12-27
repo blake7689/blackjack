@@ -124,8 +124,76 @@ test('at the offers, insurance says what it is worth (#15)', async ({ page }) =>
   await expect(insurance).toBeEnabled({ timeout: 15_000 });
   await expect(insurance.locator('small')).toHaveText(/^−\d+¢$/);
   await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/);
-  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance −\d+¢$/);
+  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance −\d+¢ · No thanks 0¢$/);
+  await expect(page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^No thanks/ }).locator('small')).toHaveText('0¢');
   await expectNoSeriousA11y(page, 'the offers with odds');
+});
+
+// Early surrender with insurance (#238): three keys, each with a figure, and "Play on" so it cannot read as what refusing insurance is worth.
+// What must hold at any size: every key's words inside it and 44 px high, the line's words inside the line, nothing scrolling sideways.
+const offers = (page) => page.getByRole('group', { name: 'Offers' });
+const noThanks = (page) => offers(page).getByRole('button', { name: /^No thanks/ });
+const misfits = (page) => page.evaluate(() => {
+  const out = [];
+  const outside = (el, box, what) => [...el.getClientRects()].forEach((r) => {
+    if (r.width && (r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1)) out.push(`${what} "${el.textContent}" leaves its box`);
+  });
+  for (const key of document.querySelectorAll('.dock .key')) {
+    const box = key.getBoundingClientRect();
+    if (box.height < 43.5) out.push(`key "${key.textContent}" is ${box.height} px high`);
+    for (const part of key.querySelectorAll('span, small')) if (getComputedStyle(part).display !== 'none') outside(part, box, 'key part');
+  }
+  const line = document.querySelector('.tip-line');
+  for (const part of line.querySelectorAll('.tip-bust, .tip-figs > span, .tip-text:not(:empty)')) {
+    if (getComputedStyle(part).position !== 'absolute') outside(part, line.getBoundingClientRect(), 'tip words');
+  }
+  if (document.documentElement.scrollWidth > innerWidth) out.push(`the page is ${document.documentElement.scrollWidth} px wide in ${innerWidth}`);
+  return out;
+});
+
+for (const size of [null, [320, 568], [360, 640], [375, 667], [568, 320]]) {
+  for (const help of ['off', 'coach']) {
+    test(`early surrender with insurance, ${size ? size.join('x') : 'the project size'}, help ${help}: three figures fit, playing on says so (#238)`, async ({ page }) => {
+      if (size) await page.setViewportSize({ width: size[0], height: size[1] });
+      await sit(page, { seed: 207, surrender: 'early', strategyHelp: help }); // 16 against an ace
+      await deal(page);
+      const surrender = offers(page).getByRole('button', { name: /^Surrender/ });
+      await expect(surrender).toBeEnabled({ timeout: 15_000 });
+      await expect(noThanks(page).locator('small')).toHaveText(/^Play on −\d+¢$/); // in the key's name even where it is not on show
+      await expect(surrender.locator('small span')).toHaveText('−50¢');
+      await expect(surrender.locator('small span')).toHaveClass(/\bbest\b/); // 16 against an ace: the blackjack risk makes playing on worse
+      await expect(noThanks(page).locator('small')).not.toHaveClass(/\bbest\b/);
+      if (compact(page)) {
+        await expect(noThanks(page).locator('small')).toBeHidden();
+        await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance −\d+¢ · Surrender −50¢ · Play on −\d+¢$/);
+        await expect(tip(page).locator('.tip-figs .best')).toHaveText('Surrender −50¢');
+      } else {
+        await expect(noThanks(page).locator('small')).toBeVisible();
+        await expect(tip(page).locator('.tip-figs')).toBeHidden();
+      }
+      if (help === 'coach') await expect(surrender).toHaveClass(/\brec\b/);
+      expect(await misfits(page)).toEqual([]);
+      await expectNoSeriousA11y(page, `early surrender and insurance, help ${help}`);
+
+      // insurance taken: the offer to surrender stays, and No thanks can only mean playing on
+      await offers(page).getByRole('button', { name: /^Insurance/ }).click();
+      await expect(offers(page).getByRole('button', { name: /^Insurance/ })).toHaveCount(0);
+      await expect(noThanks(page).locator('small')).toHaveText(/^−\d+¢$/);
+      await expect(surrender.locator('small span')).toHaveClass(/\bbest\b/);
+      expect(await misfits(page)).toEqual([]);
+    });
+  }
+}
+
+test('early surrender on a hand worth playing: No thanks carries the bold figure (#238)', async ({ page }) => {
+  await sit(page, { seed: 25, surrender: 'early' }); // 20 against a king
+  await deal(page);
+  await expect(noThanks(page).locator('small')).toHaveText(/^\+\d+¢$/, { timeout: 15_000 });
+  await expect(noThanks(page).locator('small')).toHaveClass(/\bbest\b/);
+  await expect(offers(page).getByRole('button', { name: /^Surrender/ }).locator('.best')).toHaveCount(0);
+  if (compact(page)) await expect(tip(page).locator('.tip-figs .best')).toHaveText(/^No thanks \+\d+¢$/);
+  expect(await misfits(page)).toEqual([]);
+  await expectNoSeriousA11y(page, 'early surrender, playing on is best');
 });
 
 // The compact places (max-height 520 or max-width 359): the keys have no sub line, the tip line carries the figures, whatever help is on.

@@ -192,7 +192,21 @@ describe("figures at the offers (criterion 16)", () => {
     const small = offers(container, "Even money").querySelector("small");
     expect(small.textContent).toBe("+100¢");
     expect(small.classList.contains("best")).toBe(false);
-    expect(tip(container).querySelector(".tip-figs").textContent).toBe("Even money +100¢");
+    expect(tip(container).querySelector(".tip-figs").textContent).toBe("Even money +100¢ · No thanks +104¢");
+  });
+
+  it("insurance and early surrender together: No thanks says what playing on is worth, against Surrender", async () => {
+    const { container } = board(dealt(["10", "A", "6", "7"], { surrender: "early" }));
+    await reply();
+    expect(offers(container, "Surrender").querySelector(".best").textContent).toBe("−50¢");
+    expect(screen.getByRole("button", { name: /^No thanks/ }).querySelector("small").textContent).toMatch(/^Play on −\d+¢$/);
+  });
+
+  it("early surrender on a hand worth playing: No thanks is bold, not Surrender", async () => {
+    const { container } = board(dealt(["2", "10", "3", "7"], { surrender: "early" }));
+    await reply();
+    expect(offers(container, "Surrender").querySelector(".best")).toBeNull();
+    expect(screen.getByRole("button", { name: /^No thanks/ }).querySelector("small.best").textContent).toMatch(/^−\d+¢$/);
   });
 
   // Criterion 16: every legal button shows a figure. Known gap when written (phase 5 review): the key shows only "$5 back".

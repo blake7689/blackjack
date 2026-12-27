@@ -11,12 +11,14 @@ export function analyse({ id, type, ...job }, post) {
     return;
   }
   latest = id;
-  if (type === "offers") {
-    send(offerOdds(job.up, job.composition, job.settings));
+  const offer = type === "offers" && offerOdds(job.up, job.composition, job.settings, job.hand);
+  if (offer && !job.hand) {
+    send(offer);
     return;
   }
+  // With a hand at the offers (early surrender) its moves come too, worked out as after the peek; `offer`'s unpeeked bust chance wins.
   const { moves, split } = analyseHand(job.hand, job.up, job.composition, job.settings);
-  send(moves());
+  send({ ...moves(), ...offer });
   // Split is the slow one: the others go first, and a newer hand waiting in the queue is read before it starts.
   if (split) setTimeout(() => { if (id === latest) send({ split: split() }); });
 }
