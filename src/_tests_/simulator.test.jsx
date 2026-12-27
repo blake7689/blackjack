@@ -319,8 +319,12 @@ describe("results", () => {
 
   const summaryWith = (patch) => ({ ...runSimulation(params()), ...patch });
   it.each([
-    ["drops the warning from 10,000 rounds", { rounds: 10000 }, () => expect(screen.queryByText("Too short to tell strategies apart")).toBeNull()],
-    ["keeps it at 9,999", { rounds: 9999 }, () => expect(screen.getByText("Too short to tell strategies apart")).toBeTruthy()],
+    ["drops the warning from 10,000 rounds", { evRounds: 10000 }, () => expect(screen.queryByText("Too short to tell strategies apart")).toBeNull()],
+    ["says the expected value covers every round of a broke run", { brokeAt: 1234, rounds: 1234, evRounds: 10000, cells: [] },
+      () => expect(screen.getByText("Went broke at round 1,234. Expected value and SD cover all 10,000 rounds; the other figures stop there.")).toBeTruthy()],
+    ["says so too when it was broke from the start", { brokeAt: 0, rounds: 0, evRounds: 800, cells: [["h16v10", "stand", "hit", 1, 0.01]] },
+      () => expect(screen.getByText("Went broke before the first round. Expected value, SD and the differences from basic cover all 800 rounds; the other figures stop there.")).toBeTruthy()],
+    ["keeps it at 9,999", { evRounds: 9999 }, () => expect(screen.getByText("Too short to tell strategies apart")).toBeTruthy()],
     ["shows no expected value without a range", { ev: 3, ci: null, sd: null, hands: 0 }, () => {
       expect(results().querySelectorAll(".sim-tiles dd")[1].textContent).toBe("—");
       expect(figs().find((row) => row[0] === "SD per 100 hands")[1]).toBe("—");

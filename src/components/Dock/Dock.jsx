@@ -35,9 +35,9 @@ function Key({ label, name, sub, figure, kind = "", off = false, focus = false, 
       onClick={off ? undefined : onClick}>
       {icon && <Icon id={icon} />}
       <span>{label}</span>
-      {sub && <small>{sub}{figure && <> · <span className={figure.tone}>{figure.text}</span></>}</small>}
+      {sub && <small>{sub}{figure && <> · <span className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.text}</span></>}</small>}
       {!sub && figure === null && <small aria-hidden="true">·</small>}
-      {!sub && figure && <small className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.text}</small>}
+      {!sub && figure && <small className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.label === "Play on" && "Play on "}{figure.text}</small>}
       {hotkey && <kbd aria-hidden="true" data-text={hotkey} />}
       {bar && <span className="bar" aria-hidden="true"><i key={bar.at} style={{ animationDuration: `${bar.ms}ms` }} /></span>}
     </button>
@@ -212,7 +212,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
       offers.surrender && { id: "surrender", figure: fig("surrender"), hotkey: "R", label: "Surrender", icon: "i-surrender", sub: `${money(half)} back`, run: () => actions.surrender(selectedHandIndex) },
     ].filter(Boolean);
     rowA = open.map((o, i) => <Key key={o.id} label={o.label} icon={o.icon} sub={o.sub} figure={o.figure} kind="offer" focus={i === 0} rec={rec(o.id)} {...bind(o.hotkey, busy || !!o.short, o.run)} />);
-    rowB = <Key label="No thanks" kind="solid big" rec={rec("decline")} {...bind("N", busy, actions.declineOffers)} />;
+    rowB = <Key label="No thanks" figure={fig("decline")} kind="solid big" rec={rec("decline")} {...bind("N", busy, actions.declineOffers)} />;
   } else if (phase === GamePhases.POST_ROUND) {
     face = "results";
     const net = roundNet(hands);

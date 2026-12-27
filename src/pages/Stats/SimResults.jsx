@@ -81,7 +81,12 @@ export default function SimResults({ params, summary, scope }) {
         <StatTile label="Net"><Net value={summary.net} /></StatTile>
         <StatTile label="Expected value"><Ev figures={summary} /></StatTile>
       </dl>
-      {summary.rounds < 10000 && <p className="note">Too short to tell strategies apart</p>}
+      {summary.brokeAt !== null && summary.evRounds > summary.rounds && (
+        <p className="note">
+          Went broke {summary.brokeAt ? `at round ${count(summary.brokeAt)}` : "before the first round"}. Expected value{cells.length > 0 ? ", SD and the differences from basic" : " and SD"} cover all {count(summary.evRounds)} rounds; the other figures stop there.
+        </p>
+      )}
+      {summary.evRounds < 10000 && <p className="note">Too short to tell strategies apart</p>}
       <table className="figs">
         <caption>{basic ? "This run beside basic strategy on the same shoes" : "This run"}</caption>
         {basic && <thead><tr><td /><th scope="col">This run</th><th scope="col">Basic</th></tr></thead>}

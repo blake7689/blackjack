@@ -124,7 +124,8 @@ test('at the offers, insurance says what it is worth (#15)', async ({ page }) =>
   await expect(insurance).toBeEnabled({ timeout: 15_000 });
   await expect(insurance.locator('small')).toHaveText(/^−\d+¢$/);
   await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/);
-  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance −\d+¢$/);
+  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance −\d+¢ · No thanks 0¢$/);
+  await expect(page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^No thanks/ }).locator('small')).toHaveText('0¢');
   await expectNoSeriousA11y(page, 'the offers with odds');
 });
 

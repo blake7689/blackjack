@@ -201,7 +201,7 @@ describe("the driver's rules", () => {
       expect(playRun(p)).toMatchObject({ brokeAt: 0, dealt: 0, rounds: 0, net: 0, series: [] });
     }
     const summary = runSimulation(params({ bankroll: 5 }));
-    expect(summary).toMatchObject({ brokeAt: 0, ev: null, sd: null, ci: null, series: [] });
+    expect(summary).toMatchObject({ brokeAt: 0, net: 0, rounds: 0, evRounds: 800, series: [] }); // the expected value still covers the run
     expect(readSummary(summary)).toEqual(summary);
   });
 
@@ -215,6 +215,14 @@ describe("the driver's rules", () => {
     expect(tally.net).toBeLessThan(-120); // under 10 left
     expect(tally.series.at(-1)).toBe(Math.round(tally.net));
     for (const { action } of of(entries, "ADD_BET")) expect(action.spots[0]).toBeLessThanOrEqual(130 + tally.net + 1000);
+  });
+
+  it("gives the same expected value whether or not the bankroll lasted", () => {
+    const poor = runSimulation(params({ bankroll: 30 }));
+    const rich = runSimulation(params({ bankroll: MAX_BANKROLL }));
+    expect(poor.brokeAt).not.toBeNull();
+    expect(poor.rounds).toBeLessThan(800);
+    for (const key of ["ev", "ci", "sd", "evRounds"]) expect(poor[key]).toBe(rich[key]);
   });
 
   it("plays three spots, each with the bet", () => {
@@ -352,7 +360,7 @@ describe("the summary", () => {
 
     // And longer numbers than any run can reach: every figure negative with cents, 200 points of thirteen digits.
     const big = -2_400_000_000_000.55;
-    const one = Object.fromEntries(["rounds", "dealt", "hands", "net", "staked", "wins", "losses", "pushes", "blackjacks", "drawdown", "brokeAt", "ev", "ci", "sd"].map((k) => [k, big]));
+    const one = Object.fromEntries(["rounds", "dealt", "hands", "net", "staked", "wins", "losses", "pushes", "blackjacks", "drawdown", "brokeAt", "evRounds", "ev", "ci", "sd"].map((k) => [k, big]));
     const worst = { v: 1, ...one, basic: one, cells: Array(10).fill(["p10v10", "surrender", "surrender", 2400000, -123.4567]), step: 500, series: Array.from({ length: 200 }, (_, i) => -1_000_000_000_000 - i) };
     expect(JSON.stringify(worst).length).toBeGreaterThan(SUMMARY_LIMIT);
     const fitted = fit(worst);

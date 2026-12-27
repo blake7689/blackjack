@@ -19,9 +19,10 @@ export function oddsRequest(state) {
   if (!turn && state.phase !== GamePhases.OFFERS) return null;
   const { settings, seenValues, dealer } = state;
   const job = { up: { value: dealer.cards[0].value }, composition: composition(settings.deckCount, seenValues), settings };
-  if (!turn) return JSON.stringify({ type: "offers", ...job });
+  // the hand only matters at the offers when it may be surrendered: playing on is then priced from it
+  if (!turn && !state.offers.surrender) return JSON.stringify({ type: "offers", ...job });
   const { cards, isSplit, baseStake } = state.hands[state.selectedHandIndex];
-  return JSON.stringify({ type: "hand", hand: { cards: cards.map(({ rank, value }) => ({ rank, value })), isSplit, baseStake }, ...job });
+  return JSON.stringify({ type: turn ? "hand" : "offers", hand: { cards: cards.map(({ rank, value }) => ({ rank, value })), isSplit, baseStake }, ...job });
 }
 
 // +12¢, −16¢, 0¢: cents per $1.
@@ -39,18 +40,27 @@ export function oddsView(state, { credits, busy }, answer) {
   const bust = answer ? `Dealer busts ${Math.round(answer.dealerBust * 100)}%` : "";
   if (!answer) return { bust, list: [] };
   const hand = hands[selectedHandIndex];
-  if (phase === GamePhases.OFFERS) {
-    const list = [];
-    // Insurance is a side bet: worth taking above 0. Even money: above what the blackjack is worth played on.
-    if (offers.insurance && credits >= insuranceStake(hand.bet)) list.push(figure("insurance", "Insurance", answer.insurance, answer.insurance > 0));
-    if (offers.evenMoney) list.push(figure("evenMoney", "Even money", answer.evenMoney, answer.evenMoney > answer.declineEvenMoney));
-    // Surrender gives back half for certain. Never marked best: playing on isn't priced at the offers.
-    if (offers.surrender) list.push(figure("surrender", "Surrender", -0.5, false));
-    return { bust, list };
-  }
   const can = { ...handActions(hand, dealer, spotHands(hands, hand.spot), credits, settings), stand: true };
   const legal = TURN.filter(([move]) => can[move] && (move !== "triple" || settings.tripleDown));
-  // The best is marked once every legal move is in (Split comes last).
+  // The best move, known once every legal one is in (Split comes last).
   const top = legal.every(([move]) => move in answer) ? Math.max(...legal.map(([move]) => answer[move])) : null;
+  if (phase === GamePhases.OFFERS) {
+    const list = [];
+    // "decline" is what No thanks is worth, against what the offer is compared with; the better of the two is marked.
+    // Insurance is a side bet: worth taking above 0, and declining it is worth 0. Even money: above what the blackjack is worth played on.
+    const insured = offers.insurance && credits >= insuranceStake(hand.bet);
+    if (insured) list.push(figure("insurance", "Insurance", answer.insurance, answer.insurance > 0));
+    if (offers.evenMoney) {
+      const take = answer.evenMoney > answer.declineEvenMoney;
+      list.push(figure("evenMoney", "Even money", answer.evenMoney, take), figure("decline", "No thanks", answer.declineEvenMoney, !take));
+    } else if (offers.surrender) {
+      // Surrender gives back half for certain. Playing on: a dealer blackjack takes the bet, else the best move after the peek.
+      const on = top === null ? null : (1 - answer.natural) * top - answer.natural;
+      list.push(figure("surrender", "Surrender", -0.5, on !== null && on < -0.5));
+      // beside insurance, No thanks alone would read as what refusing insurance is worth
+      if (on !== null) list.push(figure("decline", offers.insurance ? "Play on" : "No thanks", on, on >= -0.5));
+    } else if (insured) list.push(figure("decline", "No thanks", 0, answer.insurance <= 0));
+    return { bust, list };
+  }
   return { bust, list: legal.filter(([move]) => move in answer).map(([move, label]) => figure(move, label, answer[move], answer[move] === top)) };
 }

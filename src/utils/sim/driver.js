@@ -31,8 +31,10 @@ export function minimumBet({ bet, strategy: { betRamp } }) {
 }
 
 // `params` as cleanParams returns it (sim:check also passes an endless bankroll and more rounds). `basic`: the basic chart, to count in
-// `differences` the decisions where the strategy's chart would answer differently. `onRound(dealt)` after every round.
-// Returns the raw tally; summary.js makes the figures.
+// `differences` the decisions where the strategy's chart would answer differently. `onRound(played)` after every round.
+// Returns the raw tally; summary.js makes the figures. The tally is the session the bankroll paid for, and stops when it goes broke;
+// `full` (and `differences`) is the same run on endless money for all `rounds`, which the expected value is made from. One table plays
+// both until the bankroll first gets in the way of a bet or a move; from that round on the endless one is a table of its own.
 export function playRun(params, { basic, onRound } = {}) {
   const { rules, spots, rounds, bankroll, seed, strategy } = params;
   const counted = !!(strategy.deviations || strategy.betRamp); // only these read the true count
@@ -41,9 +43,11 @@ export function playRun(params, { basic, onRound } = {}) {
   const differences = new Map(); // "cell move basicMove" -> times
   const minBet = minimumBet(params);
   const step = Math.ceil(rounds / SERIES_POINTS);
-  const tally = { rounds: 0, dealt: 0, hands: 0, net: 0, staked: 0, squares: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, drawdown: 0, brokeAt: null, step, series: [], differences };
+  const tally = { rounds: 0, dealt: 0, hands: 0, net: 0, staked: 0, squares: 0, wins: 0, losses: 0, pushes: 0, blackjacks: 0, drawdown: 0, brokeAt: null, step, series: [], differences, full: { rounds: 0, net: 0, squares: 0 } };
   let peak = 0;
   let shoes = 0;
+  let bound; // the round in play: the bankroll may have changed it
+  let found; // the round in play: its differences
   const refill = () => createShoe(rules.deckCount, rules.includeCutCard, mulberry32(shoeSeed(seed, shoes++)));
 
   let s = gameReducer(initialGameState, { type: "SET_SETTING", values: { ...rules, handSpots: spots } });
@@ -59,7 +63,7 @@ export function playRun(params, { basic, onRound } = {}) {
   const differ = (mine, theirs) => {
     if (mine.action === theirs.action) return;
     const key = `${mine.cell} ${mine.action} ${theirs.action}`;
-    differences.set(key, (differences.get(key) ?? 0) + 1);
+    found.push(key);
   };
   // What may still be added to the table: the bankroll less every stake on it.
   const left = (balance) => cents(balance - s.hands.reduce((sum, h) => sum + h.bet + (h.insurance ?? 0), 0));
@@ -69,6 +73,7 @@ export function playRun(params, { basic, onRound } = {}) {
     const hand = s.hands[s.selectedHandIndex];
     const up = s.dealer.cards[0];
     const credits = left(balance);
+    if (credits < hand.bet) bound = true;
     const legal = handActions(hand, s.dealer, spotHands(s.hands, hand.spot), credits, s.settings);
     for (const offer of Object.keys(OFFERS)) {
       if (!s.offers[offer]) continue;
@@ -85,21 +90,21 @@ export function playRun(params, { basic, onRound } = {}) {
     const hand = s.hands[s.selectedHandIndex];
     const up = s.dealer.cards[0];
     const credits = left(balance);
+    if (credits < hand.bet) bound = true;
     const legal = handActions(hand, s.dealer, spotHands(s.hands, hand.spot), credits, s.settings);
     if (basic) differ(recommend(hand, up, legal, own, 0, s.settings), recommend(hand, up, legal, base, 0, s.settings));
     act(MOVES[recommend(hand, up, legal, strategy, trueCount(), s.settings).action], credits);
   }
 
-  while (tally.dealt < rounds) {
-    const balance = cents(bankroll + tally.net);
-    if (balance < cents(minBet * spots)) {
-      tally.brokeAt = tally.dealt;
-      break;
-    }
+  // One round with `balance` to stake, from the table as it stands to the table cleared.
+  function playOne(balance) {
     const wanted = strategy.betRamp ? suggestedBet(strategy.betRamp, trueCount()) : params.bet;
     const satOut = wanted === 0; // dealt, so the count moves, but with no money and not counted
     const bet = satOut ? minBet : Math.min(wanted, MAX_BET, Math.floor(Math.round(balance * 100) / spots) / 100);
     const money = satOut ? Infinity : balance;
+    // A capped bet, or less than a second stake behind each spot (so maybe no insurance at the deal): endless money might play it differently.
+    bound = !satOut && (bet < Math.min(wanted, MAX_BET) || money < cents(2 * bet * spots));
+    found = [];
 
     s = gameReducer(s, { type: "ADD_BET", spots: [bet, bet, bet], credits: money });
     act("DEAL", cents(money - cents(bet * spots)));
@@ -110,14 +115,25 @@ export function playRun(params, { basic, onRound } = {}) {
       else playHand(money);
     }
 
+    const round = { satOut, bet, hands: s.hands, net: satOut ? 0 : roundNet(s.hands), bound, found };
+    // FINISH_RESULTS and CONTINUE are left out: they only add the settle's credit event, the round summary and the session accuracy
+    // (a chart for each decision: most of a run's time). END_ROUND clears the table from RESULTS just the same.
+    s = gameReducer(s, { type: "END_ROUND", shoe: s.cutCardFound ? refill() : undefined, credits: 0 });
+    // The table is clear, so no seen card can be counted again (runningCount stays). The reducer searches these for every card:
+    // kept for a whole shoe, that was half of a run.
+    s = { ...s, seenIds: [], seenValues: [] };
+    return round;
+  }
+
+  // The session as played: the money, and the rounds it paid for.
+  function record({ satOut, bet, hands, net }) {
     tally.dealt += 1;
     if (!satOut) {
-      const net = roundNet(s.hands);
       tally.rounds += 1;
       tally.net = cents(tally.net + net);
       tally.squares += net * net;
       tally.staked = cents(tally.staked + bet * spots);
-      for (const h of s.hands) {
+      for (const h of hands) {
         tally.hands += 1;
         if (h.result === HandResult.WIN) tally.wins += 1;
         else if (h.result === HandResult.PUSH) tally.pushes += 1;
@@ -128,13 +144,39 @@ export function playRun(params, { basic, onRound } = {}) {
       tally.drawdown = Math.max(tally.drawdown, cents(peak - tally.net));
     }
     if (tally.dealt % step === 0) tally.series.push(Math.round(tally.net));
-    onRound?.(tally.dealt);
-    // FINISH_RESULTS and CONTINUE are left out: they only add the settle's credit event, the round summary and the session accuracy
-    // (a chart for each decision: most of a run's time). END_ROUND clears the table from RESULTS just the same.
-    s = gameReducer(s, { type: "END_ROUND", shoe: s.cutCardFound ? refill() : undefined, credits: 0 });
-    // The table is clear, so no seen card can be counted again (runningCount stays). The reducer searches these for every card:
-    // kept for a whole shoe, that was half of a run.
-    s = { ...s, seenIds: [], seenValues: [] };
+  }
+
+  // The strategy, whatever the bankroll: the expected value's samples.
+  function sample({ satOut, net, found: keys }) {
+    for (const key of keys) differences.set(key, (differences.get(key) ?? 0) + 1);
+    if (satOut) return;
+    tally.full.rounds += 1;
+    tally.full.net = cents(tally.full.net + net);
+    tally.full.squares += net * net;
+  }
+
+  let endless = null; // [state, shoes taken] of the endless table, once it is not the session's
+  for (let i = 0; i < rounds; i++) {
+    const balance = cents(bankroll + tally.net);
+    if (tally.brokeAt === null && balance < cents(minBet * spots)) {
+      tally.brokeAt = i;
+      endless ??= [s, shoes];
+    }
+    if (tally.brokeAt === null) {
+      const before = [s, shoes];
+      const round = playOne(balance);
+      record(round);
+      if (round.bound) endless ??= before;
+      if (!endless) sample(round);
+    }
+    if (endless) {
+      const session = [s, shoes];
+      [s, shoes] = endless;
+      sample(playOne(Infinity));
+      endless = [s, shoes];
+      [s, shoes] = session;
+    }
+    onRound?.(i + 1);
   }
   if (tally.dealt % step !== 0) tally.series.push(Math.round(tally.net)); // the run stopped between two points
   return tally;
