@@ -42,8 +42,8 @@ test('split, one at a time: the second hand holds one card until the first is fi
 
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toEqual([
-    { amount: 10, newRound: true, requestId: expect.any(String) },
-    { amount: 10, newRound: false, requestId: expect.any(String) }, // the split stake, taken at the split
+    { amount: 10, newRound: true, requestId: expect.any(String), roundId: expect.any(String) },
+    { amount: 10, newRound: false, requestId: expect.any(String), roundId: expect.any(String) }, // the split stake, taken at the split
   ]);
   expect(api.settles).toEqual([settleBody(0)]);
 });

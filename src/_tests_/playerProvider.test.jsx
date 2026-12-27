@@ -206,7 +206,7 @@ describe("credits", () => {
     expect(ctx.getCredits()).toBe(990);
     await settleQueue();
 
-    expect(engine.placeBet).toHaveBeenCalledWith(10, true, expect.stringMatching(UUID));
+    expect(engine.placeBet).toHaveBeenCalledWith(10, true, expect.stringMatching(UUID), expect.stringMatching(UUID));
     expect(ctx.player.credits).toBe(990);
     expect(report).toHaveBeenCalledOnce();
     expect(report).toHaveBeenCalledWith(2, "confirmed");
@@ -222,7 +222,7 @@ describe("credits", () => {
     expect(ctx.creditChange.delta).toBe(-10);
     await settleQueue();
 
-    expect(engine.placeBet).toHaveBeenCalledWith(10, false, expect.stringMatching(UUID));
+    expect(engine.placeBet).toHaveBeenCalledWith(10, false, expect.stringMatching(UUID), undefined);
     expect(ctx.player.credits).toBe(980);
     expect(report).toHaveBeenCalledWith(4, "confirmed");
   });
@@ -244,7 +244,7 @@ describe("credits", () => {
     await act(async () => { bet.resolve({ credits: 990, openStake: 10 }); });
     await settleQueue();
 
-    expect(engine.settleRound).toHaveBeenCalledWith(25, expect.stringMatching(UUID), undefined); // no summary on the event, none sent
+    expect(engine.settleRound).toHaveBeenCalledWith(25, expect.stringMatching(UUID), undefined, expect.stringMatching(UUID)); // no summary on the event, none sent
     expect(ctx.player.credits).toBe(1010); // server 1015 - 5 still on the table
   });
 
@@ -1318,7 +1318,7 @@ describe("insurance bets in the ledger (#91)", () => {
   });
   afterEach(() => error.mockRestore());
 
-  it("is sent as an ordinary bet: the amount, newRound false and a requestId, and nothing else (the API has no side field)", async () => {
+  it("is sent as an ordinary bet: the amount, newRound false, a requestId and the roundId, and nothing else (the API has no side field)", async () => {
     const { ctx } = await signedIn();
     engine.placeBet.mockResolvedValueOnce({ credits: 990 }).mockResolvedValueOnce({ credits: 985 });
     const report = vi.fn();
@@ -1328,8 +1328,8 @@ describe("insurance bets in the ledger (#91)", () => {
     expect(ctx.getCredits()).toBe(985); // taken at once, before the server has answered
     await tick(0);
 
-    expect(engine.placeBet.mock.calls.map((call) => call.length)).toEqual([3, 3]);
-    expect(engine.placeBet.mock.calls[1]).toEqual([5, false, expect.stringMatching(UUID)]);
+    expect(engine.placeBet.mock.calls.map((call) => call.length)).toEqual([4, 4]);
+    expect(engine.placeBet.mock.calls[1]).toEqual([5, false, expect.stringMatching(UUID), engine.placeBet.mock.calls[0][3]]);
     expect(engine.placeBet.mock.calls[1][2]).not.toBe(engine.placeBet.mock.calls[0][2]);
     expect(report.mock.calls).toEqual([[2, "confirmed"]]);
     expect(ctx.player.credits).toBe(985);
@@ -1870,6 +1870,6 @@ describe("the round summary on a settle event (#3)", () => {
     engine.settleRound.mockResolvedValue({ credits: 1020 });
     act(() => ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 20, round: { v: 1, shoeSeq: 3 } }, vi.fn()));
     await settleQueue();
-    expect(engine.settleRound.mock.calls).toEqual([[20, expect.stringMatching(UUID), { v: 1, shoeId: expect.stringMatching(/^[0-9a-f-]{36}:3$/) }]]);
+    expect(engine.settleRound.mock.calls).toEqual([[20, expect.stringMatching(UUID), { v: 1, shoeId: expect.stringMatching(/^[0-9a-f-]{36}:3$/) }, undefined]]);
   });
 });

@@ -33,7 +33,7 @@ test('a tap selects a chip, a tap on the circle bets it: nothing is bet until th
 
   await key(page, 'Deal').click();
   await expect.poll(() => api.bets.length).toBe(1);
-  expect(api.bets).toEqual([{ amount: 30, newRound: true, requestId: expect.stringMatching(V4) }]);
+  expect(api.bets).toEqual([{ amount: 30, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) }]);
 });
 
 test('a double tap (a double click) on a chip selects it and bets it once', async ({ page }) => {

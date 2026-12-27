@@ -21,8 +21,8 @@ test('auto deal continues, rebets and deals the next round with no click (#88)',
   await expect.poll(() => api.bets.length, { timeout: 30_000 }).toBe(2);
   expect(api.settles).toHaveLength(1);
   expect(api.bets).toEqual([
-    { amount: 10, newRound: true, requestId: expect.stringMatching(V4) },
-    { amount: 10, newRound: true, requestId: expect.stringMatching(V4) },
+    { amount: 10, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) },
+    { amount: 10, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) },
   ]);
   expect(api.bets[1].requestId).not.toBe(api.bets[0].requestId);
   await expect(page.getByRole('button', { name: 'Hit' })).toBeEnabled({ timeout: 15_000 }); // round 2 is on the table, on the player's turn
