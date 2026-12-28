@@ -2,9 +2,9 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import FigureText from "../FigureText/FigureText";
 import "./TipLine.css";
 
-// Coach's "why": a text button and a bubble. Focus goes into the bubble so it is read; Escape, a tap outside or focus moving elsewhere closes it. It is not a
+// The tip's "i": a button and a bubble. Focus goes into the bubble so it is read; Escape, a tap outside or focus moving elsewhere closes it. It is not a
 // dialog, which would stop the dock's keys (OPEN_LAYER). Its parent remounts it when the advice changes, so it closes then too.
-function Why({ text, more }) {
+function Why({ text, name }) {
   const [open, setOpen] = useState(false);
   const button = useRef(null);
   const bubble = useRef(null);
@@ -25,24 +25,31 @@ function Why({ text, more }) {
   const onBlur = (e) => { if (e.relatedTarget && e.relatedTarget !== button.current && e.relatedTarget !== bubble.current) setOpen(false); };
   return (
     <>
-      <button ref={button} type="button" className="why" aria-expanded={open} onClick={() => setOpen((o) => !o)} onBlur={onBlur}>why{more && <span className="why-more">{more}</span>}</button>
+      <button ref={button} type="button" className="why" aria-label={name} aria-expanded={open} onClick={() => setOpen((o) => !o)} onBlur={onBlur}><span aria-hidden="true">i</span></button>
       {open && <div ref={bubble} className="why-pop" role="note" tabIndex={-1} onBlur={onBlur}>{text}</div>}
     </>
   );
 }
 
-// The tip slot above the dock (#3): `tip` is utils/strategy/advice.js `tipFor`, or empty words with only Show odds on. null (both off) is 0 px
-// with nothing in it; else it keeps one height for the whole session, so nothing moves between hands.
-// `odds` (#15, utils/odds/view.js): the dealer's bust chance, and each move's figure for the screens whose keys have no room for it (TipLine.css).
+// The "b" beside a Coach tip, only where the strategy is not basic strategy alone: blue and grey, and said in words.
+const B_WORDS = { same: "Same as basic strategy", differs: "Not what basic strategy says" };
+
+// The tip slot above the dock (#3, #252): `tip` is utils/strategy/advice.js `tipFor`, or empty words with only Show odds on. null (both off) is
+// 0 px with nothing in it; else it keeps one height for the whole session, so nothing moves between hands. Left to right: the "b", the tip,
+// the "i", its one label; the dealer's bust chance at the far right.
+// `odds` (#15, utils/odds/view.js): the bust chance, and each move's figure for the screens whose keys have no room for it (TipLine.css).
 export default function TipLine({ tip, odds }) {
   if (!tip) return <div className="tip-line" />;
   const figures = odds?.list ?? [];
   return (
-    <div className={`tip-line on${odds ? " odds" : ""}${figures.length ? " figs" : ""}`}>
+    <div className={`tip-line on${odds ? " odds" : ""}${figures.length ? " figs" : ""}${tip.why || odds ? " play" : ""}`}>
       <span className="tip-words">
-        <span className={`tip-text${tip.why ? " said" : ""}`}>{tip.text}</span>
-        {/* `more` shows only at 320 px (TipLine.css); six figures leave no room for the words without a third line */}
-        {tip.why && <Why key={tip.key} text={tip.why} more={figures.length >= 6 ? "?" : figures.length > 0 && " this move"} />}
+        <span className="tip-tip" data-coach={tip.label !== undefined || undefined}>
+          {tip.b && <span className={`tip-b ${tip.b}`}><span aria-hidden="true">b</span><span className="sr-only">{B_WORDS[tip.b]}</span></span>}
+          <span className="tip-text">{tip.text}</span>
+          {tip.why && <Why key={tip.key} text={tip.why} name={tip.whyName} />}
+          {tip.label && <span className={`tip-label ${tip.label.kind}`}>{tip.label.text}</span>}
+        </span>
         {odds?.bust && <span className="tip-bust">{odds.bust}</span>}
         {figures.length > 0 && (
           <span className="tip-figs">

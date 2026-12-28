@@ -1,12 +1,17 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, VEGAS } from './fixtures';
 import { expectNoSeriousA11y } from './a11y';
 
-// Strategy help (#3): the tip line, Coach's ring and Check's miss, in a real browser. Seeds as in smoke.spec.js (Vegas, 6 decks, H17, US peek):
+// Strategy help (#3, #252): the tip line, Coach's underline and Check's miss, in a real browser. Seeds as in smoke.spec.js (Vegas, 6 decks, H17, US peek):
 //   183: king of diamonds + 4 of clubs (14) against a 6; Hit draws the 5 of hearts (19); the dealer makes 19 (a push).
 //   207: 10 of clubs + 6 of diamonds (16) against an ace, a dealer blackjack: insurance is offered.
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
 const line = (page) => page.locator('.tip-line .tip-text');
 const height = async (locator) => (await locator.boundingBox())?.height ?? 0;
+// Coach's line on a key: a background strip along its bottom, or null where the key has none.
+const underline = (key) => key.evaluate((el) => {
+  const s = getComputedStyle(el);
+  return s.backgroundImage.startsWith('linear-gradient') ? { height: s.backgroundSize.split(' ').at(-1), position: s.backgroundPosition } : null;
+});
 
 async function sit(page, help, { seed = 183, ...settings } = {}) {
   const api = await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, strategyHelp: help, ...settings } });
@@ -44,7 +49,7 @@ test('Strategy help is off until picked in Settings; saved, it brings the line t
   expect(await height(page.locator('.tip-line'))).toBe(page.viewportSize().height <= 520 ? 24 : 28);
 });
 
-test('Coach: the line, the ring on the key and the why; the line keeps its height between hands (#3)', async ({ page }) => {
+test('Coach: the line, the underline on the key and the why; the line keeps its height between hands (#3, #252)', async ({ page }) => {
   await sit(page, 'coach');
   const dock = page.locator('.dock');
   const tall = await height(page.locator('.tip-line'));
@@ -52,16 +57,19 @@ test('Coach: the line, the ring on the key and the why; the line keeps its heigh
   await expect(line(page)).toHaveText(''); // no decision yet
 
   await deal(page);
-  await expect(line(page)).toHaveText('Stand · hard 14 vs 6', { timeout: 15_000 });
+  await expect(line(page)).toHaveText('Stand', { timeout: 15_000 });
   const stay = btn(page, 'Stay');
   await expect(stay).toHaveClass(/\brec\b/);
   await expect(stay).toHaveAccessibleDescription('Recommended');
-  expect(await stay.evaluate((el) => getComputedStyle(el, '::after').borderTopStyle), 'the ring is drawn').toBe('dashed');
+  expect(await underline(stay), 'the line is drawn').toMatchObject({ height: '3px' });
+  expect(await underline(btn(page, 'Hit')), 'and on no other key').toBeNull();
+  await expect(page.locator('.tip-b, .tip-label')).toHaveCount(0); // basic strategy itself: no "b", no label
   await expect(page.locator('.key.rec')).toHaveCount(1);
   await expect(page.locator('[aria-live]')).toHaveCount(1);
   await expectNoSeriousA11y(page, 'Coach on your turn');
 
-  const why = btn(page, 'why');
+  const why = btn(page, 'Why this move');
+  await expect(why).toHaveText('i');
   const reason = page.getByRole('note');
   await why.click();
   await expect(reason).toHaveText('The dealer\'s 6 busts often, so don\'t risk busting first.');
@@ -89,7 +97,7 @@ test('Coach: the line, the ring on the key and the why; the line keeps its heigh
   expect(await dock.boundingBox()).toEqual(dockAt);
 });
 
-test('Coach at the offers says the answer and rings No thanks (#3)', async ({ page }) => {
+test('Coach at the offers says the answer and underlines No thanks (#3, #252)', async ({ page }) => {
   await sit(page, 'coach', { seed: 207 });
   await deal(page);
   await expect(line(page)).toHaveText('No insurance', { timeout: 15_000 });
@@ -97,6 +105,7 @@ test('Coach at the offers says the answer and rings No thanks (#3)', async ({ pa
   await expect(none).toHaveClass(/\brec\b/);
   await expect(none).toHaveAccessibleDescription('Recommended');
   await expect(page.locator('.key.rec')).toHaveCount(1);
+  expect(await underline(none)).toMatchObject({ height: '3px' });
   await expectNoSeriousA11y(page, 'Coach at the offers');
 });
 
@@ -119,16 +128,17 @@ test('Check: quiet until a move differs, then the line says what the strategy wa
   await expect(line(page)).toHaveText('Session 50% · 1 miss');
 });
 
-test('the open table menu lies over the tip line, and the why button keeps a 44 px hit area over the dock (#3)', async ({ page }) => {
+test('the open table menu lies over the tip line, and the "i" keeps a 44 px hit area over the dock (#3, #252)', async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 }); // a short screen: the menu reaches past the tip line
   await sit(page, 'coach');
   await deal(page);
-  const why = btn(page, 'why');
+  const why = btn(page, 'Why this move');
   await expect(why).toBeVisible({ timeout: 15_000 });
   const b = await why.boundingBox();
-  const middle = b.y + b.height / 2;
-  const ends = await why.evaluate((el, { x, ys }) => ys.map((y) => document.elementFromPoint(x, y) === el), { x: b.x + b.width / 2, ys: [middle - 27, middle + 15] });
-  expect(ends, 'both ends of the 44 px hit area').toEqual([true, true]);
+  const [cx, cy] = [b.x + b.width / 2, b.y + b.height / 2];
+  // 44 x 44 px, mostly above the circle: four points 43 px apart down and across it
+  const hit = await why.evaluate((el, points) => points.map(([x, y]) => el.contains(document.elementFromPoint(x, y))), [[cx, cy - 31], [cx, cy + 11], [cx - 21, cy - 9], [cx + 21, cy - 9]]);
+  expect(hit, 'the ends of the 44 px hit area').toEqual([true, true, true, true]);
 
   await btn(page, 'Menu').click();
   const tip = await page.locator('.tip-line').boundingBox();
@@ -139,22 +149,30 @@ test('the open table menu lies over the tip line, and the why button keeps a 44 
   expect(inMenu, 'the menu, not the tip line, takes a tap at the line\'s height').toBe(true);
 });
 
-// The longest wordings (spot, strategy name, move, hand, a big ramp and count) must show whole on the narrowest screen.
-const LONGEST = [
-  'Spot 3: Basic + deviations: Surrender · pair of 8s vs 10',
-  'Spot 3: Basic + deviations: Split · pair of aces vs 10',
-  'Spot 3: Basic + deviations: Take even money',
-  'Spot 3: Basic strategy: Double · soft 18 vs 6',
-  'Session 92% · 13 misses · Suggested $200 · TC +10',
-  'Session 100% · 0 misses · Suggested $99,899,001 per spot · TC +10',
-  'Spot 1: Take insurance · Surrender',
-];
-test('the longest tip lines are not cut at 320 px (#3)', async ({ page }) => {
+// The longest wordings each kind of help can write (spot, strategy name, move, hand, a big ramp and count) must show whole on the narrowest
+// screen. Check names the hand, and a player's own strategy by 13 of its letters; Coach names only the moves (#252).
+const LONGEST = {
+  check: [
+    'Spot 3: Basic + deviations: Surrender · pair of 8s vs 10',
+    'Spot 3: Basic + deviations: Split · pair of aces vs 10',
+    'Spot 3: Basic + deviations: Take even money',
+    'Spot 3: Basic strategy: Double · soft 18 vs 6',
+    'Spot 3: WWWWWWWWWWWWW…: Surrender · pair of aces vs 10',
+    'Session 92% · 13 misses',
+  ],
+  coach: [
+    'Spot 3: No insurance · No surrender',
+    'Spot 3: No even money · No surrender',
+    'Session 92% · 13 misses · Suggested $200 · TC +10',
+    'Session 100% · 0 misses · Suggested $99,899,001 per spot · TC +10',
+  ],
+};
+for (const help of ['check', 'coach']) test(`the longest ${help} tip lines are not cut at 320 px (#3)`, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await sit(page, 'coach');
+  await sit(page, help);
   await page.evaluate(() => document.fonts.ready);
   const cut = [];
-  for (const text of LONGEST) {
+  for (const text of LONGEST[help]) {
     // one line or two (#250): nothing past its sides, and no third line past the tip line's height
     const over = await line(page).evaluate((el, words) => { el.textContent = words; return Math.max(el.scrollWidth - el.clientWidth, el.offsetHeight - el.closest('.tip-line').clientHeight); }, text);
     if (over > 0) cut.push(`${text} (${over} px)`);
@@ -193,10 +211,15 @@ test('a new strategy, saved and picked, is what Coach plays; it survives a reloa
   await btn(page, 'Table').click();
   await expect(line(page)).toHaveText('Suggested $10 · TC 0'); // its own ramp
   await deal(page);
-  await expect(line(page)).toHaveText('Hit · hard 14 vs 6', { timeout: 15_000 });
+  await expect(line(page)).toHaveText('Hit', { timeout: 15_000 });
   await expect(btn(page, 'Hit')).toHaveClass(/\brec\b/);
-  await btn(page, 'why').click();
-  await expect(page.getByRole('note')).toHaveText('Your own strategy says this; basic strategy would stand.');
+  // its own play: a grey "b", said in words, and the label that says why it is grey
+  await expect(page.locator('.tip-b')).toHaveClass(/\bdiffers\b/);
+  await expect(page.locator('.tip-b .sr-only')).toHaveText('Not what basic strategy says');
+  await expect(page.locator('.tip-label')).toHaveText('Your rule');
+  await expectNoSeriousA11y(page, 'Coach, a play of the player\'s own');
+  await btn(page, 'Why this move').click();
+  await expect(page.getByRole('note')).toHaveText('Your own chart says to hit here. Basic strategy would stand.');
   await page.keyboard.press('Escape');
   await btn(page, 'Stay').click();
   await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
@@ -317,3 +340,160 @@ test('an edit survives a session that expires on Save: signing in again as the s
   expect(api.strategyPuts[0]).toMatchObject({ id: mine.id, body: { name: 'Renamed while expired' } });
   await expect(page.getByRole('button', { name: /^Strategy/ })).not.toContainText('unsaved changes');
 });
+
+// ---- #252: the two ways Coach marks its move, and the tip bar's colours ----
+test('Suggested move: dimmed but focusable without Coach; "Tip bar only", saved, leaves the keys unmarked (#252)', async ({ page }) => {
+  const api = await sit(page, 'off');
+  await btn(page, 'Settings').click();
+  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  const hint = page.getByRole('radiogroup', { name: 'Suggested move' });
+  const tipbar = hint.getByRole('radio', { name: 'Tip bar only' });
+  await expect(tipbar).toHaveAttribute('aria-disabled', 'true');
+  await tipbar.focus();
+  await expect(tipbar).toBeFocused();
+  await tipbar.click({ force: true }); // aria-disabled: a tap changes nothing
+  await expect(hint.getByRole('radio', { name: 'Underline' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('#nt-moveHint')).toHaveText('Only with Coach, which shows the move before you play.');
+  await expectNoSeriousA11y(page, 'settings, Suggested move dimmed');
+
+  await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
+  await expect(tipbar).not.toHaveAttribute('aria-disabled', 'true');
+  await tipbar.click();
+  await expect(page.locator('#nt-moveHint')).toHaveText('Nothing on the buttons; the tip bar says it.');
+  for (const box of await hint.getByRole('radio').evaluateAll((list) => list.map((el) => el.getBoundingClientRect().toJSON()))) {
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.right).toBeLessThanOrEqual(page.viewportSize().width);
+  }
+  await expectNoSeriousA11y(page, 'settings, Suggested move picked');
+  await btn(page, 'Save changes').click();
+  await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyHelp: 'coach', moveHint: 'tipbar' });
+  await btn(page, 'Table').click();
+  await deal(page);
+  await expect(line(page)).toHaveText('Stand', { timeout: 15_000 });
+  await expect(btn(page, 'Stay')).toBeEnabled();
+  await expect(page.locator('.key.rec')).toHaveCount(0);
+  await expect(btn(page, 'Stay')).toHaveAccessibleDescription('');
+  expect(await underline(btn(page, 'Stay'))).toBeNull();
+});
+
+// The line's colour against the key just beside it, and the "b" and labels against the tip bar, as painted: the ancestors' backgrounds are
+// laid over each other on a canvas, so see-through tints count. axe does not judge a line (3:1 for a mark, 4.5:1 for words).
+const contrast = (locator, what) => locator.evaluate((el, what) => {
+  const c = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  const paint = (colour) => { c.fillStyle = colour; c.fillRect(0, 0, 1, 1); };
+  const read = () => [...c.getImageData(0, 0, 1, 1).data].slice(0, 3);
+  const chain = [];
+  for (let e = el; e; e = e.parentElement) chain.unshift(getComputedStyle(e).backgroundColor);
+  paint('#000');
+  chain.forEach(paint);
+  const under = read();
+  const style = getComputedStyle(el);
+  const line = style.getPropertyValue('--line-ink').trim();
+  paint(what === 'line' ? (line.toLowerCase() === 'currentcolor' ? style.color : line) : style.color);
+  const over = read();
+  const light = (rgb) => rgb.map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [a, b] = [light(over), light(under)].sort((x, y) => y - x);
+  return (a + 0.05) / (b + 0.05);
+}, what);
+const FELTS = ['green', 'blue', 'red'];
+const inEveryFelt = async (page, fn) => {
+  for (const felt of FELTS) {
+    await page.locator('html').evaluate((el, to) => { el.dataset.felt = to; }, felt);
+    await fn(felt);
+  }
+};
+
+for (const mode of ['dark', 'light']) {
+  test(`the underline reads on every kind of key, in every felt, ${mode} (#252)`, async ({ page }) => {
+    const marked = page.locator('.key.rec');
+    const check = async (label) => {
+      await expect(marked).toHaveCount(1);
+      await inEveryFelt(page, async (felt) => {
+        await page.mouse.move(2, 2); // no hover
+        await expect.poll(() => contrast(marked, 'line'), `${mode} ${felt} ${label}`).toBeGreaterThanOrEqual(3);
+      });
+    };
+    await sit(page, 'coach', { mode });
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    await deal(page);
+    await expect(btn(page, 'Stay')).toBeEnabled({ timeout: 15_000 });
+    await check('Stay');
+    await expectNoSeriousA11y(page, `underline, ${mode}`);
+  });
+
+  for (const { seed, settings, label } of [
+    { seed: 207, settings: {}, label: 'No thanks' },
+    { seed: 207, settings: { surrender: 'early' }, label: 'the Surrender offer' },
+    { seed: 1522024, settings: {}, label: 'Split' },
+  ]) {
+    test(`the underline on ${label} reads in every felt, ${mode} (#252)`, async ({ page }) => {
+      await sit(page, 'coach', { seed, mode, ...settings });
+      await deal(page);
+      await expect(page.locator('.key.rec')).toHaveCount(1, { timeout: 15_000 });
+      await expect(page.locator('.key.rec')).not.toHaveAttribute('aria-disabled', 'true');
+      await inEveryFelt(page, async (felt) => {
+        await page.mouse.move(2, 2);
+        await expect.poll(() => contrast(page.locator('.key.rec'), 'line'), `${mode} ${felt}`).toBeGreaterThanOrEqual(3);
+      });
+    });
+  }
+
+  test(`the "b", both ways, and every label pass contrast in every felt, ${mode} (#252)`, async ({ page }) => {
+    await sit(page, 'coach', { mode, strategyId: 'basic-dev' });
+    await deal(page);
+    const b = page.locator('.tip-b');
+    await expect(b).toHaveClass(/\bsame\b/, { timeout: 15_000 });
+    await expect(b.locator('.sr-only')).toHaveText('Same as basic strategy');
+    await expect(page.locator('.tip-label')).toHaveCount(0);
+    await inEveryFelt(page, async (felt) => {
+      await expectNoSeriousA11y(page, `tip bar, blue b, ${mode} ${felt}`);
+      expect(await contrast(b, 'words'), `blue b ${felt}`).toBeGreaterThanOrEqual(4.5);
+      // the other states wear the same markup: the classes and words are set on the real pieces to measure their colours
+      await b.evaluate((el) => { el.className = 'tip-b differs'; });
+      expect(await contrast(b, 'words'), `grey b ${felt}`).toBeGreaterThanOrEqual(4.5);
+      for (const [kind, words] of [['count', 'Count +4'], ['rule', 'Your rule'], ['blocked', "Can't double"], ['close', 'Close call']]) {
+        await page.locator('.tip-tip').evaluate((el, { kind, words }) => el.insertAdjacentHTML('beforeend', `<span class="tip-label ${kind}">${words}</span>`), { kind, words });
+        expect(await contrast(page.locator('.tip-label'), 'words'), `${kind} label ${felt}`).toBeGreaterThanOrEqual(4.5);
+        await expectNoSeriousA11y(page, `tip bar, grey b and ${kind}, ${mode} ${felt}`);
+        await page.locator('.tip-label').evaluate((el) => el.remove());
+      }
+      await b.evaluate((el) => { el.className = 'tip-b same'; });
+    });
+  });
+}
+
+// Real offer answers, with their label, on the narrow phones: the words take two 12 px lines at most and stay inside the bar (#250, #252).
+// Seeds: 8956 three spots against an ace with a player's own chart ("Your rule"); 407 and 60 basic strategy where the odds make it a "Close call".
+const all = (letter) => ({ id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'Mine', chart: letter.repeat(340), deviations: false, betRamp: null });
+const ASKED = [
+  { name: 'own chart, surrender all', seed: 8956, spots: 3, chart: all('R'), labelled: 2 }, // spot 1 is basic strategy's own answer
+  { name: 'own chart, hit all', seed: 8956, spots: 3, chart: all('H') },
+  { name: 'basic, one close spot', seed: 407, spots: 1 },
+  { name: 'basic, three spots, a close one', seed: 60, spots: 3 },
+];
+for (const [width, height_] of [[320, 568], [360, 640], [390, 844], [430, 932]]) for (const { name, seed, spots, chart, labelled = 1 } of ASKED) {
+  test(`at ${width}x${height_}, ${name}: the offer words and label stay inside the tip bar (#252)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: height_ });
+    await stubApi(page, { startCredits: 5000, settings: { ...VEGAS, playTimeout: 250, strategyHelp: 'coach', showOdds: true, surrender: 'early', handSpots: spots, ...(chart && { strategyId: chart.id }) }, strategies: chart ? [chart] : [] });
+    await seedRandom(page, seed);
+    await login(page);
+    await btn(page, '$25 chip').click();
+    for (let n = 1; n <= spots; n++) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();
+    await btn(page, 'Deal').click();
+    const none = page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^No thanks/ });
+    for (let n = 1; n <= spots; n++) {
+      if (spots > 1) await expect(line(page)).toContainText(`Spot ${n}:`, { timeout: 15_000 });
+      await expect(none).toBeEnabled({ timeout: 15_000 });
+      await expect(page.locator('.tip-bust')).toBeVisible(); // the figures are in, and with them any label they bring
+      await page.evaluate(() => document.fonts.ready);
+      // one spot is known to have a label; on a pair the "Close call" one comes with Split's figure, after the bust chance
+      if (n === labelled) await expect(page.locator('.tip-label')).toBeVisible();
+      const [bar, words] = [await page.locator('.tip-line').boundingBox(), await page.locator('.tip-tip').boundingBox()];
+      const said = `spot ${n}: "${await page.locator('.tip-tip').textContent()}"`;
+      expect.soft(words.height, `${said}: two lines at most`).toBeLessThanOrEqual(26);
+      expect.soft(words.y, `${said}: inside the top`).toBeGreaterThanOrEqual(bar.y - 1);
+      expect.soft(words.y + words.height, `${said}: inside the bottom`).toBeLessThanOrEqual(bar.y + bar.height + 1);
+      await none.click();
+    }
+  });
+}

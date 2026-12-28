@@ -8,7 +8,7 @@ import { useSections } from "../hooks/useSections";
 import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
-import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, STRATEGY_HELP, CURRENCIES, oddsNote, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
+import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, MOVE_HINTS, MOVE_HINTS_OFF, STRATEGY_HELP, CURRENCIES, oddsNote, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { rulePresetOf } from "../utils/rulePresets";
 import { houseEdge, formatEdge } from "../utils/houseEdge";
 import { SPEED_STOPS, posToMs, msToPos, speedName, speedText } from "../utils/gameSpeed";
@@ -36,7 +36,7 @@ const PROFILE = ["userName", "email", "firstName", "lastName"];
 const IDENTITY = ["userName", "email"]; // changing one needs the current password
 const WRONG_PASSWORD = "Incorrect password."; // the API's words, for a wrong password and a lockout alike
 const PROFILE_FIELDS = { userName: ["Username", "username"], email: ["Email", "email"], firstName: ["First name", "given-name"], lastName: ["Last name", "family-name"] };
-const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "strategyId", "showOdds"];
+const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "moveHint", "strategyId", "showOdds"];
 const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
@@ -271,6 +271,13 @@ export default function Settings() {
           </Row>
           <Row id="strategyHelp" label={text("strategyHelp").label} hint={text("strategyHelp").hint} note={hintOf(STRATEGY_HELP, draft.strategyHelp)}>
             {STRATEGY_HELP.map(({ value, label }) => <Radio key={value} checked={draft.strategyHelp === value} data-pick-help={value} onClick={() => edit({ strategyHelp: value })}><span>{label}</span></Radio>)}
+          </Row>
+          {/* only Coach shows a move before you play: otherwise the choice is kept, dimmed but focusable, and says why */}
+          <Row id="moveHint" label={text("moveHint").label} hint={text("moveHint").hint} note={draft.strategyHelp === "coach" ? hintOf(MOVE_HINTS, draft.moveHint) : MOVE_HINTS_OFF}>
+            {MOVE_HINTS.map(({ value, label }) => {
+              const off = draft.strategyHelp !== "coach";
+              return <Radio key={value} checked={draft.moveHint === value} aria-disabled={off || undefined} data-pick-hint={value} onClick={() => !off && edit({ moveHint: value })}><span>{label}</span></Radio>;
+            })}
           </Row>
           <StrategyPicker value={draft.strategyId} onPick={(strategyId) => edit({ strategyId })} />
           <Switch id="showOdds" label={text("showOdds").label} hint={text("showOdds").hint} note={oddsNote(draft.showOdds)} checked={draft.showOdds} onChange={(v) => edit({ showOdds: v })} />

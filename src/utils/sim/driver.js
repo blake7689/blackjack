@@ -54,7 +54,7 @@ export function playRun(params, { basic, onRound } = {}) {
   s = gameReducer(s, { type: "START_GAME", shoe: refill() });
 
   const act = (type, credits) => {
-    const next = gameReducer(s, { type, refill, credits, handIdx: s.selectedHandIndex });
+    const next = gameReducer(s, { type, refill, credits, handIdx: s.selectedHandIndex, simulated: true });
     if (next === s) throw new Error(`The simulator's ${type} did nothing in phase ${s.phase}`); // rather than loop for ever
     s = next;
     while (s.pendingBets.length) s = gameReducer(s, { type: "BET_CONFIRMED", seq: s.pendingBets[0].seq });

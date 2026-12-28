@@ -1,18 +1,17 @@
-// What "No thanks" / "Play on" is worth at an early surrender offer (#15, #238), checked against a second calculator written here: it shares
+// What "No thanks" / "Play on" is worth at an early surrender offer (#15, #238) and the chance of winning it shows (#252), checked against a second calculator written here: it shares
 // nothing with utils/odds. It deals every hole card that is not a blackjack, draws without replacement, and lets the player hit, stand or
-// double knowing only that there is no blackjack. Playing on then loses the bet to a blackjack, else gets that best move.
-import { describe, it, expect, vi, afterEach } from "vitest";
+// double knowing only that there is no blackjack. Playing on then loses the bet to a blackjack, else gets that best move (the best by average
+// return), whose chance of winning is what shows.
+import { describe, it, expect } from "vitest";
 import { composition, handOdds, card } from "../odds/odds";
-import { oddsRequest, oddsView, centsText } from "../odds/view";
-import { analyse } from "../odds/analysis";
+import { oddsRequest, oddsView, percent } from "../odds/view";
 import { recommendOffer, STRATEGIES } from "../strategy/recommend";
 import { handActions } from "../blackjackLogic";
 import { gameReducer, initialGameState } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
 import { GamePhases } from "../constants/gamePhases";
 import { stackedShoe, outOfCards, confirmBets } from "./stackedShoe";
-
-afterEach(() => vi.useRealTimers());
+import { answered } from "./askOdds";
 
 const value = (code) => (code === "A" ? 11 : "KQJ".includes(code) ? 10 : Number(code));
 
@@ -28,19 +27,21 @@ function independent(up, mine, deckCount, hitsSoft17, seen) {
   const size = () => values.reduce((n, v) => n + counts[v], 0);
   const without = (v, fn) => { counts[v] -= 1; const out = fn(); counts[v] += 1; return out; };
 
-  // The dealer's expected result against the player's `t`, drawing from what is left: +1 the player wins.
+  // Outcomes are { ev, win }: the average result (+1 the player wins, -1 loses) and the chance of winning (a push is not a win).
+  const lost = { ev: -1, win: 0 };
+  const mix = (list) => list.reduce((sum, [p, r]) => ({ ev: sum.ev + p * r.ev, win: sum.win + p * r.win }), { ev: 0, win: 0 });
+  // The dealer against the player's `t`, drawing from what is left.
   const dealerMemo = new Map();
   function dealer(hard, ace, t) {
     const d = total(hard, ace);
     const soft = ace && hard <= 11;
-    if (d > 21) return 1;
-    if (d >= 17 && !(hitsSoft17 && soft && d === 17)) return Math.sign(t - d);
+    if (d > 21) return { ev: 1, win: 1 };
+    if (d >= 17 && !(hitsSoft17 && soft && d === 17)) return { ev: Math.sign(t - d), win: t > d ? 1 : 0 };
     const key = `${hard}|${ace}|${t}|${counts.join()}`;
     let out = dealerMemo.get(key);
     if (out === undefined) {
       const n = size();
-      out = 0;
-      for (const v of values) if (counts[v]) out += (counts[v] / n) * without(v, () => dealer(hard + pips(v), ace || v === 11, t));
+      out = mix(values.filter((v) => counts[v]).map((v) => [counts[v] / n, without(v, () => dealer(hard + pips(v), ace || v === 11, t))]));
       dealerMemo.set(key, out);
     }
     return out;
@@ -51,36 +52,35 @@ function independent(up, mine, deckCount, hitsSoft17, seen) {
     const n = holes.reduce((sum, v) => sum + counts[v], 0);
     return holes.reduce((sum, h) => sum + (counts[h] / n) * without(h, () => fn(h)), 0);
   };
-  const stand = (t) => overHoles((h) => dealer(pips(up) + pips(h), up === 11 || h === 11, t));
+  const overHolesOutcome = (fn) => ({ ev: overHoles((h) => fn(h).ev), win: overHoles((h) => fn(h).win) });
+  const stand = (t) => overHolesOutcome((h) => dealer(pips(up) + pips(h), up === 11 || h === 11, t));
   // The next card, knowing only that the hole is no blackjack: the hole is dealt first, then the card from the rest.
   const chance = (c) => overHoles(() => counts[c] / size());
 
   const memo = new Map();
-  const hit = (hard, ace) => values.reduce((sum, v) => {
-    if (!counts[v]) return sum;
-    const p = chance(v);
-    return sum + p * without(v, () => best(hard + pips(v), ace || v === 11));
-  }, 0);
+  const next = (fn) => mix(values.filter((v) => counts[v]).map((v) => { const p = chance(v); return [p, without(v, () => fn(v))]; }));
+  const top = (...list) => list.reduce((a, b) => (b.ev > a.ev ? b : a));
+  const hit = (hard, ace) => next((v) => best(hard + pips(v), ace || v === 11));
   function best(hard, ace) {
     const t = total(hard, ace);
-    if (t > 21) return -1;
+    if (t > 21) return lost;
     if (t === 21) return stand(21);
     const key = `${hard}|${ace}|${counts.join()}`;
     let out = memo.get(key);
-    if (out === undefined) memo.set(key, out = Math.max(stand(t), hit(hard, ace)));
+    if (out === undefined) memo.set(key, out = top(stand(t), hit(hard, ace)));
     return out;
   }
 
   const hard = pips(mine[0]) + pips(mine[1]);
   const ace = mine.includes(11);
-  const double = () => values.reduce((sum, v) => {
-    if (!counts[v]) return sum;
-    const p = chance(v);
-    return sum + p * without(v, () => { const t = total(hard + pips(v), ace || v === 11); return 2 * (t > 21 ? -1 : stand(t)); });
-  }, 0);
+  const double = () => next((v) => {
+    const t = total(hard + pips(v), ace || v === 11);
+    const r = t > 21 ? lost : stand(t);
+    return { ev: 2 * r.ev, win: r.win };
+  });
   const blackjack = counts[completes] / size();
-  const after = Math.max(stand(total(hard, ace)), hit(hard, ace), double());
-  return { on: (1 - blackjack) * after - blackjack, blackjack };
+  const after = top(stand(total(hard, ace)), hit(hard, ace), double());
+  return { on: (1 - blackjack) * after.ev - blackjack, win: (1 - blackjack) * after.win, blackjack };
 }
 
 const run = (state, ...actions) => actions.reduce((s, a) => gameReducer(s, { refill: outOfCards, credits: 1000, ...a }), state);
@@ -90,15 +90,10 @@ function offered(codes, rules = {}) {
   s = confirmBets(run(s, { type: "ADD_BET", amount: 10 }, { type: "DEAL" }));
   return run(s, { type: "DEAL_DONE" });
 }
-// The table's question answered by the worker's own code; `first` is what arrives before Split.
+// The table's question answered by the worker's own code and stored by the reducer; `first` is what shows before Split arrives.
 function ask(state, me = { credits: 1000, busy: false }) {
-  vi.useFakeTimers();
-  const answers = [];
-  analyse({ id: 1, ...JSON.parse(oddsRequest(state)) }, (m) => answers.push(m.result));
-  const first = oddsView(state, me, answers[0]);
-  vi.runAllTimers();
-  vi.useRealTimers();
-  return { first, view: oddsView(state, me, Object.assign({}, ...answers)) };
+  const shown = (parts) => oddsView(state, me, answered(state, parts).answers[oddsRequest(state)]);
+  return { first: shown(1), view: shown() };
 }
 const entry = (view, move) => view.list.find((f) => f.move === move);
 
@@ -118,10 +113,11 @@ describe("declining early surrender is worth what playing on is worth (#238)", (
     const own = independent(value(up), [value(a), value(b)], deckCount, dealerHitsSoft17, [value(a), value(b), value(up)]);
     const { view } = ask(state);
     const decline = entry(view, "decline");
-    expect(decline.text).toBe(centsText(own.on));
+    expect(decline.text).toBe(percent(own.win));
     expect(decline.label).toBe(state.offers.insurance ? "Play on" : "No thanks");
-    // the better one is bold; both when they read the same (#250)
-    const tie = decline.text === "−50¢";
+    expect([entry(view, "surrender").text, entry(view, "surrender").unit]).toEqual(["$5", " back"]);
+    // the better average return is bold; both when they are the same to the cent per $1 (#250)
+    const tie = Math.round(own.on * 100) === -50;
     expect([entry(view, "surrender").best, decline.best]).toEqual([tie || own.on < -0.5, tie || own.on >= -0.5]);
   });
 
@@ -140,8 +136,9 @@ describe("declining early surrender is worth what playing on is worth (#238)", (
     const p = independent(10, [8, 8], 6, true, [8, 8, 10]).blackjack;
     const after = handOdds(state.hands[0], card(10), composition(6, [8, 8, 10]), state.settings);
     const top = Math.max(after.stand, after.hit, after.double, after.split);
-    expect(entry(view, "decline").text).toBe(centsText((1 - p) * top - p));
     expect(top).toBe(after.split);
+    expect(entry(view, "decline").text).toBe(percent((1 - p) * after.win.split));
+    expect(entry(view, "decline").approx).toBe(true); // built from Split's approximate figure
   });
 
   it("asks a new question for another hand at the same offers, and the same one once insurance is taken", () => {
@@ -159,7 +156,7 @@ describe("declining early surrender is worth what playing on is worth (#238)", (
   });
 });
 
-// Coach rings the chart's answer and Show odds bolds the better figure: at the offers too they must say the same, or differ by a hair.
+// Coach marks the chart's answer and Show odds (Coach off) bolds the better average return: at the offers too they must say the same, or differ by a hair.
 describe("Coach's ring and the bold figure agree at the early surrender offer (#238)", () => {
   const VALUES = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
   it.each([["early", [10, 11]], ["earlyNoAce", [10]]])("%s, every two-card hand", { timeout: 120_000 }, (surrender, ups) => {

@@ -1,13 +1,16 @@
-// What the tip line says and which dock keys Coach rings (#3), worked out once per render. Pure, and fed only what the player can see: their
-// cards, the dealer's up card and the shown true count (never the shoe's order, the hole card or a hidden card).
+// What the tip line says and which dock keys Coach marks (#3), worked out once per render. Pure, and fed only what the player can see: their
+// cards, the dealer's up card, the odds answer made from those (state.answers) and the shown true count (never the shoe's order, the hole card or a hidden card).
 import { handActions, insuranceStake, severalSpots, spotHands } from "../blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "../cards";
 import { visibleChips } from "../chips";
+import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
+import { SurrenderOptions } from "../constants/ruleOptions";
 import { money } from "../money";
-import { explain } from "./explain";
-import { gradeDecision, recommend, recommendDecision, recommendOffer, STRATEGIES } from "./recommend";
+import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
+import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, PERCENT_NOTE, signedCount, winsMoreNote } from "./explain";
+import { blockedChoice, gradeDecision, recommend, recommendDecision, recommendOffer, STRATEGIES } from "./recommend";
 
 const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
 const OFFERS = { insurance: ["Take insurance", "No insurance"], evenMoney: ["Take even money", "No even money"], surrender: ["Surrender", "No surrender"] };
@@ -44,13 +47,73 @@ function shortName({ name, chart }) {
   return chart && chars.length > 14 ? `${chars.slice(0, 13).join("").trimEnd()}…` : name;
 }
 
-// null with Strategy help off. Else { text, rec } (rec: "hit" | "stand" | "double" | "split" | "surrender" | "insurance" | "evenMoney" |
-// "decline", the keys to ring), Coach also { why, key }, Check also { announce, announceKey } for the board's live region.
+const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is a close call
+
+// What an offer's two answers are worth, { [offer]: ev, decline: ev }, or null until the stored answer can price both.
+function offerValues(offer, state, credits, answer) {
+  if (offer === "insurance") return { insurance: answer.insurance, decline: 0 };
+  if (offer === "evenMoney") return { evenMoney: answer.evenMoney, decline: answer.declineEvenMoney };
+  const on = playOn(state, credits, answer);
+  return on && { surrender: -0.5, decline: on.ev };
+}
+
+// The "i"'s sentences about the figures: with Show odds, another move winning more often than `pick` (the suggested move; "best" = the best
+// average return) and what the percentages are; always, what late surrender risks with no peek.
+function figureNotes(state, credits, answer, pick) {
+  const { phase, hands, dealer, offers, selectedHandIndex, settings } = state;
+  const hand = hands[selectedHandIndex];
+  const known = answer?.dealerBust !== undefined;
+  const insured = phase === GamePhases.OFFERS && offers.insurance && credits >= insuranceStake(hand.bet);
+  const notes = [];
+  let options = [];
+  let legal = [];
+  if (phase === GamePhases.PLAYER_TURN) {
+    legal = turnMoves(state, credits);
+    // Surrender has no chance of winning to compare.
+    if (known) options = legal.filter(([move]) => move !== "surrender" && answer[move] !== undefined)
+      .map(([move, name]) => ({ move, name, ev: answer[move], win: answer.win[move], approx: move === "split" }));
+  } else if (offers.evenMoney && known) {
+    options = [{ move: "evenMoney", name: "Even money", ev: answer.evenMoney, win: answer.win.evenMoney },
+      { move: "decline", name: "playing on", ev: answer.declineEvenMoney, win: answer.win.declineEvenMoney }];
+    if (pick === "best") pick = answer.declineEvenMoney > answer.evenMoney ? "decline" : "evenMoney";
+  }
+  if (pick === "best") pick = known ? bestMove(legal, answer) : null;
+  const mine = settings.showOdds && options.find((o) => o.move === pick);
+  if (mine) {
+    const other = options.filter((o) => o !== mine).sort((a, b) => b.win - a.win)[0];
+    if (other && Math.round(other.win * 100) > Math.round(mine.win * 100)) notes.push(winsMoreNote(other, mine));
+  }
+  const { surrender, dealerHoleBehaviour } = settings;
+  if (surrender === SurrenderOptions.LATE && dealerHoleBehaviour !== DealerHoleOptions.US_PEEK && dealer.cards[0].value >= 10
+    && legal.some(([move]) => move === "surrender")) notes.push(LATE_NOTE);
+  if (!settings.showOdds) return notes;
+  // Insurance's figure is not a chance of winning: say what it is. Where it is the only figure, only that.
+  if (!insured || offers.surrender) notes.push(PERCENT_NOTE);
+  if (insured) notes.push(INSURANCE_NOTE);
+  return notes;
+}
+
+// null when the tip line has nothing of Strategy help's or the "i"'s to show (help off and no decision, or Show odds off). Else
+// { text, rec } (rec: "hit" | "stand" | "double" | "split" | "surrender" | "insurance" | "evenMoney" | "decline", the keys Coach marks),
+// with an "i" also { why, key, whyName }, Coach also { b: "same" | "differs" | undefined (basic strategy alone), label: { kind, text } |
+// null }, Check also { announce, announceKey } for the board's live region.
 export function tipFor(state, { credits, busy }) {
   const { phase, hands, dealer, offers, selectedHandIndex, settings, strategy, decisions, session, shoe, runningCount } = state;
-  if (settings.strategyHelp === "off") return null;
-  const coach = settings.strategyHelp === "coach";
-  const quiet = { text: "", rec: [], ...(!coach && { announce: "" }) };
+  const hand = hands[selectedHandIndex];
+  const turn = phase === GamePhases.PLAYER_TURN && hand?.status === HandStatus.PLAYING && !hand.awaitingCard;
+  const acting = !busy && (turn || phase === GamePhases.OFFERS); // only when the player can act
+  const answer = acting && (settings.strategyHelp === "coach" || settings.showOdds) ? state.answers?.[oddsRequest(state)] : undefined;
+  const help = settings.strategyHelp;
+  const coach = help === "coach";
+  if (help === "off" && !settings.showOdds) return null;
+
+  // With Coach off the "i" is there for the percentages alone.
+  const about = !coach && settings.showOdds && acting
+    ? { why: figureNotes(state, credits, answer, "best").join(" "), whyName: "About these figures", key: `${hand.tag}:${hand.cards.length}:${phase}` }
+    : undefined;
+  if (help === "off") return about ? { text: "", rec: [], ...about } : null;
+
+  const quiet = { text: "", rec: [], ...(!coach && { announce: "", ...about }) };
   const tc = () => shownTrueCount(runningCount, cardsRemaining(shoe));
   const several = severalSpots(settings, hands);
   const prefix = (spot) => (several ? `Spot ${spot + 1}: ` : "");
@@ -66,7 +129,7 @@ export function tipFor(state, { credits, busy }) {
       // chips already in the circles have left `credits` but can still be bet
       const bet = affordable(suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
       if (bet !== null) parts.push(`Suggested ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}`);
-      parts.push(`TC ${count > 0 ? "+" : ""}${count}`);
+      parts.push(`TC ${signedCount(count)}`);
     }
     return { ...quiet, text: parts.join(" · ") };
   }
@@ -80,38 +143,86 @@ export function tipFor(state, { credits, busy }) {
     if (!miss) return quiet;
     const rec = recommendDecision(miss, strategy, settings);
     const wanted = miss.phase === "offer" ? offerWords(miss.offer, rec.action) : MOVES[rec.action];
-    const hand = rec.cell === "insurance" ? "" : describe(rec.cell, "");
+    const row = rec.cell === "insurance" ? "" : describe(rec.cell, "");
     return {
       ...quiet,
-      text: `${prefix(miss.spot)}${shortName(strategy)}: ${wanted}${hand && ` · ${hand}`}`,
+      text: `${prefix(miss.spot)}${shortName(strategy)}: ${wanted}${row && ` · ${row}`}`,
       // Worded apart from the line on show, so it is not found twice.
-      announce: `Strategy miss${several ? ` on spot ${miss.spot + 1}` : ""}. ${strategy.name} says ${wanted.toLowerCase()}${hand && ` for ${hand.replace(" vs ", " against ")}`}.`,
+      announce: `Strategy miss${several ? ` on spot ${miss.spot + 1}` : ""}. ${strategy.name} says ${wanted.toLowerCase()}${row && ` for ${row.replace(" vs ", " against ")}`}.`,
       announceKey: decisions.length,
     };
   }
 
-  const hand = hands[selectedHandIndex];
-  const turn = phase === GamePhases.PLAYER_TURN && hand?.status === HandStatus.PLAYING && !hand.awaitingCard;
-  if (busy || (!turn && phase !== GamePhases.OFFERS)) return quiet; // only when the player can act
+  if (!acting) return quiet;
   const legal = handActions(hand, dealer, spotHands(hands, hand.spot), credits, settings);
-  const say = (text, why, rec) => ({ text: `${prefix(hand.spot)}${text}`, why, rec, key: `${hand.tag}:${hand.cards.length}:${text}` });
-
+  const up = dealer.cards[0];
   const custom = !!strategy.chart;
+  const known = answer?.dealerBust !== undefined;
+  // `b` (the tip line's "b") is shown only where the strategy is not basic strategy alone.
+  const compare = strategy.id !== STRATEGIES.basic.id;
+  // `why`: the strategy's sentences; `basics`: basic strategy's other answers (the grey "b"); `close`: the close-call sentence, else null.
+  const say = (text, { rec, pick, why, basics, deviation, differs, blocked, close }) => {
+    // At most one label, the first that applies; a grey "b" always has one of the first two.
+    const label = deviation ? { kind: "count", text: `Count ${signedCount(tc())}` }
+      : differs ? { kind: "rule", text: "Your rule" }
+        : blocked ? { kind: "blocked", text: `Can't ${blocked}` }
+          : close ? { kind: "close", text: "Close call" } : null;
+    return {
+      text: `${prefix(hand.spot)}${text}`,
+      rec,
+      b: compare ? (differs ? "differs" : "same") : undefined,
+      label,
+      why: [...why, label?.kind === "blocked" && blockedNote(blocked), label?.kind === "close" && close, ...basics, ...figureNotes(state, credits, answer, pick)].filter(Boolean).join(" "),
+      whyName: "Why this move",
+      key: `${hand.tag}:${hand.cards.length}:${text}`,
+    };
+  };
+
   if (turn) {
-    const rec = recommend(hand, dealer.cards[0], legal, strategy, tc(), settings);
-    const basic = custom ? recommend(hand, dealer.cards[0], legal, STRATEGIES.basic, tc(), settings).action : undefined;
-    return say(`${MOVES[rec.action]} · ${describe(rec.cell, "hard ")}`, explain(rec, basic), [rec.action]);
+    const rec = recommend(hand, up, legal, strategy, tc(), settings);
+    const basic = compare ? recommend(hand, up, legal, STRATEGIES.basic, tc(), settings).action : rec.action;
+    const differs = basic !== rec.action;
+    let close = null;
+    const moves = turnMoves(state, credits);
+    if (known && moves.every(([move]) => answer[move] !== undefined)) {
+      const next = bestMove(moves.filter(([move]) => move !== rec.action), answer);
+      if (next && Math.abs(answer[rec.action] - answer[next]) < CLOSE) close = closeNote(next, undefined, answer[next] >= answer[rec.action]);
+    }
+    return say(MOVES[rec.action], {
+      rec: [rec.action], pick: rec.action, why: [explain(rec, custom ? basic : undefined)], basics: differs ? [basicNote(basic)] : [],
+      deviation: rec.deviation, differs, blocked: blockedChoice(hand, up, legal, strategy, settings), close,
+    });
   }
+
   const answers = Object.keys(OFFERS).filter((offer) => offers[offer]).map((offer) => {
-    const rec = recommendOffer(offer, hand, dealer.cards[0], legal, strategy, tc(), settings);
-    // Insurance that cannot be paid is never recommended (an earlier spot's may have taken the credits).
-    const short = offer === "insurance" && !(hand.bet > 0 && credits >= insuranceStake(hand.bet));
-    return short ? { offer, action: "decline", cell: rec.cell } : rec;
+    const ask = (chosen) => {
+      const rec = recommendOffer(offer, hand, up, legal, chosen, tc(), settings);
+      // Insurance that cannot be paid is never recommended (an earlier spot's may have taken the credits).
+      const short = offer === "insurance" && !(hand.bet > 0 && credits >= insuranceStake(hand.bet));
+      return short ? { offer, action: "decline", cell: rec.cell } : rec;
+    };
+    const rec = ask(strategy);
+    return { ...rec, basic: compare ? ask(STRATEGIES.basic).action : rec.action };
   });
   const take = answers.filter((a) => a.action !== "decline");
-  // Where a player's own strategy and basic strategy answer differently, the sentence is about that answer. Only early surrender can: insurance is the count's.
-  const basicOf = (a) => (custom && a.offer === "surrender" ? recommendOffer(a.offer, hand, dealer.cards[0], legal, STRATEGIES.basic, tc(), settings).action : a.action);
-  const own = answers.find((a) => basicOf(a) !== a.action);
-  const why = own ? explain(own, basicOf(own)) : explain(take[0] ?? answers[0]);
-  return say(answers.map((a) => offerWords(a.offer, a.action)).join(" · "), why, take.length ? take.map((a) => a.offer) : ["decline"]);
+  const counted = answers.find((a) => a.deviation);
+  const own = answers.find((a) => a.basic !== a.action);
+  // The sentence is about the answer the label is about: the count's, else where the player's chart and basic strategy differ.
+  const subject = counted ?? own ?? take[0] ?? answers[0];
+  let close = null;
+  if (known) {
+    for (const { offer, action } of answers) {
+      if (offer === "insurance" && credits < insuranceStake(hand.bet)) continue; // no choice to be close about
+      const values = offerValues(offer, state, credits, answer);
+      const other = action === "decline" ? offer : "decline";
+      if (values && Math.abs(values[action] - values[other]) < CLOSE) { close = closeNote(other, offer, values[other] >= values[action]); break; }
+    }
+  }
+  return say(answers.map((a) => offerWords(a.offer, a.action)).join(" · "), {
+    rec: take.length ? take.map((a) => a.offer) : ["decline"],
+    pick: take.length ? take[0].offer : "decline",
+    why: [subject, own !== subject && own].filter(Boolean).map((a) => explain(a, custom ? a.basic : undefined)),
+    basics: answers.filter((a) => a.basic !== a.action).map((a) => basicNote(a.basic, a.offer)),
+    deviation: counted?.deviation, differs: !!own, close,
+  });
 }

@@ -412,12 +412,12 @@ test('on a phone the page does not scroll sideways and every control is at least
     const [docScroll, docClient, screenScroll, screenClient] = await overflow();
     expect(docScroll, `${name}: page`).toBeLessThanOrEqual(docClient);
     expect(screenScroll, `${name}: settings`).toBeLessThanOrEqual(screenClient);
-    const controls = await tooSmall(page.locator('.settings-screen .sec-b:not([hidden]) :is([data-rule], .sw, .pdd-b, .cp, .fs, .ac, [data-pick-mode], [data-pick-messages], [data-pick-currency], .btn, input:not([type=checkbox]):not([type=range]))'));
+    const controls = await tooSmall(page.locator('.settings-screen .sec-b:not([hidden]) :is([data-rule], .sw, .pdd-b, .cp, .fs, .ac, [data-pick-mode], [data-pick-messages], [data-pick-currency], [data-pick-hint], .btn, input:not([type=checkbox]):not([type=range]))'));
     expect(controls.found, `${name}: controls under 44px`).toEqual([]);
     if (name === 'Table rules') expect(controls.count).toBeGreaterThan(30);
     if (name === 'Sound & haptics') expect((await page.getByRole('slider', { name: 'Volume' }).boundingBox()).height, 'Volume slider height').toBeGreaterThanOrEqual(44); // ranges are not in the selector above
-    if (name === 'Gameplay') { // #252: the line under each of the four choices shows on a phone too
-      for (const id of ['tableMessages', 'strategyHelp', 'strategyId', 'showOdds']) {
+    if (name === 'Gameplay') { // #252: the line under each of the five choices shows on a phone too
+      for (const id of ['tableMessages', 'strategyHelp', 'moveHint', 'strategyId', 'showOdds']) {
         const note = page.locator(`#nt-${id}`);
         await note.scrollIntoViewIfNeeded();
         await expect(note, id).toBeInViewport({ ratio: 1 });

@@ -10,6 +10,7 @@ import { gradeDecision, STRATEGIES } from "./strategy/recommend";
 import { roundSummary } from "./strategy/roundSummary";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
 import { money } from "./money";
+import { oddsRequest } from "./odds/view";
 import * as engine from "./gameEngine";
 
 export { RESET_SETTINGS, SETTING_RANGES };
@@ -60,7 +61,8 @@ export const initialGameState = {
     showKeyHints: false, // the keyboard shortcut hints on the dock keys and the rack (L2-3, 900 px and wider; the keys work either way)
     strategyHelp: "off", // the tip line (#3): "coach" says the move and rings its key, "check" speaks up only after a move that differs
     strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
-    showOdds: false, // each move's expected return under its key and the dealer's bust chance on the tip line (#15, utils/odds)
+    showOdds: false, // each move's chance of winning under its key and the dealer's bust chance on the tip line (#15, utils/odds)
+    moveHint: "underline", // how Coach marks its move (#252): "underline" on the key, or "tipbar" for the tip line's words only
   },
   phase: GamePhases.NONE,
   shoe: [],
@@ -96,6 +98,9 @@ export const initialGameState = {
   brokeRebet: 0, // the amount it named (handSpots may change before that refusal arrives); read only while autoDealBroke
   autoDealPending: false, // a rebet is on the table and the automatic DEAL step is armed
   decisions: [], // this round's choices, one entry each (logDecisions); automatic steps add none
+  // The odds worker's answers this round (#252), by the question asked (odds/view.js oddsRequest): {} until answered. Kept past the round's
+  // end; the next DEAL, a table reset and sign-out clear them.
+  answers: {},
   strategy: STRATEGIES.basic, // the active strategy record (SET_STRATEGY); SIGN_OUT puts basic back
   betTc: 0, // the shown true count the round was bet at
   betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
@@ -131,6 +136,7 @@ const ENUM_SETTINGS = {
   tableMessages: ["all", "hints", "results"],
   currency: ["auto", "USD", "GBP", "EUR"],
   strategyHelp: ["off", "coach", "check"],
+  moveHint: ["underline", "tipbar"],
 };
 
 const STRATEGY_ID = /^(basic(-dev)?|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/; // built-ins exact, a GUID in either case
@@ -252,7 +258,7 @@ function countSeen(state, reset = false) {
 
 function resetTable(state, shoe, phase) {
   const refunded = state.phase === GamePhases.PRE_DEAL && state.betCircle > 0 ? credit(state, local(state.betCircle)) : state;
-  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false }, true);
+  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {} }, true);
 }
 
 // The player may act on a hand only on their turn, on the selected hand, while it is still in play. //
@@ -387,6 +393,8 @@ function logDecisions(before, after, action) {
     tc: shownTrueCount(before.runningCount, cardsRemaining(before.shoe)),
     // credits unknown = affordable, like offersAtDeal
     legal: handActions(hand, before.dealer, spotHands(before.hands, hand.spot), action.credits ?? Infinity, before.settings),
+    request: action.simulated ? undefined : oddsRequest(before), // the key of this decision's odds in `answers`; the simulator has none
+    stake: hand.bet,
   };
   // "No thanks" to insurance that could not be paid was no choice, so it is not graded.
   const offers = name ? [name] : ["insurance", "evenMoney", "surrender"].filter((offer) => before.offers[offer] && !(offer === "insurance" && action.credits < insuranceStake(hand.bet)));
@@ -504,6 +512,7 @@ export function gameReducer(state, action) {
         refusedPayout: 0,
         payoutNoticeOld: false,
         autoDealPending: false,
+        answers: {},
         betTc: shownTrueCount(state.runningCount, cardsRemaining(state.shoe)),
         betShoe: state.shoeSeq,
         phase: GamePhases.DEALING, // DEAL_DONE picks the next phase once the cards have been on the table for a step
@@ -512,6 +521,16 @@ export function gameReducer(state, action) {
       return countSeen(dealt.hands.reduce((s, h, i) => credit(s, {
         kind: "bet", amount: h.bet, newRound: i === 0, alreadyDeducted: true, handTag: i === 0 ? null : h.tag, ...(i > 0 && { side: "spot" }),
       }), dealt), refilled);
+    }
+
+    case "ODDS_ASKED":
+      return state.answers[action.request] ? state : { ...state, answers: { ...state.answers, [action.request]: {} } };
+
+    case "ODDS_ANSWER": { // parts arrive one by one (Split last); an answer to a question this round never asked is dropped
+      const had = state.answers[action.request];
+      if (!had) return state;
+      const { win, ...result } = action.result;
+      return { ...state, answers: { ...state.answers, [action.request]: { ...had, ...result, win: { ...had.win, ...win } } } };
     }
 
     case "DEAL_DONE":

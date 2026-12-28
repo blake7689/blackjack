@@ -26,19 +26,19 @@ const Icon = ({ id }) => <svg aria-hidden="true" focusable="false"><use href={`#
 // shortcut: its `aria-keyshortcuts`, and the hint shown on desktop) are decoration: the label or `name` is the accessible name. A `name` that does not hold the
 // label's words (2x) gets the label as generated content (.glyph), so axe's label-content-name-mismatch has no visible text to compare. The hotkey hint is
 // generated content too (kbd[data-text]): as real text it would count as visible label text and mismatch `name` (Deal). //
-// `rec`: the id of the hidden "Recommended" when Coach suggests this key (#3); a dimmed key is never marked.
+// `rec`: the id of the hidden "Recommended" when Coach suggests this key (#3), which also draws the line under it; a dimmed key is never marked.
 // `figure` (#15): the key holds an odds line. null until there is a figure to show, so nothing moves when it arrives. A key with a `sub` of
-// its own puts the figure on that line.
-function Key({ label, name, sub, figure, kind = "", off = false, focus = false, icon, hotkey, bar, rec, onClick }) {
+// its own has no figure; `best` marks that line instead.
+function Key({ label, name, sub, best, figure, kind = "", off = false, focus = false, icon, hotkey, bar, rec, onClick }) {
   const marked = off ? undefined : rec;
   return (
     <button type="button" className={`key ${kind}${figure === undefined ? "" : " odds"}${marked ? " rec" : ""}`} aria-label={name} aria-describedby={marked} aria-keyshortcuts={hotkey} aria-disabled={off || undefined} data-focus={focus || undefined}
       onClick={off ? undefined : onClick}>
       {icon && <Icon id={icon} />}
       <span>{label}</span>
-      {sub && <small>{sub}{figure && <> · <span className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.text}</span></>}</small>}
-      {!sub && figure === null && <small aria-hidden="true">·</small>}
-      {!sub && figure && <small className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.label === "Play on" && "Play on "}<FigureText {...figure} /></small>}
+      {sub && <small className={best ? "best" : undefined}>{sub}</small>}
+      {figure === null && <small aria-hidden="true">·</small>}
+      {figure && <small className={figure.best ? "best" : undefined}>{figure.label === "Play on" && "Play on "}<FigureText {...figure} /></small>}
       {hotkey && <kbd aria-hidden="true" data-text={hotkey} />}
       {bar && <span className="bar" aria-hidden="true"><i key={bar.at} style={{ animationDuration: `${bar.ms}ms` }} /></span>}
     </button>
@@ -210,10 +210,12 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
       // `short`: an earlier spot's insurance may have taken what this one's would cost
       offers.insurance && { id: "insurance", figure: fig("insurance"), hotkey: "I", label: `Insurance ${money(half)}`, icon: "i-shield", short: credits < half, run: actions.takeInsurance },
       offers.evenMoney && { id: "evenMoney", figure: fig("evenMoney"), hotkey: "E", label: "Even money", icon: "i-money", run: actions.evenMoney },
-      offers.surrender && { id: "surrender", figure: fig("surrender"), hotkey: "R", label: "Surrender", icon: "i-surrender", sub: `${money(half)} back`, run: () => actions.surrender(selectedHandIndex) },
+      // its second line already says what it gives back: no second figure
+      offers.surrender && { id: "surrender", best: fig("surrender")?.best, hotkey: "R", label: "Surrender", icon: "i-surrender", sub: `${money(half)} back`, run: () => actions.surrender(selectedHandIndex) },
     ].filter(Boolean);
-    rowA = open.map((o, i) => <Key key={o.id} label={o.label} icon={o.icon} sub={o.sub} figure={o.figure} kind="offer" focus={i === 0} rec={rec(o.id)} {...bind(o.hotkey, busy || !!o.short, o.run)} />);
-    rowB = <Key label="No thanks" figure={fig("decline")} kind="solid big" rec={rec("decline")} {...bind("N", busy, actions.declineOffers)} />;
+    const declined = offers.insurance && !offers.evenMoney && !offers.surrender ? undefined : fig("decline"); // refusing insurance has no chance to show
+    rowA = open.map((o, i) => <Key key={o.id} label={o.label} icon={o.icon} sub={o.sub} best={o.best} figure={o.figure} kind="offer" focus={i === 0} rec={rec(o.id)} {...bind(o.hotkey, busy || !!o.short, o.run)} />);
+    rowB = <Key label="No thanks" figure={declined} kind={offers.insurance && offers.surrender ? "solid big playon" : "solid big"} rec={rec("decline")} {...bind("N", busy, actions.declineOffers)} />;
   } else if (phase === GamePhases.POST_ROUND) {
     face = "results";
     const net = roundNet(hands);
@@ -245,7 +247,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
       <>
         <Key label="Double" figure={fig("double")} icon="i-double" rec={rec("double")} {...bind("D", !can.double, () => actions.double(sel))} />
         <Key label="Split" figure={fig("split")} icon="i-split" rec={rec("split")} {...bind("P", !can.split, () => actions.split(sel))} />
-        {settings.surrender !== SurrenderOptions.NONE && <Key label="Surrender" figure={fig("surrender")} icon="i-surrender" rec={rec("surrender")} {...bind("R", !can.surrender, () => actions.surrender(sel))} />}
+        {settings.surrender !== SurrenderOptions.NONE && <Key label="Surrender" figure={fig("surrender")} kind={money(insuranceStake(hands[sel]?.bet ?? 0)).length > 6 ? "sur long" : "sur"} icon="i-surrender" rec={rec("surrender")} {...bind("R", !can.surrender, () => actions.surrender(sel))} />}
         {settings.tripleDown && <Key label="Triple" figure={fig("triple")} icon="i-triple" {...bind("T", !can.triple, () => actions.triple(sel))} />}
       </>
     );

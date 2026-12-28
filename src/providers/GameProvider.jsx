@@ -10,6 +10,8 @@ import { getSettings, saveSettings } from "../utils/playerEngine";
 import { stepWait } from "../utils/cardAnimation";
 import { useTheme } from "../hooks/useTheme";
 import { StrategyProvider } from "./StrategyProvider";
+import { askWorker, startWorker } from "../hooks/useAnalysis";
+import { oddsRequest } from "../utils/odds/view";
 import { retryWait } from "../utils/retryWait";
 import { readLook, saveLook } from "../utils/theme";
 import { setCurrency } from "../utils/money";
@@ -101,6 +103,18 @@ export function GameProvider({ children }) {
       appliedSeq.current = event.seq;
     }
   }, [state.creditEvents, applyCreditEvent]);
+
+  // Each decision's odds (#15, #252): asked at every one, whether or not anything shows them, and kept in the round's state by question, so an
+  // answer that arrives after the player has acted, or while the board is not on screen, is not lost. Nothing waits for one. The worker
+  // starts with the table, so the first figures don't wait for it to load.
+  const tableUp = state.phase !== GamePhases.NONE;
+  useEffect(() => { if (tableUp) startWorker(); }, [tableUp]);
+  const question = oddsRequest(state);
+  useEffect(() => {
+    if (!question) return;
+    dispatch({ type: "ODDS_ASKED", request: question });
+    askWorker(question, (result) => dispatch({ type: "ODDS_ANSWER", request: question, result }));
+  }, [question]);
 
   // One timer drives the automatic steps (dealer, settle, results, next round), each after Rate of Play or, while a card is still moving, after it lands (stepWait). Its cleanup cancels it
   // whenever the state moves on or the provider unmounts, so a stale step can never fire into a new game.

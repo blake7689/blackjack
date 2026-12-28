@@ -20,8 +20,10 @@ const RUNS = [['off', SIZES], ['coach', HELPED]];
 // them, help off and Coach; the three spots also with Check, for its miss line.
 const ODDS_RUNS = [['off', SIZES, true], ['coach', HELPED, true]];
 const title = (help, odds) => `${help === 'off' ? '' : `, ${help === 'coach' ? 'Coach' : 'Check'}`}${odds ? ', odds' : ''}`;
-// The longest lines Check and Coach write, put into the line as it stands (strategy.spec.js has the words' own list).
-const LONGEST = 'Spot 3: Basic strategy: Surrender · pair of aces vs 10';
+// The longest words Check and Coach write with basic strategy, put into the line as it stands (strategy.spec.js has the words' own list).
+// Check names the hand (basic strategy surrenders 8,8 but never aces); Coach names only the move, with its label after the "i" (#252).
+const LONGEST = { check: 'Spot 3: Basic strategy: Surrender · pair of 8s vs 10', coach: 'Spot 3: Surrender' };
+const LABEL = 'Close call'; // surrender is the move, so it can't also be one you can't make
 // Known, accepted findings. Each is matched by its kind, its sizes and the text of the offender; keep this list minimal, one line of reason each.
 // A waiver that matches nothing in a run is not an error (the finding may be fixed); delete it then.
 const WAIVERS = [
@@ -141,7 +143,7 @@ function auditInPage({ kind }) {
       const texts = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
       for (let node = texts.nextNode(); node; node = texts.nextNode()) {
         const parent = node.parentElement;
-        if (!node.textContent.trim() || !vis(parent) || parent.closest('.why-pop') || getComputedStyle(parent).position === 'absolute') continue;
+        if (!node.textContent.trim() || !vis(parent) || parent.closest('.why-pop,.sr-only')) continue;
         const range = document.createRange(); range.selectNodeContents(node);
         for (const r of range.getClientRects()) {
           out.spill = Math.max(out.spill, box.top - r.top, r.bottom - box.bottom);
@@ -151,13 +153,21 @@ function auditInPage({ kind }) {
       }
     }
   }
+  const bust = document.querySelector('.tip-line .tip-bust'), tipBox = document.querySelector('.tip-line .tip-tip');
+  if (kind === 'table' && bust && tipBox && vis(bust) && getComputedStyle(bust).position === 'absolute') {
+    const b = bust.getBoundingClientRect();
+    for (const part of [tipBox, ...tipBox.children].filter((e) => vis(e) && !e.matches('.sr-only'))) {
+      const p = part.getBoundingClientRect();
+      if (Math.min(p.right, b.right) - Math.max(p.left, b.left) > 1.5 && Math.min(p.bottom, b.bottom) - Math.max(p.top, b.top) > 1.5) out.strict.push(`${desc(part)} ${R(part)} runs under the bust chance ${R(bust)}`);
+    }
+  }
   out.heights = { top: q('.top'), dock: q('.dock'), tip: document.querySelector('.tip-line')?.getBoundingClientRect().height, rows: [...document.querySelectorAll('.dock-row')].filter(vis).map((e) => Math.round(e.getBoundingClientRect().height * 10) / 10) };
   return out;
 }
 
-// Where a key shows its figure (#15) the figure is part of its name ("Stay −12¢"), so a move key is matched with or without one.
+// Where a key shows its figure (#15, #252) it is part of its name ("Stay 44% to win", "Surrender $5 back"), so a move key is matched with or without one.
 const MOVES = /^(Double|Split|Surrender|Triple|Stay|Hit)$/;
-const btn = (page, name) => page.getByRole('button', MOVES.test(name) ? { name: new RegExp(`^${name}( ?(about )?[+−]?\\d+¢| ·)?$`) } : { name, exact: true });
+const btn = (page, name) => page.getByRole('button', MOVES.test(name) ? { name: new RegExp(`^${name}( ?(about )?\\d+% ?to win| ?\\$[\\d,.]+ ?back)?$`) } : { name, exact: true });
 const waived = (kind, size, text) => WAIVERS.some((w) => w.kind === kind && (!w.sizes || w.sizes.includes(size)) && w.match.test(text));
 
 // Settles the page, audits it, and fails the test (softly, so every step is reported) with the offenders listed.
@@ -218,7 +228,7 @@ for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, f
       await hitReady(page);
       await audit(page, size, '4 your move (insurance taken, balance badge on show)', 'table', true);
       if (help === 'coach') { // the why bubble, over the felt, stays on the screen
-        await page.getByRole('button', { name: /^why/ }).click(); // "why this move" at 320 px beside the figures
+        await btn(page, 'Why this move').click(); // the "i"
         const box = await page.getByRole('note').boundingBox();
         expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, JSON.stringify(box)).toBe(true);
         await page.keyboard.press('Escape');
@@ -237,7 +247,7 @@ for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, f
       await placeBet(page);
       await btn(page, 'Deal').click();
       const offers = page.getByRole('group', { name: 'Offers' });
-      await expect(offers.getByRole('button', { name: /^No thanks/ }).locator('small')).toHaveText(/^Play on −\d+¢$/, { timeout: 20_000 });
+      await expect(offers.getByRole('button', { name: /^No thanks/ }).locator('small')).toHaveText(/^Play on \d+% to win$/, { timeout: 20_000 });
       await expect(offers.getByRole('button', { name: /^Surrender/ })).toBeEnabled();
       await audit(page, size, '3 offers, insurance and early surrender');
     });
@@ -599,9 +609,13 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
       if (odds && help !== 'off') { // the longest words beside all the figures
         const words = page.locator('.tip-line .tip-text');
         const was = await words.textContent();
-        await words.evaluate((el, to) => { el.textContent = to; }, LONGEST);
+        // Coach's label sits after the "i": the longest one is added there for the audit, then taken away
+        await words.evaluate((el, { text, label }) => {
+          el.textContent = text;
+          if (label) el.parentElement.insertAdjacentHTML('beforeend', `<span class="tip-label blocked" data-audit>${label}</span>`);
+        }, { text: LONGEST[help], label: help === 'coach' ? LABEL : null });
         await audit(page, size, 'M4 with the longest tip words');
-        await words.evaluate((el, to) => { el.textContent = to; }, was);
+        await words.evaluate((el, to) => { el.textContent = to; el.parentElement.querySelector('[data-audit]')?.remove(); }, was);
       }
       await btn(page, 'Split').click();
       await expect(page.locator('.player-hand')).toHaveCount(4);

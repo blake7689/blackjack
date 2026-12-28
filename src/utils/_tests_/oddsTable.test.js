@@ -2,7 +2,7 @@
 // what a missed cell costs (criterion 12).
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { composition, handOdds, offerOdds, card } from "../odds/odds";
-import { oddsRequest, oddsView, centsText } from "../odds/view";
+import { oddsRequest, oddsView, percent } from "../odds/view";
 import { missCost } from "../odds/cost";
 import { analyse } from "../odds/analysis";
 import { gameReducer, initialGameState, nextAutoAction, sanitizeSettings, RESET_SETTINGS } from "../gameReducer";
@@ -163,17 +163,19 @@ describe("oddsRequest", () => {
   });
 });
 
-describe("centsText", () => {
-  it.each([[0.12, "+12¢"], [-0.16, "−16¢"], [0, "0¢"], [-0.004, "0¢"], [0.004, "0¢"], [1.5, "+150¢"], [-2, "−200¢"]])("%f reads %s", (ev, text) => {
-    expect(centsText(ev)).toBe(text);
+describe("percent", () => {
+  it.each([[0.4236, "42%"], [0.005, "1%"], [0.0049, "0%"], [0, "0%"], [1, "100%"], [0.695, "70%"]])("%f reads %s", (p, text) => {
+    expect(percent(p)).toBe(text);
   });
 });
 
 describe("oddsView", () => {
   const turn = dealt(["10", "6", "4", "9"]);
   const me = { credits: 1000, busy: false };
-  const answer = { dealerBust: 0.4236, stand: -0.15, hit: -0.3, double: -0.6, surrender: -0.5 };
-  const figures = (view) => view.list.map((f) => [f.move, f.label, f.text, f.tone, f.best]);
+  // `win`: the chance each move wins, which is what shows. The plain keys are the average returns, which pick the best.
+  const win = { stand: 0.4236, hit: 0.3, double: 0.29, triple: 0.05, split: 0.33 };
+  const answer = { dealerBust: 0.4236, stand: -0.15, hit: -0.3, double: -0.6, surrender: -0.5, win };
+  const figures = (view) => view.list.map((f) => [f.move, f.label, f.text, f.best]);
 
   it("shows nothing while the player cannot act", () => {
     expect(oddsView(turn, { ...me, busy: true }, answer)).toBeNull();
@@ -185,33 +187,52 @@ describe("oddsView", () => {
     expect(oddsView(turn, { credits: 0, busy: false }, answer).list.map((f) => f.move)).toEqual(["surrender", "stand", "hit"]);
   });
 
-  it("keeps the place with no words before the answer", () => {
-    expect(oddsView(turn, me, null)).toEqual({ bust: "", list: [] });
+  it.each([[undefined], [{}], [{ split: 0.1, win: { split: 0.3 } }]])("keeps the place with no words before the moves' answer (%j)", (partial) => {
+    expect(oddsView(turn, me, partial)).toEqual({ bust: "", list: [] });
   });
 
-  it("gives the dealer's bust chance and the legal moves in the dock's order, the best marked", () => {
+  it("gives the dealer's bust chance and each legal move's chance of winning in the dock's order, the best average return marked", () => {
     const view = oddsView(turn, me, answer);
     expect(view.bust).toBe("Dealer busts 42%");
     expect(figures(view)).toEqual([
-      ["double", "Double", "−60¢", "down", false],
-      ["surrender", "Surrender", "−50¢", "down", false],
-      ["stand", "Stay", "−15¢", "down", true],
-      ["hit", "Hit", "−30¢", "down", false],
+      ["double", "Double", "29%", false],
+      ["surrender", "Surrender", "$5", false],
+      ["stand", "Stay", "42%", true],
+      ["hit", "Hit", "30%", false],
     ]);
+    expect(view.list.map((f) => f.after)).toEqual([" to win", undefined, " to win", " to win"]);
+    expect(view.list[1].unit).toBe(" back"); // surrender shows the money kept, not a chance
+    expect(JSON.stringify(view)).not.toContain("¢");
   });
 
-  it("colours a gain, leaves an even figure plain, and marks every move that ties for best", () => {
-    const view = oddsView(turn, me, { dealerBust: 0, stand: 0.2, hit: 0.2, double: 0.001, surrender: -0.5 });
-    expect(figures(view).map(([move, , , tone, best]) => [move, tone, best])).toEqual([["double", "", false], ["surrender", "down", false], ["stand", "up", true], ["hit", "up", true]]);
+  it("marks by average return, never by the chance of winning", () => {
+    const view = oddsView(turn, me, { ...answer, double: 0.2, win: { ...win, double: 0.01 } });
+    expect(view.list.filter((f) => f.best).map((f) => [f.move, f.text])).toEqual([["double", "1%"]]);
   });
 
-  it("marks no best until the last legal move (Split) has arrived", () => {
+  it("marks every move that ties for best to the cent per $1", () => {
+    const view = oddsView(turn, me, { ...answer, stand: 0.2, hit: 0.2, double: 0.001 });
+    expect(view.list.filter((f) => f.best).map((f) => f.move)).toEqual(["stand", "hit"]);
+  });
+
+  it.each(["coach"])("marks nothing with Strategy help %s: Coach marks its own suggestion", (strategyHelp) => {
+    const coached = { ...turn, settings: { ...turn.settings, strategyHelp } };
+    expect(oddsView(coached, me, answer).list.map((f) => f.best)).toEqual([false, false, false, false]);
+  });
+
+  it("marks the best with Post Round Tips, which is quiet while you play", () => {
+    const checked = { ...turn, settings: { ...turn.settings, strategyHelp: "check" } };
+    expect(oddsView(checked, me, answer).list.filter((f) => f.best).map((f) => f.move)).toEqual(["stand"]);
+  });
+
+  it("marks no best until the last legal move (Split) has arrived, and reads Split as approximate", () => {
     const pair = dealt(["8", "6", "8", "9"]);
-    const early = { dealerBust: 0.4, stand: -0.1, hit: -0.4, double: -0.9, surrender: -0.5 };
+    const early = { dealerBust: 0.4, stand: -0.1, hit: -0.4, double: -0.9, surrender: -0.5, win };
     expect(oddsView(pair, me, early).list.some((f) => f.best)).toBe(false);
     expect(oddsView(pair, me, early).list.map((f) => f.move)).not.toContain("split");
     const full = oddsView(pair, me, { ...early, split: 0.3 });
     expect(full.list.filter((f) => f.best).map((f) => f.move)).toEqual(["split"]);
+    expect(full.list.filter((f) => f.approx).map((f) => [f.move, f.text])).toEqual([["split", "33%"]]);
   });
 
   it("leaves out what the hand, the balance or the rules do not allow", () => {
@@ -226,30 +247,35 @@ describe("oddsView", () => {
   describe("at the offers", () => {
     const insurance = dealt(["10", "A", "6", "7"]);
     const even = dealt(["A", "A", "K", "7"], { blackjackPaysImmediately: false });
+    const offered = (ev) => ({ dealerBust: 0.11, insurance: ev, evenMoney: 1, declineEvenMoney: 1.04, win: { insurance: 0.3074, evenMoney: 1, declineEvenMoney: 0.6926 } });
 
-    it("insurance is worth taking only above nothing", () => {
-      expect(figures(oddsView(insurance, me, { dealerBust: 0.11, insurance: -0.04 }))).toEqual([["insurance", "Insurance", "−4¢", "down", false], ["decline", "No thanks", "0¢", "", true]]);
-      expect(figures(oddsView(insurance, me, { dealerBust: 0.11, insurance: 0.04 }))).toEqual([["insurance", "Insurance", "+4¢", "up", true], ["decline", "No thanks", "0¢", "", false]]);
+    it("insurance shows the chance of a dealer blackjack, marked only when worth taking; refusing it has no figure", () => {
+      expect(figures(oddsView(insurance, me, offered(-0.04)))).toEqual([["insurance", "Insurance", "31%", false]]);
+      expect(figures(oddsView(insurance, me, offered(0.04)))).toEqual([["insurance", "Insurance", "31%", true]]);
+      expect(oddsView(insurance, me, offered(0.04)).list[0].after).toBe(" chance of dealer blackjack");
     });
 
     it("an insurance the balance cannot cover has no figure", () => {
-      expect(oddsView(insurance, { ...me, credits: 4 }, { dealerBust: 0.11, insurance: 0.04 }).list).toEqual([]);
+      expect(oddsView(insurance, { ...me, credits: 4 }, offered(0.04)).list).toEqual([]);
     });
 
-    it("even money is marked when it beats playing the blackjack on", () => {
-      expect(figures(oddsView(even, me, { dealerBust: 0.11, evenMoney: 1, declineEvenMoney: 1.04 }))).toEqual([["evenMoney", "Even money", "+100¢", "up", false], ["decline", "No thanks", "+104¢", "up", true]]);
-      expect(oddsView(even, me, { dealerBust: 0.11, evenMoney: 1, declineEvenMoney: 0.9 }).list[0].best).toBe(true);
+    it("even money wins 100%, playing on wins when the dealer has no blackjack, the better average marked", () => {
+      expect(figures(oddsView(even, me, offered(0)))).toEqual([["evenMoney", "Even money", "100%", false], ["decline", "No thanks", "69%", true]]);
+      expect(oddsView(even, me, { ...offered(0), declineEvenMoney: 0.9 }).list[0].best).toBe(true);
     });
 
-    it("shows what declining even money is worth", () => {
-      expect(figures(oddsView(even, me, { dealerBust: 0.11, evenMoney: 1, declineEvenMoney: 1.04 })).map((f) => f[2])).toContain("+104¢");
-    });
-
-    // Criterion 16: every legal button shows a figure. Surrender gives back half: -50¢ (known gap when written: phase 5 review).
-    it("early surrender shows -50¢", () => {
+    it("early surrender shows the money kept", () => {
       const early = dealt(["10", "10", "6", "7"], { surrender: "early" });
       expect(early.offers.surrender).toBe(true);
-      expect(oddsView(early, me, { dealerBust: 0.21 }).list.map((f) => [f.move, f.text])).toEqual([["surrender", "−50¢"]]);
+      const [kept, ...rest] = oddsView(early, me, { dealerBust: 0.21 }).list;
+      expect([kept.move, kept.text, kept.unit, kept.after]).toEqual(["surrender", "$5", " back", undefined]);
+      expect(rest).toEqual([]); // playing on is not known until the hand's moves are
+    });
+
+    it("surrender's money is half the bet to the cent, in the chosen currency's words", () => {
+      const early = dealt(["10", "10", "6", "7"], { surrender: "early" });
+      const odd = { ...early, hands: [{ ...early.hands[0], bet: 25 }] };
+      expect(oddsView(odd, me, { dealerBust: 0.2 }).list[0].text).toBe("$12.50");
     });
   });
 });
@@ -274,16 +300,16 @@ describe("the worker's messages", () => {
     expect(post.mock.calls[0][0].result).toHaveProperty("stand");
     expect(post.mock.calls[0][0].result).not.toHaveProperty("split");
     vi.runAllTimers();
-    expect(post).toHaveBeenLastCalledWith({ id: 3, result: { split: expect.any(Number) } });
+    expect(post).toHaveBeenLastCalledWith({ id: 3, result: { split: expect.any(Number), win: { split: expect.any(Number) } } });
   });
 
-  it("drops the split of a hand once a newer one is waiting", () => {
+  it("works out every hand's split, even with a newer one waiting: every decision's answer is kept (#252)", () => {
     vi.useFakeTimers();
     const post = vi.fn();
     analyse(pairJob(4), post);
     analyse(pairJob(5), post);
     vi.runAllTimers();
-    expect(post.mock.calls.filter(([m]) => "split" in m.result).map(([m]) => m.id)).toEqual([5]);
+    expect(post.mock.calls.filter(([m]) => "split" in m.result).map(([m]) => m.id)).toEqual([4, 5]);
   });
 
   it("the worker file passes messages through", async () => {

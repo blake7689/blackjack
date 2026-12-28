@@ -4,14 +4,16 @@ import { expectNoSeriousA11y } from './a11y';
 // Show odds (#15) in a real browser, with the real analysis worker. Seeds as in smoke.spec.js and layout-sizes.spec.js (Vegas, 6 decks):
 //   183: 14 against a 6 (Stay is best; Hit draws the 5 of hearts); 1522024: 8,8 against a 6; 207: 16 against an ace (insurance).
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
-// With figures on, a key's name ends in its figure ("Stay −12¢") where the figure shows, and is the bare word where it doesn't.
-const move = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}( ?${name === 'Split' ? 'about ' : ''}[+−]?\\d+¢| ·)?$`) });
-const FIGURE = /^[+−]?\d+¢$/;
-const SPLIT_FIGURE = /^≈about [+−]?\d+¢$/; // approximate (#250): "≈" on show, "about" read out
+// With figures on, a key's name ends in its figure ("Stay 44% to win", "Surrender $5 back") where the figure shows, and is the bare word where
+// it doesn't (#252: the chance of winning, no cents anywhere at the table).
+const move = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}( ?${name === 'Split' ? 'about ' : ''}\\d+% ?to win| ?\\$[\\d,.]+ ?back)?$`) });
+const FIGURE = /^\d+% to win$/;
+const SPLIT_FIGURE = /^≈about \d+% to win$/; // approximate (#250): "≈" on show, "about" read out
 const figure = (page, name) => page.locator('.dock .key', { has: page.locator('span', { hasText: new RegExp(`^${name}$`) }) }).locator('small');
 const tip = (page) => page.locator('.tip-line');
-// The keys have a sub line except on short (landscape phone) and very narrow screens, where the tip line carries the figures.
-const compact = (page) => { const { width, height } = page.viewportSize(); return height <= 520 || width <= 359; };
+// The keys have a sub line except on short (landscape phone) screens, where the tip line carries the figures (#252: down to 320 px wide they stay on the keys).
+const compact = (page) => page.viewportSize().height <= 520;
+const noCents = (page) => expect(page.locator('body')).not.toContainText('¢');
 
 async function sit(page, { seed = 183, ...settings } = {}) {
   const api = await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, showOdds: true, ...settings } });
@@ -34,7 +36,7 @@ const timeTurns = (page) => page.addInitScript(() => {
     const now = !!hit && !hit.getAttribute('aria-disabled');
     if (now && !live) start = performance.now();
     live = now;
-    if (start !== null && now && /¢/.test(hit.querySelector('small')?.textContent ?? '')) { window.turns.push(performance.now() - start); start = null; }
+    if (start !== null && now && /%/.test(hit.querySelector('small')?.textContent ?? '')) { window.turns.push(performance.now() - start); start = null; }
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
 });
 
@@ -63,7 +65,9 @@ test('on your turn each legal move shows its figure within 150 ms, the best bold
   await sit(page);
   await deal(page);
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
-  for (const name of ['Double', 'Surrender', 'Stay', 'Hit']) await expect(figure(page, name)).toHaveText(FIGURE);
+  for (const name of ['Double', 'Stay', 'Hit']) await expect(figure(page, name)).toHaveText(FIGURE);
+  await expect(figure(page, 'Surrender')).toHaveText('$5 back'); // the money kept, not a chance
+  await noCents(page);
   await expect(figure(page, 'Split')).toHaveText('·'); // no pair: the place is kept
   await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/);
   await expect(page.locator('.dock .key small.best')).toHaveCount(1);
@@ -71,12 +75,12 @@ test('on your turn each legal move shows its figure within 150 ms, the best bold
   if (compact(page)) {
     await expect(figure(page, 'Stay')).toBeHidden();
     await expect(tip(page).locator('.tip-figs')).toBeVisible();
-    await expect(tip(page).locator('.tip-figs')).toHaveText(/^Double [+−]?\d+¢ · Surrender −50¢ · Stay [+−]?\d+¢ · Hit [+−]?\d+¢$/);
+    await expect(tip(page).locator('.tip-figs')).toHaveText(/^Double \d+% to win · Surrender \$5 back · Stay \d+% to win · Hit \d+% to win$/);
     await expect(tip(page).locator('.tip-figs .best')).toHaveText(/^Stay /);
   } else {
     await expect(figure(page, 'Stay')).toBeVisible();
     await expect(tip(page).locator('.tip-figs')).toBeHidden();
-    await expect(btn(page, `Stay ${await figure(page, 'Stay').textContent()}`)).toBeVisible(); // part of the key's name
+    await expect(page.getByRole('button', { name: new RegExp(`^Stay ?${(await figure(page, 'Stay').textContent()).replace(' to', ' ?to')}$`) })).toBeVisible(); // part of the key's name
   }
   await expect(page.locator('[aria-live]')).toHaveCount(1); // the figures are not read out as they change
   const boxes = () => page.locator('.dock .key').evaluateAll((keys) => keys.map((k) => JSON.stringify(k.getBoundingClientRect())));
@@ -118,15 +122,18 @@ test('a pair: Split is worked out too and takes the bold, and each split hand ge
   for (const ms of turns) expect(ms).toBeLessThan(150);
 });
 
-test('at the offers, insurance says what it is worth (#15)', async ({ page }) => {
+test('at the offers, insurance says the chance the dealer has blackjack; refusing it has no figure (#15, #252)', async ({ page }) => {
   await sit(page, { seed: 207 });
   await deal(page);
   const insurance = page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^Insurance/ });
   await expect(insurance).toBeEnabled({ timeout: 15_000 });
-  await expect(insurance.locator('small')).toHaveText(/^−\d+¢$/);
+  await expect(insurance.locator('small')).toHaveText(/^\d+% chance of dealer blackjack$/);
   await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/);
-  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance −\d+¢ · No thanks 0¢$/);
-  await expect(page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^No thanks/ }).locator('small')).toHaveText('0¢');
+  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance \d+% chance of dealer blackjack$/);
+  await expect(page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks', exact: true }).locator('small')).toHaveCount(0);
+  await noCents(page);
+  await btn(page, 'About these figures').click();
+  await expect(page.getByRole('note')).toHaveText('Insurance shows the chance the dealer has blackjack.');
   await expectNoSeriousA11y(page, 'the offers with odds');
 });
 
@@ -145,9 +152,7 @@ const misfits = (page) => page.evaluate(() => {
     for (const part of key.querySelectorAll('span, small')) if (getComputedStyle(part).display !== 'none') outside(part, box, 'key part');
   }
   const line = document.querySelector('.tip-line');
-  for (const part of line.querySelectorAll('.tip-bust, .tip-figs > span, .tip-text:not(:empty)')) {
-    if (getComputedStyle(part).position !== 'absolute') outside(part, line.getBoundingClientRect(), 'tip words');
-  }
+  for (const part of line.querySelectorAll('.tip-bust, .tip-figs > span, .tip-text:not(:empty), .tip-label')) outside(part, line.getBoundingClientRect(), 'tip words');
   if (document.documentElement.scrollWidth > innerWidth) out.push(`the page is ${document.documentElement.scrollWidth} px wide in ${innerWidth}`);
   return out;
 });
@@ -160,14 +165,16 @@ for (const size of [null, [320, 568], [360, 640], [375, 667], [568, 320]]) {
       await deal(page);
       const surrender = offers(page).getByRole('button', { name: /^Surrender/ });
       await expect(surrender).toBeEnabled({ timeout: 15_000 });
-      await expect(noThanks(page).locator('small')).toHaveText(/^Play on −\d+¢$/); // in the key's name even where it is not on show
-      await expect(surrender.locator('small span')).toHaveText('−50¢');
-      await expect(surrender.locator('small span')).toHaveClass(/\bbest\b/); // 16 against an ace: the blackjack risk makes playing on worse
+      await expect(noThanks(page).locator('small')).toHaveText(/^Play on \d+% to win$/); // in the key's name even where it is not on show
+      await expect(surrender.locator('small')).toHaveText('$5 back');
+      // 16 against an ace: the blackjack risk makes playing on worse. Bold marks it with Coach off; Coach marks it with its line instead (#252).
+      await expect(surrender.locator('small.best')).toHaveCount(help === 'off' ? 1 : 0);
       await expect(noThanks(page).locator('small')).not.toHaveClass(/\bbest\b/);
       if (compact(page)) {
         await expect(noThanks(page).locator('small')).toBeHidden();
-        await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance −\d+¢ · Surrender −50¢ · Play on −\d+¢$/);
-        await expect(tip(page).locator('.tip-figs .best')).toHaveText('Surrender −50¢');
+        await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance \d+% chance of dealer blackjack · Surrender \$5 back · Play on \d+% to win$/);
+        if (help === 'off') await expect(tip(page).locator('.tip-figs .best')).toHaveText('Surrender $5 back');
+        else await expect(tip(page).locator('.tip-figs .best')).toHaveCount(0);
       } else {
         await expect(noThanks(page).locator('small')).toBeVisible();
         await expect(tip(page).locator('.tip-figs')).toBeHidden();
@@ -179,8 +186,9 @@ for (const size of [null, [320, 568], [360, 640], [375, 667], [568, 320]]) {
       // insurance taken: the offer to surrender stays, and No thanks can only mean playing on
       await offers(page).getByRole('button', { name: /^Insurance/ }).click();
       await expect(offers(page).getByRole('button', { name: /^Insurance/ })).toHaveCount(0);
-      await expect(noThanks(page).locator('small')).toHaveText(/^−\d+¢$/);
-      await expect(surrender.locator('small span')).toHaveClass(/\bbest\b/);
+      await expect(noThanks(page).locator('small')).toHaveText(/^\d+% to win$/);
+      await expect(surrender.locator('small.best')).toHaveCount(help === 'off' ? 1 : 0);
+      await noCents(page);
       expect(await misfits(page)).toEqual([]);
     });
   }
@@ -189,10 +197,10 @@ for (const size of [null, [320, 568], [360, 640], [375, 667], [568, 320]]) {
 test('early surrender on a hand worth playing: No thanks carries the bold figure (#238)', async ({ page }) => {
   await sit(page, { seed: 25, surrender: 'early' }); // 20 against a king
   await deal(page);
-  await expect(noThanks(page).locator('small')).toHaveText(/^\+\d+¢$/, { timeout: 15_000 });
+  await expect(noThanks(page).locator('small')).toHaveText(/^\d+% to win$/, { timeout: 15_000 });
   await expect(noThanks(page).locator('small')).toHaveClass(/\bbest\b/);
   await expect(offers(page).getByRole('button', { name: /^Surrender/ }).locator('.best')).toHaveCount(0);
-  if (compact(page)) await expect(tip(page).locator('.tip-figs .best')).toHaveText(/^No thanks \+\d+¢$/);
+  if (compact(page)) await expect(tip(page).locator('.tip-figs .best')).toHaveText(/^No thanks \d+% to win$/);
   expect(await misfits(page)).toEqual([]);
   await expectNoSeriousA11y(page, 'early surrender, playing on is best');
 });
@@ -205,8 +213,8 @@ for (const size of [null, [320, 568], [360, 640], [568, 320]]) {
       if (size) await page.setViewportSize({ width: size[0], height: size[1] });
       await sit(page, { seed, surrender: 'early', strategyHelp: 'coach' });
       await deal(page);
-      await expect(noThanks(page).locator('small')).toHaveText(new RegExp(`^(${label} )?≈about [+−]?\\d+¢$`), { timeout: 15_000 });
-      if (compact(page)) await expect(tip(page).locator('.tip-figs > span').last()).toHaveText(new RegExp(`^${label} ≈about [+−]?\\d+¢$`));
+      await expect(noThanks(page).locator('small')).toHaveText(new RegExp(`^(${label} )?≈about \\d+% to win$`), { timeout: 15_000 });
+      if (compact(page)) await expect(tip(page).locator('.tip-figs > span').last()).toHaveText(new RegExp(`^${label} ≈about \\d+% to win$`));
       else await expect(noThanks(page).locator('small')).toBeVisible();
       expect(await misfits(page)).toEqual([]);
       await expectNoSeriousA11y(page, `early surrender on a pair, ${label}`);
@@ -214,8 +222,8 @@ for (const size of [null, [320, 568], [360, 640], [568, 320]]) {
   }
 }
 
-// The compact places (max-height 520 or max-width 359): the keys have no sub line, the tip line carries the figures, whatever help is on.
-for (const [w, h] of [[568, 320], [320, 568]]) {
+// The compact places (max-height 520): the keys have no sub line, the tip line carries the figures, whatever help is on.
+for (const [w, h] of [[568, 320]]) {
   for (const help of ['off', 'coach', 'check']) {
     test(`at ${w}x${h}, help ${help}, the tip line carries the figures whole (#15)`, async ({ page }) => {
       await page.setViewportSize({ width: w, height: h });
@@ -224,21 +232,65 @@ for (const [w, h] of [[568, 320], [320, 568]]) {
       await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
       const figs = tip(page).locator('.tip-figs');
       await expect(figs).toBeVisible();
-      await expect(figs).toContainText(/Hit [+−]?\d+¢/);
+      await expect(figs).toContainText(/Hit \d+% to win/);
       await expect(figure(page, 'Hit')).toBeHidden();
       // every figure and the bust chance lie inside the line
       const spill = () => tip(page).evaluate((line) => {
         const out = line.getBoundingClientRect();
         return [...line.querySelectorAll('.tip-bust, .tip-figs > span, .tip-text:not(:empty)')]
-          .filter((e) => getComputedStyle(e).position !== 'absolute')
           .flatMap((e) => [...e.getClientRects()].filter((r) => r.left < out.left - 1 || r.right > out.right + 1 || r.top < out.top - 1 || r.bottom > out.bottom + 1)
             .map((r) => `${e.textContent}: ${Math.round(r.top - out.top)}..${Math.round(r.bottom - out.top)} of ${out.height}`));
       });
       expect(await spill()).toEqual([]);
-      if (help === 'coach' && w === 320) await expect(tip(page).locator('.tip-text')).toHaveText('Stand · hard 14 vs 6'); // hidden from sight only
+      if (help === 'coach') await expect(tip(page).locator('.tip-text')).toBeVisible(); // the move's word shows beside the figures (#252)
       await expectNoSeriousA11y(page, `compact ${w}x${h}, help ${help}`);
     });
   }
+}
+
+// #252: down to 320 px the figures stay on the keys (before, the narrowest phones had them on the tip line only).
+for (const help of ['off', 'coach', 'check']) {
+  test(`at 320x568, help ${help}, the keys carry their figures whole; "back" is only read out (#252)`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await sit(page, { strategyHelp: help });
+    await deal(page);
+    await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
+    for (const name of ['Double', 'Stay', 'Hit']) {
+      await expect(figure(page, name)).toBeVisible();
+      await expect(figure(page, name)).toHaveText(FIGURE);
+    }
+    await expect(figure(page, 'Surrender')).toBeVisible();
+    await expect(figure(page, 'Surrender')).toHaveText('$5 back');
+    expect((await figure(page, 'Surrender').locator('.unit').boundingBox()).width, '"back" takes no room').toBeLessThanOrEqual(1);
+    await expect(move(page, 'Surrender')).toHaveAccessibleName(/^Surrender ?\$5 ?back$/); // still read
+    await expect(tip(page).locator('.tip-figs')).toBeHidden();
+    await expect(tip(page).locator('.tip-bust')).toBeVisible();
+    expect(await misfits(page)).toEqual([]);
+    await noCents(page);
+    await expectNoSeriousA11y(page, `320 px figures, help ${help}`);
+  });
+}
+
+// The most money the Surrender key can be asked to show: the key takes more of the row, and nothing spills (#252).
+for (const [w, h] of [[320, 568], [375, 667]]) {
+  test(`a big bet's surrender money fits its key at ${w}x${h} with six keys (#252)`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await stubApi(page, { startCredits: 9_000_000, settings: { ...VEGAS, playTimeout: 250, showOdds: true, tripleDown: true } });
+    await seedRandom(page, 183);
+    await login(page);
+    await placeBet(page, 100);
+    const spot = page.getByRole('button', { name: /^Bet spot 1,/ });
+    for (let i = 0; i < 8; i++) await btn(page, 'Double every bet').click(); // $25,600
+    await expect(spot).toBeVisible();
+    await btn(page, 'Deal').click();
+    await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
+    await expect(figure(page, 'Surrender')).toHaveText('$12,800 back');
+    await expect(page.locator('.key.sur')).toHaveClass(/\blong\b/);
+    expect(await misfits(page)).toEqual([]);
+    const cut = await page.locator('.dock .key').evaluateAll((keys) => keys.flatMap((k) => [...k.querySelectorAll('span:not(.sr-only, .unit), small')]
+      .filter((e) => e.getClientRects().length && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 0).map((e) => e.textContent)));
+    expect(cut).toEqual([]);
+  });
 }
 
 for (const mode of ['dark', 'light']) {
@@ -264,35 +316,39 @@ test('with no Worker the game plays on, with places and no figures (#15)', async
   await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
 });
 
-// At 320 px Coach's words are hidden beside the figures, so a bare "why" would read as explaining the bust chance (#250). The button says what
-// it is about there ("why this move", or "why?" when six figures leave no room), is named what it shows and still opens the move's reason.
-for (const { figures, shown, settings } of [
-  { figures: 5, shown: 'why this move', settings: {} },
-  { figures: 6, shown: 'why?', settings: { tripleDown: true } },
-]) {
-  test(`at 320x568 with ${figures} figures the button reads "${shown}" and opens the reason; Split reads "about" (#250)`, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 568 });
-    await sit(page, { seed: 1522024, strategyHelp: 'coach', ...settings }); // 8,8 against a 6
+// The most figures there are (six, with Triple and a pair): on the keys at 320 px, in the tip line at 568x320. One "i" at both (#252; the #250
+// "why this move" / "why?" button text is gone), a 14 or 12 px circle that opens the move's reason; Split reads "about".
+for (const [w, h] of [[320, 568], [568, 320]]) {
+  test(`at ${w}x${h} with six figures the "i" opens the reason, Split reads "about" and nothing takes a third line (#250, #252)`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await sit(page, { seed: 1522024, strategyHelp: 'coach', tripleDown: true }); // 8,8 against a 6
     await deal(page);
     await expect(move(page, 'Split')).toBeEnabled({ timeout: 15_000 });
+    await expect(figure(page, 'Split')).toHaveText(SPLIT_FIGURE);
     const figs = tip(page).locator('.tip-figs > span');
-    await expect(figs).toHaveCount(figures);
-    await expect(figs.filter({ hasText: /^Split ≈about [+−]?\d+¢$/ })).toHaveCount(1);
-    const why = btn(page, shown); // the name holds every word on show (WCAG 2.5.3)
-    await expect(why).toHaveText(shown, { useInnerText: true });
-    // the dot sets the button apart from the bust chance that follows it
-    expect(await tip(page).locator('.tip-bust').evaluate((e) => getComputedStyle(e, '::before').content)).toBe('" · "');
+    await expect(figs).toHaveCount(6);
+    await expect(figs.filter({ hasText: /^Split ≈about \d+% to win$/ })).toHaveCount(1);
+    const why = btn(page, 'Why this move');
+    await expect(why).toHaveText('i');
     expect(await misfits(page)).toEqual([]);
-    const boxes = await tip(page).evaluate((line) => [line.getBoundingClientRect(), ...[...line.querySelectorAll('.why, .tip-bust, .tip-figs > span')].flatMap((e) => [...e.getClientRects()])].map((r) => [r.top, r.bottom]));
-    expect(boxes.slice(1).filter(([top, bottom]) => top < boxes[0][0] - 3 || bottom > boxes[0][1] + 3), 'no third line').toEqual([]); // the button is 20 px in a 12 px line
+    const boxes = await tip(page).evaluate((line) => [line.getBoundingClientRect(), ...[...line.querySelectorAll('.tip-text, .tip-bust, .tip-figs > span')].flatMap((e) => [...e.getClientRects()])].filter((r) => r.width).map((r) => [r.top, r.bottom]));
+    expect(boxes.slice(1).filter(([top, bottom]) => top < boxes[0][0] - 1 || bottom > boxes[0][1] + 1), 'no third line').toEqual([]);
     await why.click();
-    await expect(page.getByRole('note')).toContainText(/\w{3,}/);
+    await expect(page.getByRole('note')).toContainText('Percentages are your chance to win; ties aren\'t counted.');
     await expect(why).toHaveAttribute('aria-expanded', 'true');
-
-    await page.setViewportSize({ width: 375, height: 667 }); // room for Coach's words: just "why" again
-    await expect(btn(page, 'why')).toHaveText('why', { useInnerText: true });
+    await expectNoSeriousA11y(page, `six figures, why open, ${w}x${h}`);
   });
 }
+
+test('Coach off: the "i" says what the figures are; the best average is bold (#252)', async ({ page }) => {
+  await sit(page);
+  await deal(page);
+  await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
+  await expect(page.locator('.key.rec')).toHaveCount(0);
+  await expect(page.locator('.dock .key small.best')).toHaveCount(1);
+  await btn(page, 'About these figures').click();
+  await expect(page.getByRole('note')).toContainText('Percentages are your chance to win; ties aren\'t counted.');
+});
 
 // Long hints wrap in the bubble instead of being cut off (#250, reworded by #252). Every "i" in Settings, at 320 px.
 test('every Settings hint shows whole on a 320 px screen (#250, #252)', async ({ page }) => {
@@ -330,4 +386,52 @@ test('every Settings hint shows whole on a 320 px screen (#250, #252)', async ({
   expect(bad).toEqual([]);
   expect(seen).toContain("Each move's chance of winning");
   expect(seen).toContain('Help choosing your moves');
+  expect(seen).toContain('How Coach marks the suggested move');
 });
+
+// #252: the figures come from a worker, after the keys and the tip are already on screen. Its script is held back here, then let go.
+// Compared: the tip bar, its words (line by line), the "b" and the "i", every key, its label and the cards.
+const places = (page) => page.evaluate(() => [...document.querySelectorAll('.tip-line, .tip-text, .tip-b, .why, .dock .key, .dock .key > span:not(.sr-only), .seats .fan-slot')]
+  .map((e) => `${e.matches('.tip-line, .tip-text, .tip-b, .why') ? e.classList[0] : (e.matches('.key') ? e.querySelector('span') : e).textContent.trim().slice(0, 16)} ${[...e.getClientRects()].map((r) => [r.x, r.y, r.width, r.height].map(Math.round).join()).join(' ')}`));
+// What moved by more than a pixel (the best figure is bold, so a big key's label can round 1 px over), as "before -> after".
+const moved = (before, after) => after.flatMap((now, i) => {
+  const [a, b] = [before[i] ?? '', now].map((line) => line.match(/\d+/g)?.map(Number) ?? []);
+  const same = a.length === b.length && b.every((n, j) => Math.abs(n - a[j]) <= 1);
+  return same ? [] : [`${before[i]} -> ${now}`];
+});
+const SIZES = [[320, 568], [360, 640], [390, 844], [568, 320], [1280, 800]];
+// `close`: the "Close call" label is made from the figures, so it arrives with them.
+const ROUNDS = [
+  { name: 'a turn, help off', settings: {} },
+  { name: 'a turn, Coach', settings: { strategyHelp: 'coach' } },
+  { name: 'a turn that turns out close', seed: 1, settings: { strategyHelp: 'coach' }, close: true },
+  { name: 'two offers that turn out close', seed: 407, settings: { strategyHelp: 'coach', surrender: 'early' }, close: true, offers: true },
+  { name: 'two refusals that turn out close', seed: 333, settings: { strategyHelp: 'coach', surrender: 'early' }, close: true, offers: true },
+  { name: 'three spots\' offers that turn out close', seed: 60, settings: { strategyHelp: 'coach', surrender: 'early', handSpots: 3 }, close: true, offers: true },
+];
+for (const [w, h] of SIZES) for (const { name, seed, settings, close, offers } of ROUNDS) {
+  test(`at ${w}x${h}, ${name}: nothing moves when the figures arrive (#252)`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    let letGo;
+    const held = new Promise((resolve) => { letGo = resolve; });
+    await page.context().route('**/analysis.worker*', async (route) => { await held; await route.continue(); });
+    await sit(page, { seed, ...settings });
+    if (settings.handSpots) {
+      await btn(page, '$25 chip').click();
+      for (const n of [1, 2, 3]) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();
+      await btn(page, 'Deal').click();
+    } else await deal(page);
+    await expect(move(page, offers ? 'No thanks' : 'Hit')).toBeEnabled({ timeout: 15_000 });
+    await page.evaluate(() => document.fonts.ready);
+    const figures = page.locator('.dock .key small', { hasText: '%' });
+    await expect(figures, 'the worker is still held').toHaveCount(0);
+    await expect(page.locator('.tip-label')).toHaveCount(0);
+    const before = await places(page);
+    letGo();
+    await expect(figures.first()).toBeAttached({ timeout: 15_000 });
+    if (close) await expect(page.locator('.tip-label')).toHaveText('Close call');
+    const after = await places(page);
+    expect(after).toHaveLength(before.length);
+    expect(moved(before, after)).toEqual([]);
+  });
+}

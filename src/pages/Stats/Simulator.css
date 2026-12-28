@@ -18,12 +18,12 @@
 .sim-tiles.tiles { grid-template-columns: minmax(0, 1fr); } /* money with its range needs the width */
 .sim-tiles .tile dd { font-size: 18px; }
 .sim-tiles .tile .net { font-size: 22px; }
-.figs { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-.figs caption { padding-bottom: 4px; font-weight: 600; text-align: left; }
-.figs :is(th, td) { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
-.figs thead th { color: var(--tx-3); font-weight: 600; }
-.figs tbody th { text-align: left; color: var(--tx-2); overflow-wrap: normal; }
-.figs .net, .sim-play .net, .run-sum .net { white-space: normal; }
+.sim-res .figs { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+.sim-res .figs caption { padding-bottom: 4px; font-weight: 600; text-align: left; }
+.sim-res .figs :is(th, td) { padding: 5px 4px; border-bottom: 1px solid var(--line); text-align: right; vertical-align: top; font-weight: 400; overflow-wrap: anywhere; }
+.sim-res .figs thead th { color: var(--tx-3); font-weight: 600; }
+.sim-res .figs tbody th { text-align: left; color: var(--tx-2); overflow-wrap: normal; }
+.sim-res .figs .net, .sim-play .net, .run-sum .net { white-space: normal; }
 .sim-play { margin: 16px 0 0; font-size: 14px; }
 
 .runs { list-style: none; margin: 0; padding: 0; }

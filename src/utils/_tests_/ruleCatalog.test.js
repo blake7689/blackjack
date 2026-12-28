@@ -3,7 +3,7 @@ import { DEVIATIONS } from "../strategy/deviations";
 import { STRATEGIES } from "../strategy/recommend";
 import {
   RULE_CATALOG, APP_TOGGLES, APP_SETTINGS, GROUPS, EDGE_NOTE, RULES_TITLE, VARIATIONS_TITLE, ADVANCED_TITLE,
-  visibleIn, togglesIn, hiddenKeys, choicesFor, patchFor, resetsTable, ruleSummary, STRATEGY_HELP, oddsNote, strategyNote,
+  visibleIn, togglesIn, hiddenKeys, choicesFor, patchFor, resetsTable, ruleSummary, STRATEGY_HELP, MOVE_HINTS, MOVE_HINTS_OFF, oddsNote, strategyNote,
 } from "../ruleCatalog";
 import { RULE_PRESETS, rulePresetOf, CUSTOM } from "../rulePresets";
 import { initialGameState, SETTING_RANGES, RESET_SETTINGS } from "../gameReducer";
@@ -94,7 +94,7 @@ describe("ruleCatalog (#91, #84)", () => {
   });
 
   it("Gameplay keeps its settings: names, the Show hand totals subtitle, and the Auto deal 'Needs Rebet' subtitle", () => {
-    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "showOdds"]);
+    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "showOdds", "moveHint"]);
     expect(APP_SETTINGS.playTimeout.label).toBe("Game speed");
     expect(APP_SETTINGS.showTotals).toMatchObject({ label: "Show hand totals", sub: "Yours and the dealer's" });
     expect(APP_SETTINGS.autoDeal).toMatchObject({ label: "Auto deal", sub: "Needs Rebet" });
@@ -433,7 +433,16 @@ describe("the Show odds, Strategy help and Strategy words", () => {
   });
 
   it("says what Show odds does on and off", () => {
-    expect([oddsNote(true), oddsNote(false)]).toEqual(["Each move shows its chance of winning.", "No figures on the moves."]);
+    expect([oddsNote(true), oddsNote(false)]).toEqual(["Each move shows its chance of winning. A tie isn't counted; Split is for each hand.", "No figures on the moves."]);
+  });
+
+  it("offers the two ways Coach marks its move, underline first, and says when they do nothing (#252)", () => {
+    expect(MOVE_HINTS).toEqual([
+      { value: "underline", label: "Underline", hint: "A thin line under the button." },
+      { value: "tipbar", label: "Tip bar only", hint: "Nothing on the buttons; the tip bar says it." },
+    ]);
+    expect(APP_SETTINGS.moveHint).toEqual({ label: "Suggested move", hint: "How Coach marks the suggested move" });
+    expect(MOVE_HINTS_OFF).toBe("Only with Coach, which shows the move before you play.");
   });
 
   it("explains each built-in strategy, and a player's own with and without deviations", () => {

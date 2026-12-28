@@ -93,6 +93,9 @@
 .seg button { min-height: 44px; min-width: 44px; padding: 0 12px; border-radius: var(--r2); border: 1px solid var(--line); background: var(--surf); color: var(--tx); font-size: 14px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .seg button[aria-checked="true"] { border-color: transparent; background: var(--tx); color: var(--bg); }
 .seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* a choice that does nothing now (#252): still focusable and read, greyed and dashed, the chosen one still told apart */
+.seg button[aria-disabled="true"] { color: var(--tx-3); border: 1px dashed var(--line-2); cursor: default; }
+.seg button[aria-disabled="true"][aria-checked="true"] { background: var(--surf-3); color: var(--tx); }
 .seg .d { font-size: 12px; font-weight: 500; color: var(--tx-3); font-variant-numeric: tabular-nums; }
 .seg button[aria-checked="true"] .d { color: inherit; }
 

@@ -4,7 +4,10 @@ import { gameReducer, initialGameState } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
 import { STRATEGIES } from "../strategy/recommend";
 import { basicChart } from "../strategy/charts";
-import { tipFor } from "../strategy/advice";
+import { describe as cellWords, tipFor } from "../strategy/advice";
+import { PERCENT_NOTE, INSURANCE_NOTE, LATE_NOTE } from "../strategy/explain";
+import { turnMoves } from "../odds/view";
+import { answered } from "./askOdds";
 import { GamePhases } from "../constants/gamePhases";
 import { stackedShoe, outOfCards } from "./stackedShoe";
 
@@ -33,27 +36,38 @@ describe("help off", () => {
 });
 
 describe("Coach on your turn", () => {
-  it("says the move and the hand, rings it, and gives a one-sentence why", () => {
+  it("says the move without the hand, rings it, and gives a one-sentence why", () => {
     const t = tip(dealt(["6", "6", "5", "7"]));
-    expect(t).toMatchObject({ text: "Double · hard 11 vs 6", rec: ["double"] });
-    expect(t.why).toBe("You're likely to finish ahead, so get more money in against a 6.");
+    expect(t).toMatchObject({ text: "Double", rec: ["double"], whyName: "Why this move", label: null });
+    expect(t.b).toBeUndefined(); // basic strategy itself
+    expect(t.why).toBe("You have the edge here, so double your bet against a 6.");
     expect(t).not.toHaveProperty("announce"); // Coach is never announced
   });
 
-  it("names soft hands and pairs", () => {
-    expect(tip(dealt(["A", "9", "7", "7"])).text).toBe("Hit · soft 18 vs 9");
-    expect(tip(dealt(["8", "10", "8", "7"], { rules: { surrender: "none" } })).text).toBe("Split · pair of 8s vs 10");
-    expect(tip(dealt(["A", "6", "A", "7"])).text).toBe("Split · pair of aces vs 6");
+  it("says only the move for soft hands and pairs", () => {
+    expect(tip(dealt(["A", "9", "7", "7"])).text).toBe("Hit");
+    expect(tip(dealt(["8", "10", "8", "7"], { rules: { surrender: "none" } })).text).toBe("Split");
+    expect(tip(dealt(["A", "6", "A", "7"])).text).toBe("Split");
+  });
+
+  it("names soft hands and pairs in words (what Check's line says)", () => {
+    expect(cellWords("s18v9", "hard ")).toBe("soft 18 vs 9");
+    expect(cellWords("p8v10", "")).toBe("pair of 8s vs 10");
+    expect(cellWords("pAv6", "")).toBe("pair of aces vs 6");
+    expect(cellWords("h11v6", "hard ")).toBe("hard 11 vs 6");
+    expect(cellWords("insurance", "")).toBe("insurance");
   });
 
   it("falls back when the player cannot afford the move", () => {
-    expect(tip(dealt(["6", "6", "5", "7"]), { credits: 0 })).toMatchObject({ text: "Hit · hard 11 vs 6", rec: ["hit"] });
+    const t = tip(dealt(["6", "6", "5", "7"]), { credits: 0 });
+    expect(t).toMatchObject({ text: "Hit", rec: ["hit"], label: { kind: "blocked", text: "Can't double" } });
+    expect(t.why).toContain("Doubling is the first choice here, but you can't right now.");
   });
 
   it("uses the displayed true count with deviations, never the shoe's order or the hole card", () => {
     const s = { ...dealt(["10", "10", "6", "7"], { strategy: "basic-dev", rules: { surrender: "none" } }), runningCount: 4 };
-    expect(tip(s)).toMatchObject({ text: "Stand · hard 16 vs 10", rec: ["stand"] });
-    expect(tip(s).why).toBe("Count +4: the shoe is rich enough in tens to stand.");
+    expect(tip(s)).toMatchObject({ text: "Stand", rec: ["stand"], b: "differs", label: { kind: "count", text: "Count +4" } });
+    expect(tip(s).why).toBe("The count is +4. From +1 up, stand here. Basic strategy would hit.");
     expect(tip({ ...s, runningCount: 0 })).toMatchObject({ rec: ["hit"] });
     const shoe = stackedShoe(["2", "A", "5", "K", "9"]);
     const doctored = { ...s, shoe, dealerHole: { cards: stackedShoe(["A"]) } };
@@ -78,7 +92,7 @@ describe("Coach on your turn", () => {
 
   it("starts with the spot when there are several, offered or left over from the deal", () => {
     let s = dealt(["6", "10", "6", "5", "7", "7"], { bets: [10, 10] });
-    expect(tip(s).text).toBe("Spot 1: Double · hard 11 vs 6");
+    expect(tip(s).text).toBe("Spot 1: Double");
     s = act(s, "STAND");
     expect(tip(s).text).toMatch(/^Spot 2: /);
     // lowering the setting mid-round keeps the prefix while spot 2's hand is on the table
@@ -90,13 +104,13 @@ describe("Coach at the offers", () => {
   it("names the offer answer and rings No thanks to decline insurance", () => {
     const t = tip(dealt(["10", "A", "7", "7"], { rules: { surrender: "none" } }));
     expect(t).toMatchObject({ text: "No insurance", rec: ["decline"] });
-    expect(t.why).toBe("Insurance loses money unless the shoe is rich in tens, so say no.");
+    expect(t.why).toBe("Insurance loses money unless the shoe is rich in tens.");
   });
 
   it("rings the offer the strategy takes, and says each answer", () => {
     const s = dealt(["10", "A", "6", "7"], { rules: { surrender: "early" } });
     expect(tip(s)).toMatchObject({ text: "No insurance · Surrender", rec: ["surrender"] });
-    expect(tip(s).why).toBe("This hand loses so often that keeping half your bet is the better deal.");
+    expect(tip(s).why).toBe("This hand loses so often that getting half back is the better deal.");
   });
 
   it("declines both when neither is worth it", () => {
@@ -108,7 +122,8 @@ describe("Coach at the offers", () => {
   it("takes insurance on a rich count, unless the player cannot pay for it", () => {
     const s = { ...dealt(["10", "A", "7", "7"], { strategy: "basic-dev", rules: { surrender: "none" } }), runningCount: 3 };
     expect(tip(s)).toMatchObject({ text: "Take insurance", rec: ["insurance"] });
-    expect(tip(s).why).toBe("Count +3: the shoe is rich enough in tens to take insurance.");
+    expect(tip(s).why).toBe("The count is +3. From +3 up, insurance pays off. Basic strategy would not take insurance.");
+    expect(tip(s)).toMatchObject({ b: "differs", label: { kind: "count", text: "Count +3" } });
     expect(tip(s, { credits: 5 })).toMatchObject({ text: "Take insurance", rec: ["insurance"] }); // exactly the stake
     expect(tip(s, { credits: 4.99 })).toMatchObject({ text: "No insurance", rec: ["decline"] });
     const refused = { ...s, hands: [{ ...s.hands[0], bet: 0 }] }; // the spot's stake was refused
@@ -118,7 +133,7 @@ describe("Coach at the offers", () => {
   it("answers even money, and names the spot asked", () => {
     const s = dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } });
     expect(tip(s)).toMatchObject({ text: "No even money", rec: ["decline"] });
-    expect(tip(s).why).toBe("Even money gives up value over time, so keep your blackjack.");
+    expect(tip(s).why).toBe("Keeping your blackjack earns more over time than even money.");
     const rich = { ...s, strategy: STRATEGIES["basic-dev"], runningCount: 3 };
     expect(tip(rich)).toMatchObject({ text: "Take even money", rec: ["evenMoney"] });
     const two = dealt(["10", "10", "A", "7", "7", "7"], { bets: [10, 10], rules: { surrender: "none" } });
@@ -220,27 +235,29 @@ describe("a custom strategy", () => {
 
   it("is what Coach says and rings, with a why of its own where basic strategy would differ", () => {
     const t = tip(play(["6", "6", "5", "7"], own(HARD_11, "6", "S")));
-    expect(t).toMatchObject({ text: "Stand · hard 11 vs 6", rec: ["stand"] });
-    expect(t.why).toBe("Your own strategy says this; basic strategy would double.");
+    expect(t).toMatchObject({ text: "Stand", rec: ["stand"], b: "differs", label: { kind: "rule", text: "Your rule" } });
+    expect(t.why).toBe("Your own chart says to stand here. Basic strategy would double.");
   });
 
   it("keeps basic strategy's why where the two agree", () => {
     const t = tip(play(["6", "6", "5", "7"], own(HARD_16, "10", "S")));
-    expect(t.why).toBe("You're likely to finish ahead, so get more money in against a 6.");
+    expect(t).toMatchObject({ b: "same", label: null });
+    expect(t.why).toBe("You have the edge here, so double your bet against a 6.");
   });
 
   it("gives the count's why when a deviation decides", () => {
     const s = { ...play(["10", "10", "6", "7"], own(PAIR_10, "2", "H", { deviations: true }), { rules: { surrender: "none" } }), runningCount: 4 };
-    expect(tip(s).why).toBe("Count +4: the shoe is rich enough in tens to stand.");
+    expect(tip(s).why).toBe("The count is +4. From +1 up, stand here. Basic strategy would hit.");
   });
 
   it.each([
-    ["declines a surrender basic strategy takes", ["10", "10", "6", "7"], HARD_16, "H", "No surrender", "surrender"],
-    ["takes a surrender basic strategy declines", ["10", "10", "10", "7"], PAIR_10, "R", "Surrender", "not surrender"],
-  ])("at early surrender it %s, and says so", (_, codes, row, code, text, basic) => {
+    ["declines a surrender basic strategy takes", ["10", "10", "6", "7"], HARD_16, "H", "No surrender", "Your own chart says not to surrender here. Basic strategy would surrender."],
+    ["takes a surrender basic strategy declines", ["10", "10", "10", "7"], PAIR_10, "R", "Surrender", "Your own chart says to surrender here. Basic strategy would not surrender."],
+  ])("at early surrender it %s, and says so", (_, codes, row, code, text, why) => {
     const t = tip(play(codes, own(row, "10", code), { rules: { surrender: "early" } }));
     expect(t.text).toBe(text);
-    expect(t.why).toBe(`Your own strategy says this; basic strategy would ${basic}.`);
+    expect(t).toMatchObject({ b: "differs", label: { kind: "rule", text: "Your rule" } });
+    expect(t.why).toBe(why);
   });
 
   it("grades a move against its own chart in Check, and names itself on a miss", () => {
@@ -315,9 +332,255 @@ describe("the suggested bet and the balance", () => {
 describe("what the Strategy help hint promises", () => {
   it("Coach names the move before it is played; Check says nothing until a wrong one is", () => {
     const coach = dealt(["10", "10", "10", "9"]);
-    expect(tip(coach).text).toBe("Stand · pair of 10s vs 10");
+    expect(tip(coach)).toMatchObject({ text: "Stand", rec: ["stand"] });
     const check = dealt(["10", "10", "10", "9"], { help: "check" });
     expect(tip(check)).toMatchObject({ text: "", rec: [] });
     expect(tip(act(check, "HIT", { refill: () => stackedShoe(["A"]) })).text).toBe("Basic strategy: Stand · pair of 10s vs 10");
+  });
+});
+
+// ---- the tip bar's "b", its one label and the "i"'s figure sentences (#252) ----
+const UPS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"];
+const allOf = (code, patch) => ({ id: "11111111-2222-3333-4444-555555555555", name: "Mine", chart: code.repeat(340), deviations: false, betRamp: null, ...patch });
+const withStrategy = (codes, strategy, options) => run(dealt(codes, options), { type: "SET_STRATEGY", strategy });
+const HARD_16_V_10 = ["10", "10", "6", "7"];
+
+describe("the \"b\" (#252)", () => {
+  it("is not there with basic strategy, at a turn or an offer", () => {
+    expect(tip(dealt(HARD_16_V_10)).b).toBeUndefined();
+    expect(tip(dealt(["10", "A", "7", "7"])).b).toBeUndefined();
+  });
+
+  it("is \"same\" for any other strategy that agrees with basic here, with no label of its own", () => {
+    const t = tip(dealt(["6", "6", "5", "7"], { strategy: "basic-dev" }));
+    expect(t).toMatchObject({ b: "same", label: null });
+  });
+
+  it("is \"differs\" at an offer when any one answer differs, and is never grey without its label", () => {
+    const t = tip(withStrategy(["10", "A", "6", "7"], allOf("H"), { rules: { surrender: "early" } }));
+    expect(t).toMatchObject({ text: "No insurance · No surrender", b: "differs", label: { kind: "rule", text: "Your rule" } });
+    expect(t.why).toBe("Your own chart says not to surrender here. Basic strategy would surrender.");
+  });
+
+  it("every grey \"b\" over every up card, hand and chart letter has a label", () => {
+    let grey = 0;
+    for (const letter of "HSDdPpRrq") for (const up of UPS) for (const hand of [["10", "6"], ["8", "8"], ["A", "7"], ["6", "5"], ["5", "5"]]) {
+      const t = tip(withStrategy([hand[0], up, hand[1], "7"], allOf(letter)));
+      if (t.b !== "differs") continue;
+      grey += 1;
+      expect(t.label, `${letter} ${hand} v ${up}`).not.toBeNull();
+      expect(["rule", "count"]).toContain(t.label.kind);
+    }
+    expect(grey).toBeGreaterThan(100);
+  });
+});
+
+describe("the one label, the first that applies: count, your rule, can't, close call (#252)", () => {
+  // every legal move level, so the call is always close
+  const level = (s) => {
+    const next = answered(s);
+    const [request, answer] = Object.entries(next.answers)[0];
+    const moves = Object.fromEntries(turnMoves(next, 1000).map(([move]) => [move, 0.1]));
+    return { ...next, answers: { [request]: { ...answer, ...moves } } };
+  };
+  const near = (s, gap) => {
+    const next = level(s);
+    const [request, answer] = Object.entries(next.answers)[0];
+    return { ...next, answers: { [request]: { ...answer, [tip(s).rec[0]]: 0.1 + gap } } };
+  };
+
+  it("is Close call where the two best average returns are under 2% of the bet apart, either way round", () => {
+    const s = dealt(["6", "6", "5", "7"]);
+    expect(tip(near(s, 0.019)).label).toEqual({ kind: "close", text: "Close call" });
+    expect(tip(near(s, -0.019)).label).toEqual({ kind: "close", text: "Close call" });
+    expect(tip(near(s, 0.021)).label).toBeNull();
+    expect(tip(near(s, -0.021)).label).toBeNull();
+    // "nearly" only where the other move averages less than the suggested one; level or more is "just as good"
+    const other = "Close call: (hitting|standing|doubling|splitting|surrendering|tripling) is";
+    expect(tip(near(s, 0.019)).why).toMatch(new RegExp(`${other} nearly as good\\.`));
+    expect(tip(near(s, 0)).why).toMatch(new RegExp(`${other} just as good\\.`));
+    expect(tip(near(s, -0.019)).why).toMatch(new RegExp(`${other} just as good\\.`));
+  });
+
+  it("is not judged until every legal move has its figure (Split comes second)", () => {
+    const s = dealt(["8", "10", "8", "7"], { rules: { surrender: "none" } });
+    expect(tip(answered(s, 1)).label).toBeNull();
+  });
+
+  it("count beats your rule, can't and close call", () => {
+    const s = { ...dealt(["10", "10", "6", "7"], { strategy: "basic-dev", rules: { surrender: "none" } }), runningCount: 4 };
+    expect(tip(level(s))).toMatchObject({ b: "differs", label: { kind: "count" } });
+  });
+
+  it("your rule beats can't and close call", () => {
+    // "d" is double, else stand: with no credits it stands where basic hits, and the double it wanted is out of reach
+    const s = withStrategy(HARD_16_V_10, allOf("d"), { rules: { surrender: "none" } });
+    const t = tip(level(s), { credits: 0 });
+    expect(t).toMatchObject({ text: "Stand", b: "differs", label: { kind: "rule", text: "Your rule" } });
+    expect(t.why).not.toContain("you can't right now");
+    expect(t.why).not.toContain("Close call");
+  });
+
+  it("can't beats close call, and only one of their sentences is said", () => {
+    const s = dealt(["6", "6", "5", "7"]);
+    const t = tip(level(s), { credits: 0 });
+    expect(t.label).toEqual({ kind: "blocked", text: "Can't double" });
+    expect(t.why).toContain("Doubling is the first choice here");
+    expect(t.why).not.toContain("Close call");
+  });
+
+  it.each([["split", ["8", "10", "8", "7"], {}], ["surrender", ["10", "10", "2", "6", "4"], {}]])("says Can't %s", (move, codes) => {
+    let s = dealt(codes, { rules: { surrender: move === "split" ? "none" : "late" } });
+    if (move === "surrender") s = act(s, "HIT"); // a third card: surrender is gone
+    expect(tip(s, { credits: 0 }).label).toEqual({ kind: "blocked", text: `Can't ${move}` });
+  });
+
+  it("an offer close to even says so, unless it cannot be paid for", () => {
+    const s = dealt(["10", "A", "7", "7"], { rules: { surrender: "none" } });
+    const even = answered(s);
+    const [request, answer] = Object.entries(even.answers)[0];
+    const close = { ...even, answers: { [request]: { ...answer, insurance: -0.01 } } };
+    expect(tip(close).label).toEqual({ kind: "close", text: "Close call" });
+    expect(tip(close).why).toContain("Close call: taking insurance is nearly as good.");
+    expect(tip(close, { credits: 4 }).label).toBeNull();
+  });
+});
+
+describe("a close call at the offers (#252)", () => {
+  const tweak = (s, patch) => {
+    const next = answered(s);
+    const [request, answer] = Object.entries(next.answers)[0];
+    return { ...next, answers: { [request]: { ...answer, ...patch(next, answer) } } };
+  };
+
+  it.each([
+    ["even money against playing on", 1.01, "Close call: taking even money is nearly as good."],
+    ["playing on just behind", 0.99, "Close call: taking even money is just as good."],
+    ["both the same", 1, "Close call: taking even money is just as good."],
+  ])("%s", (_, declineEvenMoney, sentence) => {
+    const s = tweak(dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } }), () => ({ declineEvenMoney }));
+    expect(tip(s).label).toEqual({ kind: "close", text: "Close call" });
+    expect(tip(s).why).toContain(sentence);
+  });
+
+  it("is no close call where even money is well behind", () => {
+    const s = tweak(dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } }), () => ({ declineEvenMoney: 1.04 }));
+    expect(tip(s).label).toBeNull();
+  });
+
+  // surrender against playing on: (1 - natural) x the best move - natural, within 2% of the bet of -0.5
+  it.each([
+    ["surrender suggested, playing on close behind", ["10", "10", "6", "7"], -0.51, "Close call: playing on is nearly as good."],
+    ["playing on suggested, surrender close behind", ["10", "10", "10", "7"], -0.49, "Close call: surrendering is nearly as good."],
+    ["surrender suggested, playing on averaging more", ["10", "10", "6", "7"], -0.49, "Close call: playing on is just as good."],
+    ["playing on suggested, surrender averaging more", ["10", "10", "10", "7"], -0.51, "Close call: surrendering is just as good."],
+  ])("early surrender: %s", (_, codes, on, sentence) => {
+    const level = () => ({ natural: 0, stand: on, hit: on - 1, double: on - 1, split: on - 1 });
+    const s = tweak(dealt(codes, { rules: { surrender: "early" } }), level);
+    expect(tip(s).label).toEqual({ kind: "close", text: "Close call" });
+    expect(tip(s).why).toContain(sentence);
+  });
+
+  it("is not judged for early surrender until playing on is known (Split still to come)", () => {
+    const s = dealt(["8", "10", "8", "7"], { rules: { surrender: "early" } });
+    expect(tip(answered(s, 1)).label).toBeNull();
+  });
+});
+
+describe("the \"i\"'s sentences about the figures (#252)", () => {
+  const odds = (codes, options = {}) => answered(dealt(codes, { ...options, rules: { showOdds: true, ...options.rules } }));
+  const pct = (p) => `${Math.round(p * 100)}%`;
+  const stored = (s) => Object.values(s.answers)[0];
+
+  it("says what the percentages are with Show odds, not without", () => {
+    expect(tip(odds(["6", "6", "5", "7"])).why.endsWith(PERCENT_NOTE)).toBe(true);
+    expect(tip(dealt(["6", "6", "5", "7"])).why).not.toContain("Percentages");
+  });
+
+  it("says another move wins more often where it does but earns less, with the two chances", () => {
+    const soft = odds(["A", "6", "8", "7"]);
+    const { win, double, stand } = stored(soft);
+    expect(double).toBeGreaterThan(stand);
+    expect(win.stand).toBeGreaterThan(win.double);
+    expect(tip(soft).why).toContain(`Stay wins more often (${pct(win.stand)} vs ${pct(win.double)}), but Double earns more on average.`);
+  });
+
+  it("calls Split's chance \"about\" there too", () => {
+    const pair = odds(["6", "7", "6", "7"]);
+    const { win } = stored(pair);
+    expect(tip(pair).why).toContain(`Split wins more often (about ${pct(win.split)} vs ${pct(win.hit)}), but Hit earns more on average.`);
+  });
+
+  it("says so too where the chart's move is not the best one for these cards", () => {
+    const s = run(odds(["10", "6", "10", "7"]), { type: "SET_STRATEGY", strategy: allOf("H") });
+    const { win } = stored(s);
+    expect(tip(s).why).toContain(`Stay wins more often (${pct(win.stand)} vs ${pct(win.hit)}) and, with these cards, earns more too.`);
+  });
+
+  it("says nothing of the kind where the suggested move wins as often as any", () => {
+    expect(tip(odds(["10", "6", "10", "7"])).why).not.toContain("wins more often");
+  });
+
+  it("Coach off: the \"i\" is \"About these figures\", about the best average return, and there with Post Round Tips too", () => {
+    for (const help of ["off", "check"]) {
+      const t = tip(odds(["A", "6", "8", "7"], { help }));
+      expect(t).toMatchObject({ text: "", rec: [], whyName: "About these figures" });
+      expect(t.why).toContain("but Double earns more on average. " + PERCENT_NOTE);
+      expect(t).not.toHaveProperty("b");
+      expect(t).not.toHaveProperty("label");
+    }
+    expect(tip(odds(["A", "6", "8", "7"], { help: "off" }), { busy: true })).toBeNull(); // GameBoard keeps the line with empty words
+    expect(tip(dealt(["A", "6", "8", "7"], { help: "off" }))).toBeNull();
+  });
+
+  it("before the answer is in, says only what the figures are", () => {
+    const t = tip(dealt(["9", "6", "9", "7"], { help: "off", rules: { showOdds: true } }));
+    expect(t.why).toBe(PERCENT_NOTE);
+  });
+
+  it("insurance alone: says what its figure is, not \"your chance to win\"", () => {
+    for (const help of ["off", "coach"]) {
+      const why = tip(odds(["10", "A", "7", "7"], { help, rules: { surrender: "none" } })).why;
+      expect(why).toContain(INSURANCE_NOTE);
+      expect(why).not.toContain(PERCENT_NOTE);
+    }
+  });
+
+  it("insurance with surrender: says both", () => {
+    const why = tip(odds(["10", "A", "6", "7"], { help: "off", rules: { surrender: "early" } })).why;
+    expect(why).toContain(PERCENT_NOTE);
+    expect(why).toContain(INSURANCE_NOTE);
+  });
+
+  it("even money: the sure win is set against playing on, which earns more", () => {
+    const s = odds(["A", "A", "K", "7"], { help: "off", rules: { blackjackPaysImmediately: false } });
+    const { win } = stored(s);
+    expect(tip(s).why).toBe(`Even money wins more often (100% vs ${pct(win.declineEvenMoney)}), but playing on earns more on average. ${PERCENT_NOTE}`);
+  });
+
+  it("even money: where it is also the better average there is nothing to set against it", () => {
+    const s = odds(["A", "A", "K", "7"], { help: "off", rules: { blackjackPaysImmediately: false } });
+    const [request, answer] = Object.entries(s.answers)[0];
+    expect(tip({ ...s, answers: { [request]: { ...answer, declineEvenMoney: 0.9 } } }).why).toBe(PERCENT_NOTE);
+  });
+
+  it.each([["10"], ["A"]])("late surrender with no peek against %s warns that it loses all to a blackjack, with or without Show odds", (up) => {
+    const rules = { surrender: "late", dealerHoleBehaviour: "drawAfter" };
+    const s = dealt(["10", up, "6", "7"], { rules });
+    const t = s.phase === GamePhases.OFFERS ? tip(run(s, { type: "DECLINE_OFFERS" })) : tip(s);
+    expect(t.why).toContain(LATE_NOTE);
+    expect(tip(dealt(["10", "6", "6", "7"], { rules })).why).not.toContain(LATE_NOTE);
+    expect(tip(dealt(["10", "10", "6", "7"], { rules: { surrender: "late" } })).why).not.toContain(LATE_NOTE); // peek game
+  });
+});
+
+describe("no \"Can't surrender\" once an offered early surrender was declined (#252)", () => {
+  it.each([["before a card", []], ["after a hit", ["HIT"]]])("%s", (_, moves) => {
+    // 10,4 against a ten, then a 2: basic strategy's surrender hand, with the offer refused and the peek done
+    let s = act(act(dealt(["10", "10", "4", "7", "2"], { rules: { surrender: "early" } }), "DECLINE_OFFERS"), "PEEK");
+    for (const move of moves) s = act(s, move);
+    expect(s.phase).toBe(GamePhases.PLAYER_TURN);
+    expect(tip(s).label?.kind).not.toBe("blocked");
+    expect(tip(s).why).not.toContain("you can't right now");
   });
 });

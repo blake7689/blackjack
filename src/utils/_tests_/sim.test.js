@@ -570,3 +570,33 @@ describe("the worker's simulate message", () => {
     vi.unstubAllGlobals();
   });
 });
+
+// #252: the simulator takes even money on a blackjack paid 6:5, as Coach does, with any strategy and at any count.
+describe("even money on a blackjack that pays 6:5", () => {
+  const rules = (blackjackPayout) => ({ ...RULE_PRESETS.Vegas, blackjackPayout, blackjackPaysImmediately: false });
+  const answers = (blackjackPayout, strategy) => {
+    const { entries } = record(() => playRun(params({ rules: rules(blackjackPayout), rounds: 10000, strategy })));
+    return entries.filter((e) => e.state.phase === GamePhases.OFFERS && e.state.offers.evenMoney).map((e) => e.action.type);
+  };
+
+  it.each([["basic strategy", STRATEGY], ["a player's own chart", custom("S")]])("is taken every time it is offered by %s", (_, strategy) => {
+    const made = answers("6:5", strategy);
+    expect(made.length).toBeGreaterThan(5);
+    expect(new Set(made)).toEqual(new Set(["EVEN_MONEY"]));
+  });
+
+  it("is still declined at 3:2", () => {
+    const made = answers("3:2", STRATEGY);
+    expect(made.length).toBeGreaterThan(5);
+    expect(new Set(made)).toEqual(new Set(["DECLINE_OFFERS"]));
+  });
+});
+
+describe("the simulator's decisions carry no odds question (#252)", () => {
+  it("logs its choices with no `request`: the simulator never builds one", () => {
+    const { entries } = record(() => playRun(params()));
+    const made = entries.flatMap((e) => e.state.decisions);
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.filter((d) => d.request !== undefined)).toEqual([]);
+  });
+});

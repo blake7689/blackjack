@@ -22,7 +22,6 @@ import { discardCount } from "../../utils/cards";
 import { severalSpots } from "../../utils/blackjackLogic";
 import { tipFor } from "../../utils/strategy/advice";
 import { oddsRequest, oddsView } from "../../utils/odds/view";
-import { startWorker, useAnalysis } from "../../hooks/useAnalysis";
 import { DEFAULT_CHIP, effectiveChip, visibleChips } from "../../utils/chips";
 import TopBar from "../TopBar/TopBar";
 import DealerArea from "../DealerArea/DealerArea";
@@ -134,14 +133,11 @@ export default function GameBoard() {
     playSound(result);
     vibrate(result);
   }, [kind]);
-  // Strategy help (#3): the tip line's words and the keys Coach rings, worked out once for both. null when it is off.
+  // Strategy help (#3): the tip line's words and the keys Coach marks, worked out once for both. null when there is nothing of theirs to say.
   const tip = tipFor(state, { credits: player ? player.credits : 0, busy });
-  // Show odds (#15): asked as soon as there is a decision (cards may still be flying), shown once the player can act. The worker starts with
-  // the table, so the first figures don't wait for it to load.
+  // Show odds (#15): GameProvider asks as soon as there is a decision (cards may still be flying); shown once the player can act.
   const { showOdds } = settings;
-  useEffect(() => { if (showOdds) startWorker(); }, [showOdds]);
-  const answer = useAnalysis(showOdds ? oddsRequest(state) : null);
-  const odds = showOdds ? oddsView(state, { credits: player ? player.credits : 0, busy }, answer) : null;
+  const odds = showOdds ? oddsView(state, { credits: player ? player.credits : 0, busy }, state.answers[oddsRequest(state)]) : null;
   const line = tip ?? (showOdds ? NO_TIP : null);
   const shownDiscard = shuf && !shuf.emptied ? shuf.pile : swept ? discard + onTable : discard;
 
@@ -243,7 +239,7 @@ export default function GameBoard() {
       {/* #3: the tips slot, 0 px tall with Strategy help and Show odds off */}
       <TipLine tip={line} odds={odds} />
 
-      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={tip?.rec} figures={odds?.list} />
+      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={settings.moveHint === "underline" ? tip?.rec : undefined} figures={odds?.list} />
       <div className="flight-layer" ref={layerRef} />
       {rules && <Suspense fallback={null}><RulesSheet settings={settings} onClose={() => setRules(false)} /></Suspense>}
     </div>

@@ -128,6 +128,7 @@ export const APP_SETTINGS = {
   strategyHelp: { label: "Strategy help", hint: "Help choosing your moves" },
   strategyId: { label: "Strategy", hint: "The chart that tips and grading follow" },
   showOdds: { label: "Show odds", hint: "Each move's chance of winning" },
+  moveHint: { label: "Suggested move", hint: "How Coach marks the suggested move" },
 };
 
 // The choices of the list settings above (label, and for Table messages a line of what it does): Settings' radio groups read them.
@@ -142,7 +143,12 @@ export const STRATEGY_HELP = [
   { value: "coach", label: "Coach", hint: "Shows the best move before you play, and a tip after each round." },
   { value: "check", label: "Post Round Tips", hint: "Quiet while you play, then a tip after each round." },
 ];
-export const oddsNote = (on) => (on ? "Each move shows its chance of winning." : "No figures on the moves.");
+export const MOVE_HINTS = [
+  { value: "underline", label: "Underline", hint: "A thin line under the button." },
+  { value: "tipbar", label: "Tip bar only", hint: "Nothing on the buttons; the tip bar says it." },
+];
+export const MOVE_HINTS_OFF = "Only with Coach, which shows the move before you play."; // the line under it with any other Strategy help
+export const oddsNote = (on) => (on ? "Each move shows its chance of winning. A tie isn't counted; Split is for each hand." : "No figures on the moves.");
 const STRATEGY_NOTES = {
   basic: "Always plays the same hand the same way.",
   "basic-dev": "Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more. With Coach on, it also suggests bigger bets as the count rises.",

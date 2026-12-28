@@ -1,6 +1,7 @@
 // What a strategy says about a hand (#3). Pure, and fed only what the player can see: their cards, the dealer's up card and the
 // shown true count. A strategy is { id, name, chart, deviations, betRamp }; chart null = basic strategy for the table's rules.
-import { getHandTotals } from "../blackjackLogic";
+import { earlyOffer, getHandTotals } from "../blackjackLogic";
+import { BlackjackPayouts, SurrenderOptions } from "../constants/ruleOptions";
 import { basicChart } from "./charts";
 import { appliesTo, DEVIATIONS, INSURANCE } from "./deviations";
 
@@ -66,13 +67,27 @@ export function recommend(hand, upCard, legal, strategy, tc, settings) {
   return play ? answer(play.action, play) : { action: basic, cell };
 }
 
+// The chart's first choice for this hand that can't be made now ("double" | "split" | "surrender"), else null. A pair is read from its
+// pair row even when it can't be split (`recommend` then plays it as its total). Surrender is never named where the rules have none, or on a
+// hand whose early surrender was offered at the deal and declined.
+export function blockedChoice(hand, upCard, legal, strategy, settings) {
+  const { code } = locate(hand, upCard, true, strategy, settings);
+  let want = null;
+  if (code === "D" || code === "d") want = "double";
+  else if (code === "P" || (code === "p" && settings.doubleAfterSplit)) want = "split";
+  else if ("Rrq".includes(code)) want = settings.surrender !== SurrenderOptions.NONE && (hand.isSplit || !earlyOffer(upCard, settings)) ? "surrender" : code === "q" ? "split" : null;
+  return want && !legal[want] ? want : null;
+}
+
 // An offer ("insurance", "evenMoney" or "surrender"): take it (action = its name) or "decline". `cell` for the two insurance bets is
-// "insurance"; for early surrender it is the hand's, taken when the chart surrenders there (no count deviations).
+// "insurance"; for early surrender it is the hand's, taken when the chart surrenders there (no count deviations). Even money on a
+// blackjack that pays 6:5 is always taken: a sure 1 to 1 beats playing on for 6:5 (`sixToFive`, for explain).
 export function recommendOffer(offer, hand, upCard, legal, strategy, tc, settings) {
   if (offer === "surrender") {
     const { cell, code } = locate(hand, upCard, legal.split, strategy, settings);
     return { offer, action: "Rrq".includes(code) ? offer : "decline", cell };
   }
+  if (offer === "evenMoney" && settings.blackjackPayout === BlackjackPayouts.SIX_FIVE) return { offer, action: offer, cell: INSURANCE.cell, sixToFive: true };
   if (strategy.deviations && tc >= INSURANCE.index) return { offer, action: offer, cell: INSURANCE.cell, deviation: { ...INSURANCE, tc } };
   return { offer, action: "decline", cell: INSURANCE.cell };
 }
