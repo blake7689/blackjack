@@ -348,6 +348,14 @@ describe("equal shown figures and the approximate Split figure (#250)", () => {
     expect(best(state, { dealerBust: 0.4, double: -0.5, surrender: -0.5, stand: -0.5, hit: -0.5 })).toEqual([]);
   });
 
+  it.each([
+    ["is approximate when Split is the best move", { split: 0.3 }, true],
+    ["is exact when another move is best", { split: -0.95 }, undefined],
+  ])("early surrender: the figure for playing on %s", (_, moves, approx) => {
+    const state = dealt(["8", "10", "8", "7"], { surrender: "early" });
+    expect(view(state, { ...ALL, natural: 0, ...moves }).list.find((f) => f.move === "decline").approx).toBe(approx);
+  });
+
   // surrender against what playing on is worth: (1 - natural) * top - natural
   it.each([
     [-0.496, ["surrender", "decline"]],

@@ -35,7 +35,4 @@
   .tip-line.figs .why-more { display: inline; }
   .tip-line.figs .why { white-space: nowrap; margin-right: 0; }
   .tip-line.figs .why + .tip-bust::before { content: " · "; }
-  /* six figures (a pair with Triple on) have no room for those words without a third line: "why?" there */
-  .tip-line.figs:has(.tip-figs > span:nth-child(6)) .why-more { font-size: 0; }
-  .tip-line.figs:has(.tip-figs > span:nth-child(6)) .why-more::after { content: "?"; font-size: 12px; }
 }

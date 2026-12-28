@@ -29,12 +29,13 @@ export function suggestedBet(ramp, tc) {
   return Number(unit) * Number(units.split(",")[Math.min(4, Math.max(0, tc - 1))]);
 }
 
-// The suggestion as shown: never more per spot than the balance covers over the spots in play, then in a chip the rack offers. 0 = none fits.
+// The suggestion as shown: never more per spot than the balance covers over the spots in play, then in a chip the rack showed with the
+// circles empty, so it holds still while chips are placed. `balance` counts those chips. null = no chip fits; 0 = the ramp sits out.
 function affordable(bet, balance, { handSpots, chipValues }) {
   const each = balance / handSpots;
   if (bet <= each) return bet;
-  const [chip] = visibleChips(chipValues, each);
-  return chip ? Math.floor(each / chip) * chip : 0;
+  const [chip] = visibleChips(chipValues, balance);
+  return chip <= each ? Math.floor(each / chip) * chip : null;
 }
 
 // The line is one row: a player's own strategy (the one with a chart) is named in at most 14 characters. Cut by code point, not mid-emoji.
@@ -64,7 +65,7 @@ export function tipFor(state, { credits, busy }) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
       const bet = affordable(suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
-      if (bet) parts.push(`Suggested ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}`);
+      if (bet !== null) parts.push(`Suggested ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}`);
       parts.push(`TC ${count > 0 ? "+" : ""}${count}`);
     }
     return { ...quiet, text: parts.join(" · ") };

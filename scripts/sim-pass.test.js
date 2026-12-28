@@ -2,10 +2,10 @@
 import { describe, it, expect } from "vitest";
 import { judge, Z } from "./sim-pass.mjs";
 
-// A tally like the real one: `rounds` flat bets of 1 won or lost, with the player `edge` percent behind.
+// A tally like the real one: the player `edge` percent behind over `rounds` flat bets of 1, squares about 1.3 x rounds (doubles, splits).
 const tally = (rounds, edge) => {
   const losses = Math.round((rounds * (1 + edge / 100)) / 2);
-  return { rounds, net: rounds - 2 * losses, squares: rounds };
+  return { rounds, net: rounds - 2 * losses, squares: rounds * 1.3 };
 };
 
 describe("judge", () => {
@@ -20,7 +20,7 @@ describe("judge", () => {
   });
 
   it("passes a correct estimate and fails a wrong one, above or below", () => {
-    const run = tally(5_000_000, 0.5); // +-0.138% at this size
+    const run = tally(10_000_000, 0.5); // the real check's size: +-0.111%
     expect(judge(run, 0.45).pass).toBe(true);
     expect(judge(run, 0.72).pass).toBe(false); // a 0.22% rule error: dealer hits soft 17
     expect(judge(run, 0.28).pass).toBe(false);

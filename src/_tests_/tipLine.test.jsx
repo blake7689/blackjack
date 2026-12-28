@@ -29,6 +29,13 @@ describe("TipLine", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
+  // What TipLine.css shows of `.why-more` at 320 px (jsdom loads no CSS, so it is always in the name here).
+  it.each([[0, "why"], [1, "why this move"], [5, "why this move"], [6, "why?"], [7, "why?"]])("with %i figures the button holds \"%s\" (#250)", (n, name) => {
+    const list = Array.from({ length: n }, (_, i) => ({ move: `m${i}`, label: "Hit", text: "0¢", tone: "" }));
+    render(<TipLine tip={TIP} odds={{ bust: "", list }} />);
+    expect(screen.getByRole("button").textContent).toBe(name);
+  });
+
   it("why opens a bubble, takes focus into it, and closes on a second tap", () => {
     render(<TipLine tip={TIP} />);
     expect(why().getAttribute("aria-expanded")).toBe("false");

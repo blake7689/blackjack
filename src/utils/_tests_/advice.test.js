@@ -282,12 +282,25 @@ describe("the suggested bet and the balance", () => {
     ["is capped by the balance over the spots in play", { credits: 250, spots: 3 }, "Suggested $83 per spot · TC 0"],
     ["counts chips already in the circles", { credits: 0, circle: 100 }, "Suggested $100 · TC 0"],
     ["counts them with what is left, over the spots", { credits: 50, circle: 100, spots: 2 }, "Suggested $75 per spot · TC 0"],
+    ["holds while the whole balance is in the circle", { credits: 0, circle: 50 }, "Suggested $50 · TC 0"],
     ["is made of the rack's chosen chips", { unit: 500, credits: 199, chips: "25,100" }, "Suggested $175 · TC 0"],
     ["falls back to the largest chip that fits when none chosen does", { credits: 40, chips: "100" }, "Suggested $25 · TC 0"],
     ["is left out with no balance", { credits: 0 }, "TC 0"],
     ["is left out when a spot's share is under the smallest chip", { credits: 2, spots: 3 }, "TC 0"],
+    ["is left out when the smallest chip the rack shows is more than a spot's share", { credits: 60, spots: 3, chips: "25,100" }, "TC 0"],
   ])("%s", (_, args, text) => {
     expect(line(args)).toBe(text);
+  });
+
+  it.each([["1,5,25", 1, 137], ["25,100", 1, 199], ["25,100", 3, 160], ["25,100", 3, 60], ["100", 2, 90]])(
+    "holds still while chips are placed (rack %s, %i spots, %i)", (chips, spots, balance) => {
+      const empty = line({ unit: 1000, credits: balance, spots, chips });
+      for (let circle = 1; circle <= balance; circle++) expect(line({ unit: 1000, credits: balance - circle, circle, spots, chips })).toBe(empty);
+    });
+
+  it("says $0 where the ramp sits the count out", () => {
+    expect(tip(between({ strategy: ramp(10), runningCount: 0 }), { credits: 0 }).text).toBe("TC 0");
+    expect(tip(between({ strategy: { ...ramp(10), betRamp: "10:0,0,1,1,1" } }), { credits: 0 }).text).toBe("Suggested $0 · TC 0");
   });
 
   it("never suggests more than the balance covers over the spots in play", () => {

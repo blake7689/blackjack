@@ -61,7 +61,9 @@ export function oddsView(state, { credits, busy }, answer) {
       const on = top === null ? null : (1 - answer.natural) * top - answer.natural;
       list.push(figure("surrender", "Surrender", -0.5, on !== null && versus(-0.5, on)));
       // beside insurance, No thanks alone would read as what refusing insurance is worth
-      if (on !== null) list.push(figure("decline", offers.insurance ? "Play on" : "No thanks", on, versus(on, -0.5)));
+      // built from the approximate Split value when that is the best move, so it reads as approximate too
+      const approx = legal.some(([move]) => move === "split" && answer.split === top);
+      if (on !== null) list.push({ ...figure("decline", offers.insurance ? "Play on" : "No thanks", on, versus(on, -0.5)), ...(approx && { approx }) });
     } else if (insured) list.push(figure("decline", "No thanks", 0, versus(0, answer.insurance)));
     return { bust, list };
   }

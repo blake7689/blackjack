@@ -197,6 +197,23 @@ test('early surrender on a hand worth playing: No thanks carries the bold figure
   await expectNoSeriousA11y(page, 'early surrender, playing on is best');
 });
 
+// Playing on is priced from the approximate Split figure when Split is the best move, so it says so too (#250). The longest words these keys and
+// the line can carry. 8,8 against a jack (583), and against an ace with insurance beside it (2531).
+for (const size of [null, [320, 568], [360, 640], [568, 320]]) {
+  for (const { seed, label } of [{ seed: 583, label: 'No thanks' }, { seed: 2531, label: 'Play on' }]) {
+    test(`early surrender on a pair, ${size ? size.join('x') : 'the project size'}: "${label}" reads about and fits (#250)`, async ({ page }) => {
+      if (size) await page.setViewportSize({ width: size[0], height: size[1] });
+      await sit(page, { seed, surrender: 'early', strategyHelp: 'coach' });
+      await deal(page);
+      await expect(noThanks(page).locator('small')).toHaveText(new RegExp(`^(${label} )?≈about [+−]?\\d+¢$`), { timeout: 15_000 });
+      if (compact(page)) await expect(tip(page).locator('.tip-figs > span').last()).toHaveText(new RegExp(`^${label} ≈about [+−]?\\d+¢$`));
+      else await expect(noThanks(page).locator('small')).toBeVisible();
+      expect(await misfits(page)).toEqual([]);
+      await expectNoSeriousA11y(page, `early surrender on a pair, ${label}`);
+    });
+  }
+}
+
 // The compact places (max-height 520 or max-width 359): the keys have no sub line, the tip line carries the figures, whatever help is on.
 for (const [w, h] of [[568, 320], [320, 568]]) {
   for (const help of ['off', 'coach', 'check']) {
@@ -248,7 +265,7 @@ test('with no Worker the game plays on, with places and no figures (#15)', async
 });
 
 // At 320 px Coach's words are hidden beside the figures, so a bare "why" would read as explaining the bust chance (#250). The button says what
-// it is about there ("why this move", or "why?" when six figures leave no room), keeps its name and still opens the move's reason.
+// it is about there ("why this move", or "why?" when six figures leave no room), is named what it shows and still opens the move's reason.
 for (const { figures, shown, settings } of [
   { figures: 5, shown: 'why this move', settings: {} },
   { figures: 6, shown: 'why?', settings: { tripleDown: true } },
@@ -261,15 +278,8 @@ for (const { figures, shown, settings } of [
     const figs = tip(page).locator('.tip-figs > span');
     await expect(figs).toHaveCount(figures);
     await expect(figs.filter({ hasText: /^Split ≈about [+−]?\d+¢$/ })).toHaveCount(1);
-    const why = btn(page, 'why'); // the name is unchanged
-    // what is on show: the words in the button, a zero-sized font swapped for its ::after
-    const onShow = () => why.evaluate((b) => {
-      const more = b.querySelector('.why-more');
-      if (getComputedStyle(more).display === 'none') return 'why';
-      const after = getComputedStyle(more, '::after').content;
-      return `why${getComputedStyle(more).fontSize === '0px' ? after.replace(/"/g, '') : more.textContent}`;
-    });
-    expect(await onShow()).toBe(shown);
+    const why = btn(page, shown); // the name holds every word on show (WCAG 2.5.3)
+    await expect(why).toHaveText(shown, { useInnerText: true });
     // the dot sets the button apart from the bust chance that follows it
     expect(await tip(page).locator('.tip-bust').evaluate((e) => getComputedStyle(e, '::before').content)).toBe('" · "');
     expect(await misfits(page)).toEqual([]);
@@ -280,7 +290,7 @@ for (const { figures, shown, settings } of [
     await expect(why).toHaveAttribute('aria-expanded', 'true');
 
     await page.setViewportSize({ width: 375, height: 667 }); // room for Coach's words: just "why" again
-    expect(await onShow()).toBe('why');
+    await expect(btn(page, 'why')).toHaveText('why', { useInnerText: true });
   });
 }
 

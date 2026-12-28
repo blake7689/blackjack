@@ -1,10 +1,11 @@
 // `npm run sim:check` (#3): basic strategy per rules preset, against houseEdge.js's estimate. A preset passes when the estimate is inside
 // the run's 99.8% range (sim-pass.mjs, z = 3.09); a miss exits 1. The rule is family-wise (#250): five presets at 95% each failed a correct
 // engine about one run in four; at 99.8% each, all five together fail it about 1% of the time at most. The price: at the default length the
-// range is about +-0.16% of the bet, so an error (engine or estimate) has to be larger than that to be caught half the time, and about
-// 0.28% to be caught 99 times in 100. By default each preset pools 5 seeds of 1,000,000 rounds (about 7 minutes). Seed rule: preset
-// number p (0-based, in RULE_PRESETS order) uses seeds p*100+1 to p*100+5, so no two presets share one. The seeds are fixed, so a run
-// repeats exactly. `-- <rounds>` plays that many rounds per pooled seed; `-- <rounds> <seed>` plays that one seed for every preset.
+// range is about +-0.11% of the bet, so an error (engine or estimate) has to be larger than that to be caught half the time, and about
+// 0.2% to be caught 99 times in 100 (the wrong soft-17 rule, 0.22%, is that size). By default each preset pools 10 seeds of 1,000,000 rounds
+// (about 14 minutes). Seed rule: preset number p (0-based, in RULE_PRESETS order) uses seeds p*100+1 to p*100+10, so no two presets share
+// one. The seeds are fixed, so a run repeats exactly. `-- <rounds>` plays that many rounds per pooled seed; `-- <rounds> <seed>` plays that
+// one seed for every preset.
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
 import { judge } from "./sim-pass.mjs";
@@ -12,7 +13,7 @@ import { judge } from "./sim-pass.mjs";
 const [ROUNDS = 1_000_000, SEED] = process.argv.slice(2).map(Number);
 const seedOk = SEED === undefined || (Number.isInteger(SEED) && SEED >= 0 && SEED <= 0xffffffff);
 if (!(Number.isInteger(ROUNDS) && ROUNDS > 1 && seedOk)) throw new Error("usage: sim-check [rounds] [seed]");
-const seedsFor = (p) => (SEED === undefined ? [1, 2, 3, 4, 5].map((n) => p * 100 + n) : [SEED]);
+const seedsFor = (p) => (SEED === undefined ? Array.from({ length: 10 }, (_, i) => p * 100 + i + 1) : [SEED]);
 const count = (n) => n.toLocaleString("en-US");
 const load = async (path) => (await runnerImport(fileURLToPath(new URL(`../src/utils/${path}`, import.meta.url)))).module;
 

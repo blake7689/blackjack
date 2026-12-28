@@ -14,11 +14,11 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 - Coverage: `npm run coverage` (v8, report in `coverage/`; `src/main.jsx` and tests excluded). CI runs this
   and fails below 100% lines, branches, functions or statements: every change ships its tests.
 - Lint: `npm run lint` (`.claude/**`, where app-made worktrees live, is ignored by lint and by the tests)
-- Simulator check (#3): `npm run sim:check` plays basic strategy per rules preset against `utils/houseEdge.js`, pooling 5 seeds of 1,000,000 rounds each per preset
-  (preset number p, 0-based in `RULE_PRESETS` order, uses seeds p*100+1 to p*100+5, so presets share none; about 7 minutes, exits 1 on a miss).
+- Simulator check (#3): `npm run sim:check` plays basic strategy per rules preset against `utils/houseEdge.js`, pooling 10 seeds of 1,000,000 rounds each per preset
+  (preset number p, 0-based in `RULE_PRESETS` order, uses seeds p*100+1 to p*100+10, so presets share none; about 14 minutes, exits 1 on a miss).
   `npm run sim:check -- <rounds>` plays that many rounds per pooled seed; `-- <rounds> <seed>` plays that one seed for every preset. Manual, not in CI.
   A preset passes when the estimate is inside the run's 99.8% range (`scripts/sim-pass.mjs`, z 3.09), so a correct engine fails the five about 1% of the time at most (#250).
-  At the default length that is about +-0.16% of the bet (a 0.28% error is caught 99 times in 100). Atlantic City's seeds give 0.242 against 0.387: inside it, barely
+  At the default length that is about +-0.11% of the bet (a 0.2% error, such as the wrong soft-17 rule, is caught about 99 times in 100). Atlantic City's seeds give 0.316 against 0.387: inside it
   (60,000,000 rounds gave 0.388). Don't change seeds to make a run pass.
 - Build: `npm run build` (output `dist/`)
 - E2E (#93): `npm run e2e` builds with `.env.e2e` (fake API origin) and runs the Playwright smoke tests in `e2e/` against it, API stubbed;

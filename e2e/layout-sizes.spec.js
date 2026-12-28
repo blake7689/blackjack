@@ -218,7 +218,7 @@ for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, f
       await hitReady(page);
       await audit(page, size, '4 your move (insurance taken, balance badge on show)', 'table', true);
       if (help === 'coach') { // the why bubble, over the felt, stays on the screen
-        await btn(page, 'why').click();
+        await page.getByRole('button', { name: /^why/ }).click(); // "why this move" at 320 px beside the figures
         const box = await page.getByRole('note').boundingBox();
         expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, JSON.stringify(box)).toBe(true);
         await page.keyboard.press('Escape');

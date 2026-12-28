@@ -4,7 +4,7 @@ import "./TipLine.css";
 
 // Coach's "why": a text button and a bubble. Focus goes into the bubble so it is read; Escape, a tap outside or focus moving elsewhere closes it. It is not a
 // dialog, which would stop the dock's keys (OPEN_LAYER). Its parent remounts it when the advice changes, so it closes then too.
-function Why({ text }) {
+function Why({ text, more }) {
   const [open, setOpen] = useState(false);
   const button = useRef(null);
   const bubble = useRef(null);
@@ -25,7 +25,7 @@ function Why({ text }) {
   const onBlur = (e) => { if (e.relatedTarget && e.relatedTarget !== button.current && e.relatedTarget !== bubble.current) setOpen(false); };
   return (
     <>
-      <button ref={button} type="button" className="why" aria-expanded={open} onClick={() => setOpen((o) => !o)} onBlur={onBlur}>why<span className="why-more" aria-hidden="true"> this move</span></button>
+      <button ref={button} type="button" className="why" aria-expanded={open} onClick={() => setOpen((o) => !o)} onBlur={onBlur}>why{more && <span className="why-more">{more}</span>}</button>
       {open && <div ref={bubble} className="why-pop" role="note" tabIndex={-1} onBlur={onBlur}>{text}</div>}
     </>
   );
@@ -41,7 +41,8 @@ export default function TipLine({ tip, odds }) {
     <div className={`tip-line on${odds ? " odds" : ""}${figures.length ? " figs" : ""}`}>
       <span className="tip-words">
         <span className={`tip-text${tip.why ? " said" : ""}`}>{tip.text}</span>
-        {tip.why && <Why key={tip.key} text={tip.why} />}
+        {/* `more` shows only at 320 px (TipLine.css); six figures leave no room for the words without a third line */}
+        {tip.why && <Why key={tip.key} text={tip.why} more={figures.length >= 6 ? "?" : figures.length > 0 && " this move"} />}
         {odds?.bust && <span className="tip-bust">{odds.bust}</span>}
         {figures.length > 0 && (
           <span className="tip-figs">
