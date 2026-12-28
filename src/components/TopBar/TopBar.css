@@ -73,3 +73,9 @@
   .count b { width: 3.4ch; }
   .top-in { column-gap: 2px; }
 }
+/* #252: a long balance (10 characters up) does not fit between the wordmark and the count on a narrow phone, so the wordmark steps aside (its name
+   stays for screen readers) and the balance is centred in the room between the menu and the count */
+@media (max-width: 413px) { /* above 380 px the count is wider again (the rule above), so the two still meet up to 399 px */
+  .top-in:has(.bal.long) { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .top-in:has(.bal.long) .top-wm { display: none; }
+}

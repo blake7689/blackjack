@@ -2,6 +2,7 @@ import { test, expect, stubApi, login, seedRandom, placeBet } from './fixtures';
 
 // The Settings page (#84, #91): one page, an accordion of sections, one draft and one Save. A rule click changes the draft; Save sends the changed
 // keys, in one PUT of the whole table (version 5).
+const STATS = [['Analytics', 'overview', /^Overview/], ['Strategy', 'strategy', /^Strategy/], ['Simulator', 'simulator', /^Simulator/]];
 const section = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
 const settingsButton = (page) => page.getByRole('button', { name: 'Settings', exact: true });
 const saveChanges = (page) => page.getByRole('button', { name: 'Save changes' });
@@ -107,7 +108,7 @@ test('Surrender is a rule: its short hint is the description, and choosing Early
   const api = await stubApi(page);
   await openSettings(page);
   await expect(option(page, 'Surrender', 'Late')).toHaveAttribute('aria-checked', 'true');
-  await expect(group(page, 'Surrender')).toHaveAccessibleDescription('Give up half your bet');
+  await expect(group(page, 'Surrender')).toHaveAccessibleDescription('Give up a hand and get half your bet back');
 
   await option(page, 'Surrender', 'Early').click();
   await saveChanges(page).click();
@@ -340,13 +341,51 @@ test('Delete profile sits apart below the sections and asks first; Keep my profi
 test('every setting has its "i" hint, wired as the control\'s description (#84)', async ({ page }) => {
   await stubApi(page);
   await openSettings(page, 'Gameplay');
-  await expect(page.getByRole('slider', { name: 'Game speed' })).toHaveAccessibleDescription('How fast cards move');
-  await expect(page.getByRole('switch', { name: /^Show hand totals/ })).toHaveAccessibleDescription('Hand totals on the table');
+  await expect(page.getByRole('slider', { name: 'Game speed' })).toHaveAccessibleDescription('How fast cards are dealt and turns move');
+  await expect(page.getByRole('switch', { name: /^Show hand totals/ })).toHaveAccessibleDescription("Your and the dealer's hand totals");
+  // #252: the chosen option's line is part of the description, after the "i" text
+  await expect(page.getByRole('switch', { name: /^Show odds/ })).toHaveAccessibleDescription("Each move's chance of winning No figures on the moves.");
+  await expect(page.getByRole('radiogroup', { name: 'Strategy help' })).toHaveAccessibleDescription('Help choosing your moves No tips.');
   const mark = page.locator('.hint-i[data-for="hd-showTotals"]');
   await mark.click();
-  await expect(page.locator('.hint-tip')).toHaveText('Hand totals on the table');
+  await expect(page.locator('.hint-tip')).toHaveText("Your and the dealer's hand totals");
   await expect(page.getByRole('switch', { name: /^Show hand totals/ })).toBeChecked(); // the tap never toggles the control
   await expect(unsaved(page)).toHaveCount(0);
+});
+
+test('Settings links to Analytics, Strategy and the Simulator, each opening its section; unsaved changes ask first (#252)', async ({ page }) => {
+  const api = await stubApi(page);
+  await openSettings(page, null);
+  const link = (name) => page.getByRole('navigation', { name: 'Analytics, Strategy and Simulator' }).getByRole('link', { name, exact: true });
+  const arrived = async (id, head) => {
+    await expect(page).toHaveURL(new RegExp(`/stats#${id}$`));
+    await expect(page.getByRole('button', { name: head })).toHaveAttribute('aria-expanded', 'true');
+  };
+  const back = async () => {
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  };
+  for (const [name, id, head] of STATS) {
+    await link(name).click();
+    await arrived(id, head);
+    await back();
+  }
+  for (const [name, id, head] of STATS) {
+    await section(page, 'Gameplay').click();
+    await flip(page, 'Show the count');
+    await expect(unsaved(page)).toBeVisible();
+    await link(name).click();
+    const ask = page.getByRole('dialog', { name: 'Discard your changes?' });
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(unsaved(page)).toBeVisible();
+    await link(name).click();
+    await ask.getByRole('button', { name: 'Discard and leave' }).click();
+    await arrived(id, head);
+    await back();
+    await expect(unsaved(page)).toHaveCount(0);
+  }
+  expect(api.saves).toEqual([]);
 });
 
 test('on a phone the page does not scroll sideways and every control is at least 44px high (#84)', async ({ page }) => {
@@ -377,7 +416,16 @@ test('on a phone the page does not scroll sideways and every control is at least
     expect(controls.found, `${name}: controls under 44px`).toEqual([]);
     if (name === 'Table rules') expect(controls.count).toBeGreaterThan(30);
     if (name === 'Sound & haptics') expect((await page.getByRole('slider', { name: 'Volume' }).boundingBox()).height, 'Volume slider height').toBeGreaterThanOrEqual(44); // ranges are not in the selector above
+    if (name === 'Gameplay') { // #252: the line under each of the four choices shows on a phone too
+      for (const id of ['tableMessages', 'strategyHelp', 'strategyId', 'showOdds']) {
+        const note = page.locator(`#nt-${id}`);
+        await note.scrollIntoViewIfNeeded();
+        await expect(note, id).toBeInViewport({ ratio: 1 });
+      }
+    }
   }
+  const links = await tooSmall(page.locator('.s-link')); // #252
+  expect(links).toEqual({ count: 3, found: [] });
   await section(page, 'Table rules').click();
   await preset(page).click();
   const options = await tooSmall(page.locator('[data-preset]'));

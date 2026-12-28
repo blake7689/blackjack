@@ -252,8 +252,12 @@ describe("Settings > Gameplay: Show odds", () => {
     const view = renderUI(<Settings />, { path: "/settings#play", game: { phase: GamePhases.PLAYER_TURN } });
     const toggle = screen.getByRole("switch", { name: /^Show odds/ });
     expect(toggle.checked).toBe(false);
-    expect(document.getElementById(toggle.getAttribute("aria-describedby")).textContent).toContain("Expected return of each move");
+    // the "i" text, then the line that says what the chosen state does (#252)
+    const described = () => toggle.getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id).textContent);
+    expect(described()).toEqual(["Each move's chance of winning", "No figures on the moves."]);
     fireEvent.click(toggle);
+    expect(described()).toEqual(["Each move's chance of winning", "Each move shows its chance of winning."]);
+    expect(document.getElementById("nt-showOdds").className).toBe("note");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
     expect(view.gameActions.changeSettings).toHaveBeenCalledWith({ showOdds: true });
     expect(screen.queryByRole("dialog")).toBeNull();

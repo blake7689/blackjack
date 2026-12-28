@@ -170,11 +170,14 @@ test.describe('settings', () => {
     });
   }
 
-  test('Settings with Sound & haptics open and Sound on (Volume enabled) has no serious accessibility violations (#86)', async ({ page }) => {
+  // Sound is "coming soon" (#252), so Volume can no longer be enabled: the scan has Vibration on and the save bar over the dimmed controls.
+  test('Settings with Sound & haptics open, Sound coming soon and Vibration on has no serious accessibility violations (#86, #252)', async ({ page }) => {
     await page.getByRole('button', { name: /^Sound & haptics/ }).click();
-    await page.locator('label.sw', { hasText: 'Sound' }).click(); // the checkbox sits under its track: tap the row
-    await expect(page.getByRole('slider', { name: 'Volume' })).toBeEnabled();
-    await expectNoSeriousA11y(page, 'settings, Sound & haptics open, Sound on');
+    await page.locator('label.sw', { hasText: 'Vibration' }).click(); // the checkbox sits under its track: tap the row
+    await expect(page.getByRole('switch', { name: /^Vibration/ })).toBeChecked();
+    await expect(page.getByText('Coming soon', { exact: true })).toBeVisible();
+    await expect(page.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-disabled', 'true');
+    await expectNoSeriousA11y(page, 'settings, Sound & haptics open, coming soon');
   });
 
   test('Settings with unsaved changes and the save bar has no serious accessibility violations (#84)', async ({ page }) => {

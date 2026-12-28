@@ -218,8 +218,9 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     face = "results";
     const net = roundNet(hands);
     const refused = !!payoutNotice && !payoutNoticeOld; // this round's payout was refused: no win or loss amount (#207)
+    const long = signed(net).length + money(credits).length > 22; // #252: two large amounts on a narrow phone take a smaller size (Dock.css)
     rowA = (
-      <div className="summary">
+      <div className={`summary${long ? " long" : ""}`}>
         <div className="s-l">
           <small>{refused ? "Payout refused" : net > 0 ? "You won" : net < 0 ? "You lost" : "Even round"}</small>
           <b className={refused ? undefined : net > 0 ? "up" : net < 0 ? "down" : undefined}>{refused ? "Not paid" : signed(net)}</b>

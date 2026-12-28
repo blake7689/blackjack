@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
 import { useNavActions } from "../hooks/useNavActions";
@@ -8,7 +8,7 @@ import { useSections } from "../hooks/useSections";
 import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
-import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, STRATEGY_HELP, CURRENCIES, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
+import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, STRATEGY_HELP, CURRENCIES, oddsNote, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { rulePresetOf } from "../utils/rulePresets";
 import { houseEdge, formatEdge } from "../utils/houseEdge";
 import { SPEED_STOPS, posToMs, msToPos, speedName, speedText } from "../utils/gameSpeed";
@@ -41,6 +41,8 @@ const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
 const FAILED_SAVE = "Couldn't save your settings to your account. They apply here until you reload.";
+const STATS_LINKS = [["overview", "Analytics"], ["strategy", "Strategy"], ["simulator", "Simulator"]];
+const hintOf = (choices, value) => choices.find((c) => c.value === value).hint;
 
 // The section a key belongs to: every key that is not listed is a table rule (or a House variation).
 const sectionOf = (key) => (PROFILE.includes(key) ? "account" : key === "chipValues" ? "chips" : LOOK_KEYS.includes(key) ? "look" : SOUND_KEYS.includes(key) ? "sound" : PLAY_KEYS.includes(key) ? "play" : "rules");
@@ -92,7 +94,7 @@ export default function Settings() {
   const { player, notice: signInNotice, updatePlayer, changePassword, changingPassword, deletePlayer } = usePlayer();
   const { settings, phase, settingsUnloaded } = useGameState();
   const { changeSettings, resetGame } = useGameActions();
-  const { logOut, confirm } = useNavActions();
+  const { goStats, logOut, confirm } = useNavActions();
   const nav = useNavigate();
   const [edits, setEdits] = useState({}); // only unsaved edits, so settings that load after the page opens (#36) still show
   const { open, toggle: toggleSection, reveal } = useSections(SECTIONS); // a Save that sends the player back to Account reveals it
@@ -229,7 +231,7 @@ export default function Settings() {
     play: `${speedName(draft.playTimeout)} speed · totals ${on(draft.showTotals)} · count ${on(draft.showCardCount)}${draft.autoDeal ? " · auto deal" : ""}`,
     chips: `${chosenChips.length} of ${ALLOWED_CHIPS.length} chips`,
     look: `${FELTS.find(([k]) => k === draft.feltTheme)[1]} felt · ${ACCENTS.find(([k]) => k === draft.accent)[1]} · ${MODES.find(([k]) => k === draft.mode)[1]} · ${symbolOf(draft.currency)}`,
-    sound: `Sound ${on(draft.soundOn)}${draft.soundOn ? ` ${draft.soundVolume}%` : ""} · vibration ${on(draft.hapticsOn)}`,
+    sound: `Sound off · vibration ${on(draft.hapticsOn)}`,
     account: `${draft.firstName} ${draft.lastName}`.trim() || "No name",
   };
   const titles = { rules: RULES_TITLE, play: "Gameplay", chips: "Chips", look: "Appearance", sound: "Sound & haptics", account: "Account" };
@@ -264,14 +266,14 @@ export default function Settings() {
             <Slider id="autoDealDelay" label={text("autoDealDelay").label} hint={text("autoDealDelay").hint} min={SETTING_RANGES.autoDealDelay[0]} max={SETTING_RANGES.autoDealDelay[1]}
               step={500} value={draft.autoDealDelay} text={`${(draft.autoDealDelay / 1000).toFixed(1)} s`} onChange={(v) => edit({ autoDealDelay: v })} />
           )}
-          <Row id="tableMessages" label={text("tableMessages").label} hint={text("tableMessages").hint}>
+          <Row id="tableMessages" label={text("tableMessages").label} hint={text("tableMessages").hint} note={hintOf(TABLE_MESSAGES, draft.tableMessages)}>
             {TABLE_MESSAGES.map(({ value, label, hint }) => <Radio key={value} checked={draft.tableMessages === value} data-pick-messages={value} title={hint} onClick={() => edit({ tableMessages: value })}><span>{label}</span></Radio>)}
           </Row>
-          <Row id="strategyHelp" label={text("strategyHelp").label} hint={text("strategyHelp").hint}>
+          <Row id="strategyHelp" label={text("strategyHelp").label} hint={text("strategyHelp").hint} note={hintOf(STRATEGY_HELP, draft.strategyHelp)}>
             {STRATEGY_HELP.map(({ value, label }) => <Radio key={value} checked={draft.strategyHelp === value} data-pick-help={value} onClick={() => edit({ strategyHelp: value })}><span>{label}</span></Radio>)}
           </Row>
           <StrategyPicker value={draft.strategyId} onPick={(strategyId) => edit({ strategyId })} />
-          {flag("showOdds")}
+          <Switch id="showOdds" label={text("showOdds").label} hint={text("showOdds").hint} note={oddsNote(draft.showOdds)} checked={draft.showOdds} onChange={(v) => edit({ showOdds: v })} />
           <div className="pc-only">{flag("showKeyHints")}</div>
         </>)}
 
@@ -314,9 +316,10 @@ export default function Settings() {
         </>)}
 
         {section("sound", <>
-          {flag("soundOn")}
+          {/* sound is coming soon (#252): both controls are off and cannot be changed; Vibration works */}
+          <Switch id="soundOn" label={text("soundOn").label} sub={text("soundOn").sub} hint={text("soundOn").hint} checked={false} disabled />
           <Slider id="soundVolume" label={text("soundVolume").label} hint={text("soundVolume").hint} min={SETTING_RANGES.soundVolume[0]} max={SETTING_RANGES.soundVolume[1]}
-            step={5} value={draft.soundVolume} text={`${draft.soundVolume}%`} disabled={!draft.soundOn} onChange={(v) => edit({ soundVolume: v })} />
+            step={5} value={draft.soundVolume} text={`${draft.soundVolume}%`} disabled />
           {flag("hapticsOn")}
         </>)}
 
@@ -364,6 +367,19 @@ export default function Settings() {
             <button type="button" className="btn" onClick={logOut}>Log out</button>
           </div>
         </>)}
+
+        <nav className="s-links" aria-label="Analytics, Strategy and Simulator">
+          {STATS_LINKS.map(([id, name]) => (
+            // through goStats, not the link itself: unsaved changes ask first
+            <Link key={id} className="s-link" to={`/stats#${id}`} onClick={(e) => {
+              if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // a modified click is the browser's: a new tab or window leaves this draft where it is
+              e.preventDefault();
+              goStats(id);
+            }}>
+              {name}<svg aria-hidden="true" focusable="false"><use href="#i-chevron" /></svg>
+            </Link>
+          ))}
+        </nav>
 
         <div className="danger-zone">
           <div className="row">

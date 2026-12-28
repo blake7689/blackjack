@@ -56,7 +56,7 @@ export const initialGameState = {
     soundVolume: 50, // 0-100
     hapticsOn: false,
     tableMessages: "hints", // the message line (L2-1, CenterMessage): "all", "hints" (prompts after 5 s idle, results and notices) or "results" (results and notices only)
-    currency: "auto", // the symbol on every amount (L2-2, utils/money.js): "auto" follows the device's language; play money, so only the symbol changes
+    currency: "auto", // the symbol on every amount (L2-2, utils/money.js): "auto" follows the device's time zone, then its language; play money, so only the symbol changes
     showKeyHints: false, // the keyboard shortcut hints on the dock keys and the rack (L2-3, 900 px and wider; the keys work either way)
     strategyHelp: "off", // the tip line (#3): "coach" says the move and rings its key, "check" speaks up only after a move that differs
     strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
@@ -151,7 +151,8 @@ export function sanitizeSettings(saved) {
     if (!range || (key === "maxSplitHands" && value === 0)) return [key, value];
     return [key, Math.min(range[1], Math.max(range[0], Math.round(value)))];
   }));
-  return settings.resetInitialBet ? settings : { ...settings, autoDeal: false }; // auto deal needs the rebet
+  // Sound is "coming soon" (#252): off for everyone, a saved true included. Auto deal needs the rebet.
+  return { ...settings, soundOn: false, ...(!settings.resetInitialBet && { autoDeal: false }) };
 }
 
 // Auto deal runs only with Reset bet on and while the player has not stopped it.

@@ -294,8 +294,8 @@ for (const { figures, shown, settings } of [
   });
 }
 
-// The Show odds and Strategy help hints got longer (#250), so the bubble wraps instead of cutting them off. Every "i" in Settings, at 320 px.
-test('every Settings hint shows whole on a 320 px screen, the two new wordings included (#250)', async ({ page }) => {
+// Long hints wrap in the bubble instead of being cut off (#250, reworded by #252). Every "i" in Settings, at 320 px.
+test('every Settings hint shows whole on a 320 px screen (#250, #252)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await sit(page, { currency: 'GBP' });
   await btn(page, 'Settings').click();
@@ -328,6 +328,6 @@ test('every Settings hint shows whole on a 320 px screen, the two new wordings i
     }
   }
   expect(bad).toEqual([]);
-  expect(seen).toContain('Expected return of each move, in ¢ per £1 bet');
-  expect(seen).toContain('Coach shows the move first; Check flags misses');
+  expect(seen).toContain("Each move's chance of winning");
+  expect(seen).toContain('Help choosing your moves');
 });

@@ -15,6 +15,7 @@ export default defineConfig({
   reporter: ci ? [['list'], ['html', { open: 'never' }], ['./e2e/flakyReporter.js']] : 'list',
   use: {
     baseURL: 'http://localhost:4174',
+    timezoneId: 'UTC', // auto currency reads the time zone (#252)
     trace: ci ? 'retain-on-failure' : 'on-first-retry',
     screenshot: 'only-on-failure',
     video: 'retain-on-failure',

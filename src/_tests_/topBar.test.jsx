@@ -33,6 +33,13 @@ describe("the balance", () => {
     expect(container.querySelectorAll(".delta")).toHaveLength(1);
   });
 
+  // #252: from 10 characters the balance is marked, and on a narrow phone the wordmark then steps aside (TopBar.css).
+  it.each([[9_999_999, "$9,999,999", true], [999_999, "$999,999", false], [99_999_999.5, "$99,999,999.50", true], [12_345.5, "$12,345.50", true], [9_999.5, "$9,999.50", false], [1_000_000, "$1,000,000", true]])("marks a long balance: %s shows as %s, long %s", (credits, text, long) => {
+    const { container } = renderUI(<TopBar />, { player: { player: { ...testPlayer, credits } } });
+    expect(container.querySelector("#bal").textContent).toBe(text);
+    expect(container.querySelector(".bal").classList.contains("long")).toBe(long);
+  });
+
   it("reads $0 with no player", () => {
     const { container } = renderUI(<TopBar />, { player: { player: null } });
     expect(container.querySelector("#bal").textContent).toBe("$0");

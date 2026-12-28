@@ -59,6 +59,14 @@
 @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .key .bar { display: none; } } /* no moving bar; the Pause key still shows auto deal is on */
 .dock .wider { flex: 3 1 0; }
+/* #252: auto deal makes six betting keys, and equal shares cut "Resume" and "Rebet" on a phone: each key takes its word first (never under 44 px), then shares the rest.
+   The narrower padding also covers five keys, where Rebet was 1 px over from 360 px wide */
+@media (max-width: 599px) and (min-height: 521px) {
+  .dock-in[data-face="betting"] .key { padding: 0 2px; }
+  .dock-row:has(> .key:nth-child(6)) { gap: 4px; }
+  .dock-row:has(> .key:nth-child(6)) > .key { flex: 1 0 auto; }
+  .dock-row:has(> .key:nth-child(6)) > .wider { flex-grow: 3; }
+}
 
 /* the keys that act wait while a card flies or flips (#6, #72): inert (and dimmed, see aria-disabled) until it lands */
 .board.busy .options-wrap { pointer-events: none; }
@@ -95,6 +103,8 @@
 .summary .s-l b.down { color: var(--lose-tx); }
 .summary .s-r { text-align: right; font-size: 13px; color: var(--tx-2); }
 .summary .s-r b { display: block; font-size: 17px; color: var(--tx); font-variant-numeric: tabular-nums; }
+.summary b { white-space: nowrap; }
+@media (max-width: 359px) { .summary.long { gap: 8px; } .summary.long .s-l b { font-size: 20px; } .summary.long .s-r b { font-size: 15px; } }
 
 /* one row: desktop and landscape phone */
 @media (min-width: 900px), (max-height: 520px) {
@@ -105,8 +115,9 @@
   .rack-wrap.scroll { flex: 1 1 auto; padding: 0; }
   .rack { gap: 8px; }
   .dock-note { flex: 3 1 auto; white-space: nowrap; }
+  .summary { min-width: max-content; } /* #252: a large net or balance takes its room from Next hand, not from under it */
 }
-@media (min-width: 900px) { .dock { padding: 14px var(--gutter) calc(14px + var(--safe-b)); } .key.big { min-width: 150px; } }
+@media (min-width: 900px) { .dock { padding: 14px var(--gutter) calc(14px + var(--safe-b)); } .key.big { min-width: 150px; } .key:not(.big) { min-width: 64px; } } /* #252: a full rack scrolls before it squeezes a key's word (Rebet, Resume) */
 /* the shortcut hints (the Show keyboard shortcuts setting, L2-3): on a desktop-size screen only, never on a landscape phone */
 @media (min-width: 900px) and (min-height: 521px) { .dock.hints .key kbd { display: block; } .dock.hints .rc[data-key]::before { display: block; } }
 @media (max-width: 359px) { .key small { display: none; } .key { padding: 0 3px; } } /* L4-1: Rebet's 33 px of text and 12 px of padding (45 px) were 3 px wider than its 42 px of room (44 px key less 2 px of border) at 320 px */

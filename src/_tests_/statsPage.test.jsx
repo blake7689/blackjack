@@ -247,9 +247,9 @@ describe("Overview", () => {
     expect(section.getByText("Outcome rates (share of hands)")).toBeTruthy();
   });
 
-  it("says that rounds of more than 12 hands are not kept, once (#238)", async () => {
+  it("says how long history is kept and which round is not recorded, once (#238, #252)", async () => {
     const section = await show();
-    expect(section.getAllByText("Rounds of more than 12 hands are not kept.")).toHaveLength(1);
+    expect(section.getAllByText("History is kept for 365 days. A single round split into more than 12 hands is not recorded.")).toHaveLength(1);
   });
 
   it("draws net by day from the stats, fetching no rounds", async () => {
@@ -372,10 +372,10 @@ describe("History", () => {
     expect(more()).toBeNull();
   });
 
-  it("ends with the note that rounds of more than 12 hands are not kept, also after Load more, and not when there are no rounds (#238)", async () => {
+  it("ends with the note about what history keeps, also after Load more, and not when there are no rounds (#238, #252)", async () => {
     server.list = page([row(2), row(1)], 1);
     await show();
-    const note = () => screen.queryAllByText("Rounds of more than 12 hands are not kept.");
+    const note = () => screen.queryAllByText("History is kept for 365 days. A single round split into more than 12 hands is not recorded.");
     expect(note()).toHaveLength(1);
     expect(note()[0].className).toBe("note");
     fireEvent.click(more());

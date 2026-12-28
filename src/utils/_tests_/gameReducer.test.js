@@ -522,7 +522,11 @@ describe("saved settings (#36)", () => {
   });
 
   it("keeps valid sound settings, clamps the volume and rounds it, and drops wrong types to the defaults (#86)", () => {
-    expect(sanitizeSettings({ soundOn: true, soundVolume: 80, hapticsOn: true })).toMatchObject({ soundOn: true, soundVolume: 80, hapticsOn: true });
+    // Sound is "coming soon" (#252): a saved true comes out false; the volume is kept for when it returns, and Vibration is untouched.
+    expect(sanitizeSettings({ soundOn: true, soundVolume: 80, hapticsOn: true })).toMatchObject({ soundOn: false, soundVolume: 80, hapticsOn: true });
+    expect(sanitizeSettings({ v: 5, soundOn: true }).soundOn).toBe(false);
+    expect(sanitizeSettings({ soundOn: true, autoDeal: true, resetInitialBet: false })).toMatchObject({ soundOn: false, autoDeal: false });
+    expect(sanitizeSettings({ soundOn: true, autoDeal: true, resetInitialBet: true })).toMatchObject({ soundOn: false, autoDeal: true });
     expect(sanitizeSettings({ soundVolume: 0 }).soundVolume).toBe(0); // 0 is a real volume, not "missing"
     expect(sanitizeSettings({ soundVolume: 100 }).soundVolume).toBe(100);
     expect(sanitizeSettings({ soundVolume: 250 }).soundVolume).toBe(100);

@@ -61,6 +61,8 @@ const Balance = memo(function Balance({ player, tapEnabled }) {
     return () => clearTimeout(timer);
   }, [creditChange]);
 
+  const amount = money(shown ?? 0);
+
   const handleTap = () => {
     if (!tapEnabled) return;
     const now = Date.now();
@@ -74,12 +76,12 @@ const Balance = memo(function Balance({ player, tapEnabled }) {
 
   return (
     <>
-      <div className={`bal${delta !== undefined ? " changing" : ""}`} onClick={handleTap}>
+      <div className={`bal${delta !== undefined ? " changing" : ""}${amount.length > 9 ? " long" : ""}`} onClick={handleTap}>
         <span className="bal-top">
           <span className="bal-lbl">Balance</span>
           {delta !== undefined && <span key={creditChange.seq} className={`delta num pop ${delta > 0 ? "up" : "down"}${fading ? " out" : ""}`}>{signed(delta)}</span>}
         </span>
-        <b id="bal" className="num">{money(shown ?? 0)}</b>
+        <b id="bal" className="num">{amount}</b>
       </div>
       {asking && <TopUpPrompt onClose={closePrompt} />}
     </>

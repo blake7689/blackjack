@@ -1,8 +1,9 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { setCurrency } from "../money";
+import { describe, it, expect } from "vitest";
+import { DEVIATIONS } from "../strategy/deviations";
+import { STRATEGIES } from "../strategy/recommend";
 import {
   RULE_CATALOG, APP_TOGGLES, APP_SETTINGS, GROUPS, EDGE_NOTE, RULES_TITLE, VARIATIONS_TITLE, ADVANCED_TITLE,
-  visibleIn, togglesIn, hiddenKeys, choicesFor, patchFor, resetsTable, ruleSummary,
+  visibleIn, togglesIn, hiddenKeys, choicesFor, patchFor, resetsTable, ruleSummary, STRATEGY_HELP, oddsNote, strategyNote,
 } from "../ruleCatalog";
 import { RULE_PRESETS, rulePresetOf, CUSTOM } from "../rulePresets";
 import { initialGameState, SETTING_RANGES, RESET_SETTINGS } from "../gameReducer";
@@ -415,16 +416,36 @@ describe("ruleCatalog (#91, #84)", () => {
   });
 });
 
-// Round 1 (#250): the two hints say what the settings do.
-describe("the Show odds and Strategy help hints", () => {
-  afterEach(() => setCurrency("USD"));
-
-  it.each([["USD", "$1"], ["GBP", "£1"], ["EUR", "€1"]])("Show odds says what a cent is of, in %s", (currency, one) => {
-    setCurrency(currency); // after the module was read: the hint is worded when it is read
-    expect(APP_SETTINGS.showOdds.hint).toBe(`Expected return of each move, in ¢ per ${one} bet`);
+// Round 2 (#252): the "i" texts, and the line under a choice that says what the chosen option does.
+describe("the Show odds, Strategy help and Strategy words", () => {
+  it("has short 'i' texts that carry no currency symbol", () => {
+    expect([APP_SETTINGS.showOdds.hint, APP_SETTINGS.strategyHelp.hint, APP_SETTINGS.strategyId.hint])
+      .toEqual(["Each move's chance of winning", "Help choosing your moves", "The chart that tips and grading follow"]);
+    expect([APP_SETTINGS.soundOn.hint, APP_SETTINGS.soundVolume.hint, APP_SETTINGS.soundOn.sub]).toEqual(["Table sounds are coming soon", "Table sounds are coming soon", "Coming soon"]);
   });
 
-  it("Strategy help says what Coach and Check each do", () => {
-    expect(APP_SETTINGS.strategyHelp.hint).toBe("Coach shows the move first; Check flags misses");
+  it("names the three kinds of help, 'check' stored as before and shown as Post Round Tips", () => {
+    expect(STRATEGY_HELP).toEqual([
+      { value: "off", label: "Off", hint: "No tips." },
+      { value: "coach", label: "Coach", hint: "Shows the best move before you play, and a tip after each round." },
+      { value: "check", label: "Post Round Tips", hint: "Quiet while you play, then a tip after each round." },
+    ]);
+  });
+
+  it("says what Show odds does on and off", () => {
+    expect([oddsNote(true), oddsNote(false)]).toEqual(["Each move shows its chance of winning.", "No figures on the moves."]);
+  });
+
+  it("explains each built-in strategy, and a player's own with and without deviations", () => {
+    expect(strategyNote(STRATEGIES.basic)).toBe("Always plays the same hand the same way.");
+    expect(strategyNote(STRATEGIES["basic-dev"])).toBe("Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more. With Coach on, it also suggests bigger bets as the count rises.");
+    expect(strategyNote({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", deviations: false })).toBe("Your own chart.");
+    expect(strategyNote({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", deviations: true })).toBe("Your own chart. It also makes the count plays.");
+  });
+
+  // The note states facts about the deviations table: they are checked against it.
+  it("counts and describes the deviations as the table has them", () => {
+    expect(DEVIATIONS).toHaveLength(22);
+    expect(DEVIATIONS.find((d) => d.cell === "h12v3")).toEqual({ cell: "h12v3", index: 2, action: "stand" });
   });
 });

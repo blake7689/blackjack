@@ -8,6 +8,7 @@ import { PlayerContext } from "../context/PlayerContext";
 import { useGameState, useGameActions } from "../hooks/useGame";
 import { initialGameState, sanitizeSettings } from "../utils/gameReducer";
 import { STRATEGIES } from "../utils/strategy/recommend";
+import { StrategiesContext } from "../context/StrategiesContext";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { renderUI } from "./testUtils";
 
@@ -53,9 +54,9 @@ describe("Settings > Gameplay: Strategy help and Strategy", () => {
   const pick = (name, option) => fireEvent.click(within(group(name)).getByRole("radio", { name: option }));
   const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
-  it("offers Off / Coach / Check and the two built-in strategies, Off and Basic checked", () => {
+  it("offers Off / Coach / Post Round Tips and the two built-in strategies, Off and Basic checked", () => {
     open();
-    expect(names("Strategy help")).toEqual(["Off", "Coach", "Check"]);
+    expect(names("Strategy help")).toEqual(["Off", "Coach", "Post Round Tips"]);
     expect(names("Strategy")).toEqual(["Basic strategy", "Basic + deviations"]);
     expect([checked("Strategy help"), checked("Strategy")]).toEqual([["Off"], ["Basic strategy"]]);
     expect([...document.querySelectorAll("[data-pick-help]")].map((e) => e.dataset.pickHelp)).toEqual(["off", "coach", "check"]);
@@ -74,7 +75,7 @@ describe("Settings > Gameplay: Strategy help and Strategy", () => {
 
   it("is a Gameplay change, not a table rule: the rules preset stays", () => {
     open();
-    pick("Strategy help", "Check");
+    pick("Strategy help", "Post Round Tips");
     expect(screen.getByRole("button", { name: /^Gameplay/ }).textContent).toContain("unsaved changes");
     expect(screen.getByRole("button", { name: /^Table rules/ }).textContent).not.toContain("unsaved");
   });
@@ -82,6 +83,41 @@ describe("Settings > Gameplay: Strategy help and Strategy", () => {
   it("checks Basic, which is what plays, for a saved one that is not in the list", () => {
     open({ settings: { ...initialGameState.settings, strategyId: GUID } });
     expect(checked("Strategy")).toEqual(["Basic strategy"]);
+    expect(note("strategyId")).toBe("Always plays the same hand the same way.");
+  });
+
+  // #252: the chosen option's line is on the page and is part of the control's description, after the "i" text.
+  const note = (id) => document.getElementById(`nt-${id}`)?.textContent;
+  const describedIds = (el) => el.getAttribute("aria-describedby").split(" ");
+
+  it.each([
+    ["Off", "No tips."],
+    ["Coach", "Shows the best move before you play, and a tip after each round."],
+    ["Post Round Tips", "Quiet while you play, then a tip after each round."],
+  ])("says under Strategy help what %s does, and describes the control with it", (option, words) => {
+    open();
+    pick("Strategy help", option);
+    expect(note("strategyHelp")).toBe(words);
+    expect(describedIds(group("Strategy help"))).toEqual(["hd-strategyHelp", "nt-strategyHelp"]);
+    expect(document.getElementById("nt-strategyHelp").className).toBe("note");
+  });
+
+  it("says under Strategy what the chosen one does, following the pick", () => {
+    open();
+    expect(note("strategyId")).toBe("Always plays the same hand the same way.");
+    pick("Strategy", "Basic + deviations");
+    expect(note("strategyId")).toContain("Changes up to 22 plays when the count calls for it");
+    expect(describedIds(group("Strategy"))).toEqual(["hd-strategyId", "nt-strategyId"]);
+  });
+
+  it.each([[false, "Your own chart."], [true, "Your own chart. It also makes the count plays."]])("says under Strategy what a player's own does (deviations %s)", (deviations, words) => {
+    const mine = { id: GUID, name: "Mine", chart: "S".repeat(340), deviations, betRamp: null };
+    renderUI(
+      <StrategiesContext.Provider value={{ all: [...Object.values(STRATEGIES), mine], custom: [mine], status: "loaded", dirty: false }}><Settings /></StrategiesContext.Provider>,
+      { path: "/settings#play", game: { phase: GamePhases.PRE_DEAL, settings: { ...initialGameState.settings, strategyId: GUID } } },
+    );
+    expect(checked("Strategy")).toEqual(["Mine"]);
+    expect(note("strategyId")).toBe(words);
   });
 });
 

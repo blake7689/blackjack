@@ -221,19 +221,29 @@ test('Home has no felt hero: the wordmark, the actions and room (L2-5)', async (
   for (const name of ['Log in', 'Create an account', 'Rules']) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 });
 
-test('Settings: the "i" mark is 14 px with a 44 px tap area, and the explainer under the preset is Blake\'s wording (L2-6, L2-7)', async ({ page }) => {
+test('Settings: the "i" mark is 12 px with a 44 px tap area, and the explainer under the preset is Blake\'s wording (L2-6, L2-7)', async ({ page }) => {
   await stubApi(page);
   await login(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: /^Gameplay/ }).click();
   const mark = page.locator('.hint-i:visible').first();
   const box = await mark.boundingBox();
-  expect([box.width, box.height]).toEqual([14, 14]);
+  expect([box.width, box.height]).toEqual([12, 12]);
   const area = await mark.evaluate((el) => { const s = getComputedStyle(el, '::before'); return [parseFloat(s.width), parseFloat(s.height)]; });
   expect(area).toEqual([44, 44]);
   expect(await mark.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12); // the glyph stays readable
   await page.getByRole('button', { name: /^Table rules/ }).click();
   await expect(page.getByText('House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.', { exact: true })).toBeVisible();
+});
+
+// #252: Auto currency goes by the device's time zone before its language (the other specs run in UTC, a zone that says nothing).
+test.describe('a device in London, set to US English', () => {
+  test.use({ timezoneId: 'Europe/London', locale: 'en-US' });
+  test('shows pounds on Auto (#252)', async ({ page }) => {
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, currency: 'auto' } });
+    await login(page);
+    await expect(page.locator('#bal')).toHaveText('£1,000');
+  });
 });
 
 // L2-8: the dealer's hand and the first seat sit closer on a wide screen, the print and message block still centred between them; phones and tablets are as they were.

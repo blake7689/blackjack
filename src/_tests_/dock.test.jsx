@@ -780,6 +780,17 @@ describe("Dock", () => {
       expect([s.label, s.net.textContent, s.net.className]).toEqual(expected);
     });
 
+    // #252: over 22 characters of net and balance together, the summary takes the smaller size on a narrow phone (Dock.css).
+    it.each([
+      ["+$10", 10, "summary"], // 4 + 14
+      ["+$10,000", 10_000, "summary"], // 8 + 14 = 22, still normal
+      ["+$100,000", 100_000, "summary long"], // 9 + 14 = 23
+    ])("a %s win beside $99,999,999.50 has the class '%s'", (net, bet, className) => {
+      const { container } = show(settled([hand(["10", "9"], { bet, payout: bet * 2 })]), { player: { ...testPlayer, credits: 99_999_999.5 } });
+      expect([summary(container).net.textContent, summary(container).balance]).toEqual([net, "$99,999,999.50"]);
+      expect(container.querySelector(".summary").className).toBe(className);
+    });
+
     it("shows cents when there are some", () => {
       const { container } = show(settled([hand(["A", "K"], { payout: 22.5 })]), { player: { ...testPlayer, credits: 1234.5 } });
       expect(summary(container).net.textContent).toBe("+$12.50");

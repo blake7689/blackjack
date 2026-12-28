@@ -1547,25 +1547,24 @@ describe("Settings: Sound & haptics (#86)", () => {
   const soundSwitch = () => screen.getByRole("switch", { name: /^Sound/ });
   const hapticsSwitch = () => screen.getByRole("switch", { name: /^Vibration/ });
 
-  it("the header sums it up in both states: Sound and Vibration off, then Sound on with its volume and Vibration on", () => {
+  // Sound is "coming soon" (#252): the switch and the volume are off and cannot be changed; Vibration works.
+  const summary = () => sectionButton("Sound & haptics").textContent;
+
+  it("the header says Sound off whatever is saved, and Vibration on or off", () => {
     open();
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound off · vibration off");
+    expect(summary()).toBe("Sound & hapticsSound off · vibration off");
     cleanup();
     open(withSettings({ soundOn: true, soundVolume: 80, hapticsOn: true }));
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 80% · vibration on");
-    cleanup();
-    open(withSettings({ soundOn: true, soundVolume: 0, hapticsOn: false }));
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 0% · vibration off"); // a volume of 0 is shown, not hidden
+    expect(summary()).toBe("Sound & hapticsSound off · vibration on");
   });
 
-  it("the summary follows the draft", () => {
+  it("the summary follows the draft's Vibration", () => {
     open();
     show("Sound & haptics");
-    fireEvent.click(soundSwitch());
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 50% · vibration off");
-    fireEvent.change(volume(), { target: { value: "75" } });
     fireEvent.click(hapticsSwitch());
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 75% · vibration on");
+    expect(summary()).toContain("Sound off · vibration on");
+    fireEvent.click(hapticsSwitch());
+    expect(summary()).toContain("Sound off · vibration off");
   });
 
   it("holds Sound, Volume and Vibration, all off by default, with the volume at 50%", () => {
@@ -1578,34 +1577,50 @@ describe("Settings: Sound & haptics (#86)", () => {
     expect(screen.getByText("50%").tagName).toBe("OUTPUT");
   });
 
-  it("Volume is disabled and greyed while Sound is off, and works once Sound is on (and greys again when it is turned off)", () => {
-    open();
+  it("Sound says Coming soon and cannot be switched on, not even with a saved true: aria-disabled, still focusable, and nothing to save", () => {
+    const { gameActions } = open(withSettings({ soundOn: true }));
     show("Sound & haptics");
-    expect(volume().disabled).toBe(true);
-    expect(volume().closest(".slider").classList.contains("off")).toBe(true);
+    expect(soundSwitch().checked).toBe(false);
+    expect(soundSwitch().getAttribute("aria-disabled")).toBe("true");
+    expect(soundSwitch().disabled).toBe(false); // focusable, so the description is reachable
+    expect(soundSwitch().closest("label").className).toBe("sw off");
+    expect(within(soundSwitch().closest("label")).getByText("Coming soon").tagName).toBe("SMALL");
+    soundSwitch().focus();
+    expect(document.activeElement).toBe(soundSwitch());
     fireEvent.click(soundSwitch());
-    expect(volume().disabled).toBe(false);
-    expect(volume().closest(".slider").classList.contains("off")).toBe(false);
-    fireEvent.change(volume(), { target: { value: "20" } });
-    expect(volume().value).toBe("20");
-    expect(screen.getByText("20%")).toBeTruthy();
-    fireEvent.click(soundSwitch());
-    expect(volume().disabled).toBe(true);
-    expect(volume().value).toBe("20"); // kept, only greyed
+    expect(soundSwitch().checked).toBe(false);
+    expect(bar()).toBeNull();
+    expect(gameActions.changeSettings).not.toHaveBeenCalled();
   });
 
-  it("Vibration does not depend on Sound", () => {
+  it("Volume is greyed and cannot be changed: aria-disabled, still focusable, the saved level kept on show", () => {
+    const { gameActions } = open(withSettings({ soundOn: true, soundVolume: 80 }));
+    show("Sound & haptics");
+    expect(volume().getAttribute("aria-disabled")).toBe("true");
+    expect(volume().disabled).toBe(false);
+    expect(volume().closest(".slider").classList.contains("off")).toBe(true);
+    volume().focus();
+    expect(document.activeElement).toBe(volume());
+    fireEvent.change(volume(), { target: { value: "20" } });
+    expect(volume().value).toBe("80");
+    expect(screen.getByText("80%").tagName).toBe("OUTPUT");
+    expect(bar()).toBeNull();
+    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+  });
+
+  it("Vibration works while Sound is coming soon", () => {
     open();
     show("Sound & haptics");
+    expect(hapticsSwitch().getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(hapticsSwitch());
     expect(hapticsSwitch().checked).toBe(true);
-    expect(volume().disabled).toBe(true);
+    expect(volume().getAttribute("aria-disabled")).toBe("true");
   });
 
   it("each control has its label, its hint as the accessible description, and an aria-hidden 'i'", () => {
     open();
     show("Sound & haptics");
-    for (const [control, id, hint] of [[soundSwitch(), "soundOn", "Table sounds"], [volume(), "soundVolume", "Sound level"], [hapticsSwitch(), "hapticsOn", "Buzz on key moments"]]) {
+    for (const [control, id, hint] of [[soundSwitch(), "soundOn", "Table sounds are coming soon"], [volume(), "soundVolume", "Table sounds are coming soon"], [hapticsSwitch(), "hapticsOn", "Buzz when a round is won or lost"]]) {
       expect(control.getAttribute("aria-describedby")).toBe(`hd-${id}`);
       expect(document.getElementById(`hd-${id}`).textContent).toBe(hint);
       const mark = document.querySelector(`.hint-i[data-for="hd-${id}"]`);
@@ -1614,43 +1629,41 @@ describe("Settings: Sound & haptics (#86)", () => {
     }
   });
 
-  it("a header shows its dot, spoken as 'unsaved changes', for a sound change only; Discard clears it and the controls", () => {
+  it("a header shows its dot, spoken as 'unsaved changes', for a vibration change only; Discard clears it and the controls", () => {
     open();
     show("Sound & haptics");
-    fireEvent.click(soundSwitch());
+    fireEvent.click(hapticsSwitch());
     expect(screen.getByRole("button", { name: /^Sound & haptics, unsaved changes/ })).toBeTruthy();
     for (const name of ["Table rules", "Gameplay", "Chips", "Appearance", "Account"]) expect(sectionButton(name).textContent, name).not.toMatch(/unsaved/);
     expect(document.querySelectorAll(".sec-dot")).toHaveLength(1);
     fireEvent.click(discardButton());
     expect(document.querySelectorAll(".sec-dot")).toHaveLength(0);
-    expect(soundSwitch().checked).toBe(false);
+    expect(hapticsSwitch().checked).toBe(false);
   });
 
-  it("Save sends only the sound keys that changed, in one changeSettings, and the controls keep the saved values", async () => {
+  it("Save sends only the vibration key, in one changeSettings, also after trying Sound and Volume", async () => {
     const { gameActions } = openLive();
     show("Sound & haptics");
     fireEvent.click(soundSwitch());
     fireEvent.change(volume(), { target: { value: "70" } });
+    fireEvent.click(hapticsSwitch());
+    expect(countText()).toBe("1 unsaved change");
     fireEvent.click(saveButton());
     await flush();
-    expect(gameActions.changeSettings.mock.calls).toEqual([[{ soundOn: true, soundVolume: 70 }]]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ hapticsOn: true }]]);
     expect(note().textContent).toBe("Saved");
-    expect(soundSwitch().checked).toBe(true);
-    expect(volume().value).toBe("70");
+    expect(hapticsSwitch().checked).toBe(true);
+    expect([soundSwitch().checked, volume().value]).toEqual([false, "50"]);
+  });
+
+  it("a vibration change is a display setting: saved mid-round it never asks 'Start a new shoe?'", async () => {
+    const { gameActions } = openLive({ phase: GamePhases.PLAYER_TURN });
+    show("Sound & haptics");
     fireEvent.click(hapticsSwitch());
     fireEvent.click(saveButton());
     await flush();
-    expect(gameActions.changeSettings.mock.calls[1]).toEqual([{ hapticsOn: true }]);
-  });
-
-  it("a sound change is a display setting: saved mid-round it never asks 'Start a new shoe?'", async () => {
-    const { gameActions } = openLive({ phase: GamePhases.PLAYER_TURN });
-    show("Sound & haptics");
-    fireEvent.click(soundSwitch());
-    fireEvent.click(saveButton());
-    await flush();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(gameActions.changeSettings.mock.calls).toEqual([[{ soundOn: true }]]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ hapticsOn: true }]]);
   });
 });
 
@@ -1663,7 +1676,9 @@ describe("Settings: hints", () => {
     const found = controls().filter((c) => c.getAttribute("aria-describedby")?.startsWith("hd-"));
     expect(found.length).toBeGreaterThan(0);
     for (const control of found) {
-      const id = control.getAttribute("aria-describedby");
+      // the "i" text comes first; a note (#252) may follow it and must be on the page
+      const [id, ...notes] = control.getAttribute("aria-describedby").split(" ");
+      for (const noteId of notes) expect(document.getElementById(noteId)?.textContent.length ?? 0, noteId).toBeGreaterThan(3);
       const text = document.getElementById(id).textContent;
       expect(text.length).toBeGreaterThan(3);
       expect(document.querySelector(`.hint-i[data-for="${id}"]`).dataset.hint).toBe(text);
@@ -1680,9 +1695,94 @@ describe("Settings: hints", () => {
     const mark = document.querySelector('.hint-i[data-for="hd-showTotals"]');
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 100, width: 18, top: 300, bottom: 318, right: 118, height: 18 });
     fireEvent.click(mark);
-    expect(document.querySelector(".hint-tip").textContent).toBe("Hand totals on the table");
+    expect(document.querySelector(".hint-tip").textContent).toBe("Your and the dealer's hand totals");
     expect(screen.getByRole("switch", { name: /^Show hand totals/ }).checked).toBe(true);
     expect(bar()).toBeNull();
+  });
+});
+
+// #252: the chosen option of Table messages and Show odds has a line under it (Strategy help and Strategy: strategyHelp.test.jsx).
+describe("Settings: what the chosen option does", () => {
+  it.each([
+    ["All", "Every message, as it happens"],
+    ["Hints", "Prompts after a few idle seconds, plus results and notices"],
+    ["Celebrations only", "Only results and notices"],
+  ])("under Table messages, %s reads '%s', and describes the group after the 'i' text", (option, words) => {
+    open();
+    show("Gameplay");
+    fireEvent.click(radio("Table messages", option));
+    const group = screen.getByRole("radiogroup", { name: "Table messages" });
+    expect(described(group)).toEqual(["What the message line on the table shows", words]);
+    const line = document.getElementById("nt-tableMessages");
+    expect([line.tagName, line.className, line.textContent]).toEqual(["P", "note", words]);
+    expect(line.closest(".sr-only")).toBeNull(); // on the page for everyone
+  });
+
+  it("under Show odds, follows the draft", () => {
+    open(withSettings({ showOdds: true }));
+    show("Gameplay");
+    const toggle = screen.getByRole("switch", { name: /^Show odds/ });
+    expect(described(toggle)[1]).toBe("Each move shows its chance of winning.");
+    fireEvent.click(toggle);
+    expect(document.getElementById("nt-showOdds").textContent).toBe("No figures on the moves.");
+  });
+});
+
+// #252: the way from Settings to the three parts of /stats; unsaved changes ask first.
+describe("Settings: the links to Analytics, Strategy and the Simulator", () => {
+  const links = () => within(screen.getByRole("navigation", { name: "Analytics, Strategy and Simulator" })).getAllByRole("link");
+  const link = (name) => screen.getByRole("link", { name });
+
+  it("has the three, each pointing at its section", () => {
+    open();
+    expect(links().map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["Analytics", "/stats#overview"], ["Strategy", "/stats#strategy"], ["Simulator", "/stats#simulator"]]);
+  });
+
+  it.each([["Analytics", "/stats#overview"], ["Strategy", "/stats#strategy"], ["Simulator", "/stats#simulator"]])("%s goes to %s at once when nothing is changed", (name, path) => {
+    open();
+    fireEvent.click(link(name));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(location()).toBe(path);
+  });
+
+  it.each([["Analytics", "/stats#overview"], ["Strategy", "/stats#strategy"], ["Simulator", "/stats#simulator"]])("%s asks 'Discard your changes?' first: Keep editing stays, Discard and leave goes to %s", (name, path) => {
+    const { gameActions } = open();
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    fireEvent.click(link(name));
+    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
+    expect(location()).toBe("/settings");
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(location()).toBe("/settings");
+    expect(countText()).toBe("1 unsaved change");
+    fireEvent.click(link(name));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(location()).toBe(path);
+    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+  });
+
+  // A modified or middle click is the browser's (a new tab or window): the page neither prevents it, moves, nor asks.
+  it.each(["Analytics", "Strategy", "Simulator"])("%s behaves as a normal link on a Ctrl, Cmd, Shift, Alt or middle click, dirty or not", (name) => {
+    open();
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    let prevented;
+    const watch = (e) => { prevented = e.defaultPrevented; e.preventDefault(); }; // after React's handlers; stops jsdom trying to navigate
+    const types = ["click", "auxclick"];
+    for (const type of types) document.addEventListener(type, watch);
+    const clicks = [["click", { ctrlKey: true }], ["click", { metaKey: true }], ["click", { shiftKey: true }], ["click", { altKey: true }], ["auxclick", { button: 1 }]];
+    for (const [type, how] of clicks) {
+      prevented = undefined;
+      fireEvent(link(name), new MouseEvent(type, { bubbles: true, cancelable: true, ...how }));
+      expect(prevented, JSON.stringify(how)).toBe(false);
+      expect(screen.queryByRole("dialog"), JSON.stringify(how)).toBeNull();
+      expect(location()).toBe("/settings");
+    }
+    for (const type of types) document.removeEventListener(type, watch);
+    expect(countText()).toBe("1 unsaved change");
+    fireEvent.click(link(name)); // a plain click still asks
+    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
   });
 });
 

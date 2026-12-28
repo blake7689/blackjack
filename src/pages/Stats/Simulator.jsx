@@ -4,6 +4,7 @@ import { useGameState } from "../../hooks/useGame";
 import { useSavedRuns } from "../../hooks/useSavedRuns";
 import { useSimRun } from "../../hooks/useSimRun";
 import { useStrategies } from "../../hooks/useStrategies";
+import { strategyNote } from "../../utils/ruleCatalog";
 import { RULE_PRESETS } from "../../utils/rulePresets";
 import { cleanParams } from "../../utils/sim/params";
 import { defaultName, LENGTHS } from "../../utils/sim/view";
@@ -86,9 +87,10 @@ export default function Simulator({ scope }) {
       <form className="sim-form" onSubmit={submit} noValidate>
         <div className="wide">
           <label htmlFor="sim-strategyId">Strategy</label>
-          <select {...field("strategyId")} value={strategy.id}>
+          <select {...field("strategyId")} value={strategy.id} aria-describedby="sim-strategy-note">
             {all.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
+          <p className="note" id="sim-strategy-note">{strategyNote(strategy)}</p>
         </div>
         <div className="wide">
           <label htmlFor="sim-preset">Rules to play</label>

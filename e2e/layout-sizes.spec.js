@@ -360,6 +360,87 @@ for (const [w, h] of SIZES) {
   });
 }
 
+// A balance near 100,000,000 (#252): in pounds, at the sizes where it used to run into the count and cut off Rebet, with a large win or loss beside it.
+// Auto deal is on and paused, so the betting dock has its sixth key, Resume.
+const RICH = 99_999_999.5;
+function moneyFits() {
+  const bad = [];
+  const shown = (e) => { const r = e.getBoundingClientRect(); return r.width > 1 && r.height > 1 && getComputedStyle(e).visibility !== 'hidden'; };
+  // the boxes of an element's words, not of the element: a figure that spills out of its cell is measured where it is drawn
+  const words = (e) => { const range = document.createRange(); range.selectNodeContents(e); return [...range.getClientRects()].filter((r) => r.width > 0); };
+  const over = (a, b) => Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
+  const inside = (r, box) => r.left >= box.left - 1 && r.right <= box.right + 1 && r.top >= box.top - 1 && r.bottom <= box.bottom + 1;
+  const screen = { left: 0, top: 0, right: innerWidth, bottom: innerHeight };
+
+  // the top bar: menu, wordmark, balance (its figure, and the label or badge beside it), count, Settings
+  const bar = ['.menu-btn', '.top-wm', '#bal', '.bal-lbl', '.count', '.top-r .icon-btn'].flatMap((s) => [...document.querySelectorAll(s)].filter(shown)
+    .filter((e) => !(e.matches('.bal-lbl') && +getComputedStyle(e).opacity === 0))
+    .map((e) => ({ s, rects: s === '#bal' || s === '.bal-lbl' ? words(e) : [e.getBoundingClientRect()] })));
+  for (let i = 0; i < bar.length; i++) {
+    if (!bar[i].rects.every((r) => inside(r, screen))) bad.push(`${bar[i].s} leaves the screen`);
+    for (let j = i + 1; j < bar.length; j++) {
+      if (bar[i].s === '#bal' && bar[j].s === '.bal-lbl') continue; // stacked on a phone, where the two fonts' boxes touch: the audit above covers the .bal box
+      if (bar[i].rects.some((a) => bar[j].rects.some((b) => over(a, b)))) bad.push(`${bar[i].s} lies on ${bar[j].s}`);
+    }
+  }
+
+  // the dock: every key's words inside the key, the keys apart, and the result's figures clear of the keys
+  const keys = [...document.querySelectorAll('.dock .key')].filter(shown);
+  for (const key of keys) {
+    const box = key.getBoundingClientRect(), name = key.textContent.trim();
+    if (!inside(box, screen)) bad.push(`key ${name} leaves the screen`);
+    if (key.scrollWidth > key.clientWidth + 1) bad.push(`key ${name} holds ${key.scrollWidth} px in ${key.clientWidth}`);
+    const texts = document.createTreeWalker(key, NodeFilter.SHOW_TEXT);
+    for (let node = texts.nextNode(); node; node = texts.nextNode()) {
+      const parent = node.parentElement;
+      if (!node.textContent.trim() || !shown(parent) || parent.closest('kbd, .sr-only')) continue;
+      const range = document.createRange(); range.selectNodeContents(node);
+      if (![...range.getClientRects()].every((r) => inside(r, box))) bad.push(`"${node.textContent}" is cut by its key`);
+    }
+  }
+  const figures = [...document.querySelectorAll('.summary small, .summary b')].filter(shown).map((e) => ({ name: e.textContent, side: e.parentElement.className, rects: words(e) }));
+  for (let i = 0; i < figures.length; i++) {
+    const { name, rects } = figures[i];
+    if (!rects.every((r) => inside(r, screen))) bad.push(`"${name}" leaves the screen`);
+    if (keys.some((k) => rects.some((r) => over(r, k.getBoundingClientRect())))) bad.push(`"${name}" lies under a key`);
+    // the net's column against the balance's (a label and its own figure are stacked, and their fonts' boxes touch)
+    for (let j = i + 1; j < figures.length; j++) if (figures[j].side !== figures[i].side && rects.some((a) => figures[j].rects.some((b) => over(a, b)))) bad.push(`"${name}" lies on "${figures[j].name}"`);
+  }
+  return { bad, keys: keys.map((k) => k.textContent.trim()), figures: figures.map((f) => f.name) };
+}
+for (const [w, h] of [[320, 568], [360, 740], [375, 667], [390, 844], [568, 320], [1024, 768]]) { // 390: a common phone width where a long balance once met the count
+  const size = `${w}x${h}`;
+  test.describe(`a balance near 100,000,000 at ${size} (#252)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+
+    test('nothing overlaps or is cut: betting, the result, and the rebet', async ({ page }) => {
+      const settings = { currency: 'GBP', showCardCount: true, autoDeal: true, resetInitialBet: true };
+      await start(page, 'play', 'off', settings, { startCredits: RICH });
+      const check = async (step, key) => {
+        await audit(page, size, step);
+        const found = await page.evaluate(moneyFits);
+        expect.soft(found.bad, `${size}, ${step}`).toEqual([]);
+        expect(found.keys, `${size}, ${step}: keys`).toContain(key);
+        return found;
+      };
+      await expect(page.locator('#bal')).toHaveText('£99,999,999.50');
+      await btn(page, 'Pause auto deal').click();
+      await check('B1 betting, the whole balance', 'Rebet');
+      await page.getByRole('button', { name: '£100,000 chip', exact: true }).click();
+      await page.getByRole('button', { name: /^Bet spot 1,/ }).click();
+      await btn(page, 'Deal').click();
+      await btn(page, 'Stay').click({ timeout: 20_000 });
+      await nextReady(page);
+      const result = await check('B2 results', 'Next hand');
+      expect(result.figures.join(' ')).toMatch(/[+-]£100,000 .*£(99,899,999|100,099,999)\.50/);
+      await btn(page, 'Next hand').click();
+      await expect(page.getByRole('button', { name: /^Bet spot 1, £100,000\./ })).toBeVisible(); // the automatic rebet
+      await check('B3 the rebet is down', 'Rebet');
+    });
+  });
+}
+
 // The strategy editor (#3) at its fullest: 20 strategies with 40-character names, the longest of them active with the largest bet ramp the
 // API takes, its chart saying Hit everywhere (so standing on the seeded 16 is a Check miss that names it).
 const MINE = Array.from({ length: 20 }, (_, i) => ({

@@ -8,7 +8,7 @@ import { GamePhases } from "../utils/constants/gamePhases";
 import { leaveGuard } from "../utils/leaveGuard";
 
 // The moves Home, Settings' Table / Log out buttons and the table's top bar menu share: Home (asks first once cards are out), Analytics, Settings (`goSettings("rules")`
-// opens that section: /settings#rules) and Log out (asks first). Each first asks Settings to confirm discarding unsaved changes. The asks are
+// opens that section: /settings#rules; `goStats("strategy")` likewise) and Log out (asks first). Each first asks Settings to confirm discarding unsaved changes. The asks are
 // styled confirms (#87: the safe button first, the danger outline): `confirm` is the dialog to render (null when none is open). //
 export function useNavActions() {
   const { logout } = usePlayer();
@@ -30,7 +30,7 @@ export function useNavActions() {
 
   const goSettings = (section) => nav(section ? `/settings#${section}` : "/settings");
 
-  const goStats = () => nav("/stats");
+  const goStats = (section) => nav(section ? `/stats#${section}` : "/stats");
 
   const logOut = () => setAsking({
     title: "Log out?", body: `Your balance stays on your account.${dirty ? " Unsaved strategy changes will be lost." : ""}`, safe: "Stay logged in", danger: "Log out",

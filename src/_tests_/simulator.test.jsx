@@ -145,6 +145,21 @@ describe("the form", () => {
     expect(field("Strategy").value).toBe("basic");
   });
 
+  // #252: wherever a strategy is picked, a line says what the picked one does, and the select is described by it.
+  it("says what the picked strategy does, a player's own with and without deviations included", async () => {
+    const counting = { ...MINE, id: "1f8fad5b-d9cb-469f-a165-70867728950e", name: "Counting", deviations: true };
+    await view({ strategies: [...WITH_MINE, counting] });
+    const note = () => document.getElementById("sim-strategy-note").textContent;
+    expect(field("Strategy").getAttribute("aria-describedby")).toBe("sim-strategy-note");
+    expect(note()).toBe("Always plays the same hand the same way.");
+    set("Strategy", "basic-dev");
+    expect(note()).toContain("Changes up to 22 plays when the count calls for it");
+    set("Strategy", MINE.id);
+    expect(note()).toBe("Your own chart.");
+    set("Strategy", counting.id);
+    expect(note()).toBe("Your own chart. It also makes the count plays.");
+  });
+
   it("sends exactly what was filled in to the worker", async () => {
     await view({ strategies: WITH_MINE });
     set("Strategy", MINE.id);
