@@ -264,3 +264,47 @@ describe("a custom strategy", () => {
     expect(tip(between({ strategy: { ...strategy, betRamp: null }, runningCount: 4 })).text).toBe("");
   });
 });
+
+// Round 1 (#250): the suggestion never asks more of a spot than the balance covers over the spots in play.
+describe("the suggested bet and the balance", () => {
+  const ramp = (unit) => ({ ...STRATEGIES["basic-dev"], betRamp: `${unit}:1,1,1,1,1` });
+  const line = ({ unit = 100, credits, spots = 1, circle = 0, chips }) => {
+    const s = between({ strategy: ramp(unit), betCircle: circle });
+    return tip({ ...s, settings: { ...s.settings, handSpots: spots, ...(chips && { chipValues: chips }) } }, { credits }).text;
+  };
+
+  it.each([
+    ["is the ramp's own where it fits", { credits: 1000 }, "Suggested $100 · TC 0"],
+    ["is the ramp's own when it takes the whole balance", { credits: 100 }, "Suggested $100 · TC 0"],
+    ["is capped by the balance when that is below the unit", { credits: 40 }, "Suggested $40 · TC 0"],
+    ["drops the cents a chip cannot make", { credits: 40.5 }, "Suggested $40 · TC 0"],
+    ["is per spot above one, even uncapped", { credits: 1000, spots: 2 }, "Suggested $100 per spot · TC 0"],
+    ["is capped by the balance over the spots in play", { credits: 250, spots: 3 }, "Suggested $83 per spot · TC 0"],
+    ["counts chips already in the circles", { credits: 0, circle: 100 }, "Suggested $100 · TC 0"],
+    ["counts them with what is left, over the spots", { credits: 50, circle: 100, spots: 2 }, "Suggested $75 per spot · TC 0"],
+    ["is made of the rack's chosen chips", { unit: 500, credits: 199, chips: "25,100" }, "Suggested $175 · TC 0"],
+    ["falls back to the largest chip that fits when none chosen does", { credits: 40, chips: "100" }, "Suggested $25 · TC 0"],
+    ["is left out with no balance", { credits: 0 }, "TC 0"],
+    ["is left out when a spot's share is under the smallest chip", { credits: 2, spots: 3 }, "TC 0"],
+  ])("%s", (_, args, text) => {
+    expect(line(args)).toBe(text);
+  });
+
+  it("never suggests more than the balance covers over the spots in play", () => {
+    for (const spots of [1, 2, 3]) for (const chips of ["1,5,25", "25,100", "100"]) for (let credits = 0; credits <= 400; credits += 3.5) {
+      const shown = /Suggested \$([\d,.]+)/.exec(line({ unit: 1000, credits, spots, chips }));
+      if (shown) expect(Number(shown[1].replace(/,/g, "")) * spots, `${spots} spots, chips ${chips}, balance ${credits}`).toBeLessThanOrEqual(credits);
+    }
+  });
+});
+
+// The Strategy help hint says "Coach shows the move first; Check flags misses" (#250): hold it to that.
+describe("what the Strategy help hint promises", () => {
+  it("Coach names the move before it is played; Check says nothing until a wrong one is", () => {
+    const coach = dealt(["10", "10", "10", "9"]);
+    expect(tip(coach).text).toBe("Stand · pair of 10s vs 10");
+    const check = dealt(["10", "10", "10", "9"], { help: "check" });
+    expect(tip(check)).toMatchObject({ text: "", rec: [] });
+    expect(tip(act(check, "HIT", { refill: () => stackedShoe(["A"]) })).text).toBe("Basic strategy: Stand · pair of 10s vs 10");
+  });
+});

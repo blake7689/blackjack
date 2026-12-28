@@ -31,9 +31,12 @@ export function centsText(ev) {
   return `${cents > 0 ? "+" : cents < 0 ? "−" : ""}${Math.abs(cents)}¢`;
 }
 
-const figure = (move, label, ev, best) => ({ move, label, text: centsText(ev), tone: ev >= 0.005 ? "up" : ev <= -0.005 ? "down" : "", best });
+// `approx`: the Split figure ignores resplits, so it reads low; components/FigureText marks it.
+const figure = (move, label, ev, best) => ({ move, label, text: centsText(ev), tone: ev >= 0.005 ? "up" : ev <= -0.005 ? "down" : "", best, ...(move === "split" && { approx: true }) });
+// Best against the other choice: worth more, or the two figures read the same (#250).
+const versus = (mine, other) => mine > other || centsText(mine) === centsText(other);
 
-// { bust, list: [{ move, label, text, tone, best }] } for the legal moves that have an answer, or null while the player can't act.
+// { bust, list: [{ move, label, text, tone, best, approx? }] } for the legal moves that have an answer, or null while the player can't act.
 export function oddsView(state, { credits, busy }, answer) {
   const { phase, hands, dealer, offers, selectedHandIndex, settings } = state;
   if (busy || (!onTurn(state) && phase !== GamePhases.OFFERS)) return null;
@@ -46,21 +49,21 @@ export function oddsView(state, { credits, busy }, answer) {
   const top = legal.every(([move]) => move in answer) ? Math.max(...legal.map(([move]) => answer[move])) : null;
   if (phase === GamePhases.OFFERS) {
     const list = [];
-    // "decline" is what No thanks is worth, against what the offer is compared with; the better of the two is marked.
+    // "decline" is what No thanks is worth, against what the offer is compared with; the better of the two is marked, both if they read the same.
     // Insurance is a side bet: worth taking above 0, and declining it is worth 0. Even money: above what the blackjack is worth played on.
     const insured = offers.insurance && credits >= insuranceStake(hand.bet);
-    if (insured) list.push(figure("insurance", "Insurance", answer.insurance, answer.insurance > 0));
+    if (insured) list.push(figure("insurance", "Insurance", answer.insurance, offers.surrender ? answer.insurance > 0 : versus(answer.insurance, 0)));
     if (offers.evenMoney) {
-      const take = answer.evenMoney > answer.declineEvenMoney;
-      list.push(figure("evenMoney", "Even money", answer.evenMoney, take), figure("decline", "No thanks", answer.declineEvenMoney, !take));
+      const { evenMoney, declineEvenMoney } = answer;
+      list.push(figure("evenMoney", "Even money", evenMoney, versus(evenMoney, declineEvenMoney)), figure("decline", "No thanks", declineEvenMoney, versus(declineEvenMoney, evenMoney)));
     } else if (offers.surrender) {
       // Surrender gives back half for certain. Playing on: a dealer blackjack takes the bet, else the best move after the peek.
       const on = top === null ? null : (1 - answer.natural) * top - answer.natural;
-      list.push(figure("surrender", "Surrender", -0.5, on !== null && on < -0.5));
+      list.push(figure("surrender", "Surrender", -0.5, on !== null && versus(-0.5, on)));
       // beside insurance, No thanks alone would read as what refusing insurance is worth
-      if (on !== null) list.push(figure("decline", offers.insurance ? "Play on" : "No thanks", on, on >= -0.5));
-    } else if (insured) list.push(figure("decline", "No thanks", 0, answer.insurance <= 0));
+      if (on !== null) list.push(figure("decline", offers.insurance ? "Play on" : "No thanks", on, versus(on, -0.5)));
+    } else if (insured) list.push(figure("decline", "No thanks", 0, versus(0, answer.insurance)));
     return { bust, list };
   }
-  return { bust, list: legal.filter(([move]) => move in answer).map(([move, label]) => figure(move, label, answer[move], answer[move] === top)) };
+  return { bust, list: legal.filter(([move]) => move in answer).map(([move, label]) => figure(move, label, answer[move], top !== null && centsText(answer[move]) === centsText(top))) };
 }

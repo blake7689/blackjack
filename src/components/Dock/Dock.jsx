@@ -8,6 +8,7 @@ import { effectiveChip, visibleChips } from "../../utils/chips";
 import { money, signed } from "../../utils/money";
 import { OPEN_LAYER } from "../../utils/constants/layers";
 import { Chip } from "../Chip/Chip";
+import FigureText from "../FigureText/FigureText";
 import { usePlayer } from "../../hooks/usePlayer";
 import { useGameState, useGameActions } from "../../hooks/useGame";
 import "./Dock.css";
@@ -37,7 +38,7 @@ function Key({ label, name, sub, figure, kind = "", off = false, focus = false, 
       <span>{label}</span>
       {sub && <small>{sub}{figure && <> · <span className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.text}</span></>}</small>}
       {!sub && figure === null && <small aria-hidden="true">·</small>}
-      {!sub && figure && <small className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.label === "Play on" && "Play on "}{figure.text}</small>}
+      {!sub && figure && <small className={`${figure.tone}${figure.best ? " best" : ""}`}>{figure.label === "Play on" && "Play on "}<FigureText {...figure} /></small>}
       {hotkey && <kbd aria-hidden="true" data-text={hotkey} />}
       {bar && <span className="bar" aria-hidden="true"><i key={bar.at} style={{ animationDuration: `${bar.ms}ms` }} /></span>}
     </button>

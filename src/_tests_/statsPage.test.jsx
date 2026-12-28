@@ -6,6 +6,8 @@ import App from "../App";
 import Stats from "../pages/Stats/Stats";
 import { setCurrency } from "../utils/money";
 import { initialGameState } from "../utils/gameReducer";
+import { netOf, insuranceNet } from "../utils/stats";
+import { playRound } from "../utils/_tests_/stackedShoe";
 
 // Analytics (#15): the real page, playerEngine and api.js; only fetch is fake.
 let requests; // { path, params }
@@ -534,5 +536,55 @@ describe("Strategy", () => {
     await show();
     expect(screen.getByRole("heading", { name: "Most missed (last 1,000 rounds)" })).toBeTruthy();
     expect(body("strategy").querySelector(".misses li").textContent).toBe("Hard 16 vs 10 · stood 10× · wanted Hit");
+  });
+});
+
+// Round 1 (#250): a round with insurance says what the insurance cost or paid. The rows are what real reducer rounds store: the settle
+// event's summary as the detail, the stakes the server accepted and the payout as the row's figures.
+describe("History and insurance money", () => {
+  const stored = (id, options) => {
+    const round = playRound(options);
+    const settle = round.ledger.find((e) => e.kind === "settle");
+    return row(id, { stake: round.accepted, payout: settle.amount, detail: settle.round.detail });
+  };
+  // 10,7 (17) against an ace: a hole card of K is a dealer blackjack, 6 makes a soft 17 the dealer stands on
+  const insured = (hole, more) => ({ cards: ["10", "A", "7", hole], rules: { insurance: true }, offers: ["take_insurance"], ...more });
+  const two = (hole, offers) => ({ cards: ["10", "9", "A", "7", "9", hole], bets: [10, 20], rules: { insurance: true }, offers });
+  const show = async (items) => {
+    server.list = page(items);
+    await view();
+    await open("History");
+    return [...document.querySelectorAll(".rnd-h")].map((r) => [r.querySelector(".net").textContent, r.querySelector(".rnd-ins")?.textContent]);
+  };
+
+  it.each([
+    ["paid", insured("K"), "$0", "Insurance won $10"], // hand -10, insurance +10
+    ["lost", insured("6"), "-$5", "Insurance lost $5"], // 17 against 17 pushes: the whole net is the insurance
+    ["declined", insured("K", { offers: [] }), "-$10", undefined],
+    ["an odd stake, lost", insured("6", { bet: 5 }), "-$2.50", "Insurance lost $2.50"],
+    ["paid on both spots", two("K", ["take_insurance", "take_insurance"]), "$0", "Insurance won $30"],
+    ["lost on both spots", two("6", ["take_insurance", "take_insurance"]), undefined, "Insurance lost $15"],
+    ["taken on one spot of two", two("K", ["decline_offers", "take_insurance"]), "-$10", "Insurance won $20"],
+  ])("%s", async (_, options, net, label) => {
+    const item = stored(1, options);
+    const [[shownNet, shownLabel]] = await show([item]);
+    expect(shownLabel).toBe(label);
+    if (net !== undefined) expect(shownNet).toBe(net);
+    // the row's net is the hands' own result plus the insurance it names
+    const hands = item.detail.hands.reduce((sum, h) => sum + h.payout - h.stake - (h.payout && h.insurance && label?.includes("won") ? 3 * h.insurance : 0), 0);
+    const insurance = label ? Number(label.split("$")[1]) * (label.includes("won") ? 1 : -1) : 0;
+    expect(netOf(item)).toBe(hands + insurance);
+  });
+
+  it("says nothing for an old round stored before insurance was kept, or for even money", async () => {
+    const evenMoney = stored(2, { cards: ["A", "A", "K", "Q"], rules: { insurance: true }, offers: ["even_money"] });
+    expect(evenMoney.payout).toBe(20);
+    expect(await show([evenMoney, row(1)])).toEqual([["+$10", undefined], ["-$10", undefined]]);
+  });
+
+  it("a dealer 21 with three cards is not a blackjack, and odd stored stakes count for nothing", async () => {
+    const hands = [hand({ insurance: 5 }), hand({ insurance: -3 }), hand({ insurance: "lots" }), null];
+    expect(insuranceNet({ dealer: { cards: ["A♠", "5♦", "5♣"], total: 21 }, hands })).toBe(-5);
+    expect(insuranceNet(undefined) === 0).toBe(true); // -0: the row's `!== 0` hides it
   });
 });

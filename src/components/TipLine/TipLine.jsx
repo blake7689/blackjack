@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useRef, useState } from "react";
+import FigureText from "../FigureText/FigureText";
 import "./TipLine.css";
 
 // Coach's "why": a text button and a bubble. Focus goes into the bubble so it is read; Escape, a tap outside or focus moving elsewhere closes it. It is not a
@@ -24,7 +25,7 @@ function Why({ text }) {
   const onBlur = (e) => { if (e.relatedTarget && e.relatedTarget !== button.current && e.relatedTarget !== bubble.current) setOpen(false); };
   return (
     <>
-      <button ref={button} type="button" className="why" aria-expanded={open} onClick={() => setOpen((o) => !o)} onBlur={onBlur}>why</button>
+      <button ref={button} type="button" className="why" aria-expanded={open} onClick={() => setOpen((o) => !o)} onBlur={onBlur}>why<span className="why-more" aria-hidden="true"> this move</span></button>
       {open && <div ref={bubble} className="why-pop" role="note" tabIndex={-1} onBlur={onBlur}>{text}</div>}
     </>
   );
@@ -44,7 +45,7 @@ export default function TipLine({ tip, odds }) {
         {odds?.bust && <span className="tip-bust">{odds.bust}</span>}
         {figures.length > 0 && (
           <span className="tip-figs">
-            {figures.map((f, i) => <Fragment key={f.move}>{i > 0 && " · "}<span className={f.best ? "best" : undefined}>{f.label} {f.text}</span></Fragment>)}
+            {figures.map((f, i) => <Fragment key={f.move}>{i > 0 && " · "}<span className={f.best ? "best" : undefined}>{f.label} <FigureText {...f} /></span></Fragment>)}
           </span>
         )}
       </span>

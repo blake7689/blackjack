@@ -1,10 +1,10 @@
-/* The tip line with Strategy help on (#3): --tip-h (GameBoard.css) whatever it says, one line. The slot itself is 0 px (GameBoard.css). */
+/* The tip line with Strategy help on (#3): --tip-h (GameBoard.css) whatever it says, one line where it fits, else two of 12 px (#250). The slot itself is 0 px (GameBoard.css). */
 .tip-line.on {
   height: var(--tip-h); overflow: visible; position: relative; z-index: var(--z-list); /* over the felt and the dock (the bubble and the button's hit area), under the top bar and its menu */
   display: flex; align-items: center; justify-content: center; gap: 10px; min-width: 0; padding: 0 4px; /* 4 px: the longest Check line fits at 320 px */
   font-size: 12px; font-weight: 600; color: var(--tx-2); font-variant-numeric: tabular-nums;
 }
-.tip-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tip-text { min-width: 0; line-height: 12px; text-align: center; }
 .why { flex: none; position: relative; height: 20px; padding: 0 4px; border: 0; background: none; color: var(--accent-tx); font: 700 12px/20px var(--font-ui); text-decoration: underline; cursor: pointer; }
 .why::before { content: ""; position: absolute; inset: -18px -12px -6px; } /* a 44 px hit area, mostly up over the felt: the dock's keys are just below */
 .why-pop {
@@ -15,9 +15,9 @@
 .tip-words { display: contents; }
 /* odds (#15): the words may take two 12 px lines inside --tip-h */
 .tip-line.odds { line-height: 12px; }
-.tip-line.odds .tip-text { overflow: visible; white-space: normal; text-align: center; }
 .tip-bust { flex: none; }
 .tip-figs { display: none; }
+.why-more { display: none; white-space: nowrap; }
 .tip-figs .best { font-weight: 800; color: var(--accent-tx); }
 /* where the keys have no sub line (Dock.css) the line carries the figures, and everything on it flows as one paragraph of two lines */
 @media (max-height: 520px), (max-width: 359px) {
@@ -31,4 +31,11 @@
 /* 320 px: no room for Coach's words beside the figures. The ring shows the move; screen readers still get the words. */
 @media (max-width: 359px) {
   .tip-line.figs .tip-text.said { position: absolute; width: 1px; height: 1px; overflow: hidden; opacity: 0; white-space: nowrap; }
+  /* alone beside the figures "why" would read as explaining the bust chance (#250) */
+  .tip-line.figs .why-more { display: inline; }
+  .tip-line.figs .why { white-space: nowrap; margin-right: 0; }
+  .tip-line.figs .why + .tip-bust::before { content: " · "; }
+  /* six figures (a pair with Triple on) have no room for those words without a third line: "why?" there */
+  .tip-line.figs:has(.tip-figs > span:nth-child(6)) .why-more { font-size: 0; }
+  .tip-line.figs:has(.tip-figs > span:nth-child(6)) .why-more::after { content: "?"; font-size: 12px; }
 }

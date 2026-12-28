@@ -118,6 +118,8 @@
 .stops span.on { color: var(--tx); font-weight: 700; }
 .stops span.first { transform: none; }
 .stops span.last { transform: translateX(-100%); }
+/* up to 374 px "Very fast" on one line ran into "Fast" (#250: under 4 px apart at 320, 6 px at 360), so it takes two */
+@media (max-width: 374px) { .stops { height: 32px; } .stops span.first { width: min-content; white-space: normal; line-height: 14px; } }
 
 /* chips: the picker (pages.css) in a section */
 .chips .rl { display: block; margin: 14px 0 4px; font-size: 15px; font-weight: 500; }
@@ -144,7 +146,7 @@
 .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
 
 /* the hint bubble and the "i": an 18 px mark in a 44 px tap area (::before) */
-.hint-tip { position: fixed; z-index: var(--z-hint); transform: translate(-50%, -100%); max-width: min(320px, calc(100vw - 16px)); padding: 6px 10px; border-radius: var(--r1); background: var(--surf-3); color: var(--tx); font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 8px 24px rgb(0 0 0 / .35); pointer-events: none; }
+.hint-tip { position: fixed; z-index: var(--z-hint); transform: translate(-50%, -100%); width: max-content; max-width: min(320px, calc(100vw - 16px)); box-sizing: border-box; padding: 6px 10px; border-radius: var(--r1); background: var(--surf-3); color: var(--tx); font-size: 13px; font-weight: 600; text-align: center; box-shadow: 0 8px 24px rgb(0 0 0 / .35); pointer-events: none; }
 .hint-tip.below { transform: translate(-50%, 0); }
 .hint-i { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 14px; height: 14px; margin-left: 8px; vertical-align: 1px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--tx-3); color: var(--tx-2); font: italic 700 12px/1 var(--font-ui); cursor: help; -webkit-tap-highlight-color: transparent; }
 .hint-i::before { content: ""; position: absolute; inset: -15px; border-radius: 50%; } /* a 14 px mark with a 44 px tap area (L2-6) */

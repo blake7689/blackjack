@@ -1,9 +1,13 @@
 // `npm run sim:check` (#3): basic strategy per rules preset, against houseEdge.js's estimate. A preset passes when the estimate is inside
-// the run's 95% range; a miss exits 1. By default each preset pools 5 seeds of 1,000,000 rounds (about 7 minutes). Seed rule: preset
+// the run's 99.8% range (sim-pass.mjs, z = 3.09); a miss exits 1. The rule is family-wise (#250): five presets at 95% each failed a correct
+// engine about one run in four; at 99.8% each, all five together fail it about 1% of the time at most. The price: at the default length the
+// range is about +-0.16% of the bet, so an error (engine or estimate) has to be larger than that to be caught half the time, and about
+// 0.28% to be caught 99 times in 100. By default each preset pools 5 seeds of 1,000,000 rounds (about 7 minutes). Seed rule: preset
 // number p (0-based, in RULE_PRESETS order) uses seeds p*100+1 to p*100+5, so no two presets share one. The seeds are fixed, so a run
 // repeats exactly. `-- <rounds>` plays that many rounds per pooled seed; `-- <rounds> <seed>` plays that one seed for every preset.
 import { fileURLToPath } from "node:url";
 import { runnerImport } from "vite";
+import { judge } from "./sim-pass.mjs";
 
 const [ROUNDS = 1_000_000, SEED] = process.argv.slice(2).map(Number);
 const seedOk = SEED === undefined || (Number.isInteger(SEED) && SEED >= 0 && SEED <= 0xffffffff);
@@ -16,7 +20,6 @@ const { RULE_PRESETS } = await load("rulePresets.js");
 const { houseEdge } = await load("houseEdge.js");
 const { cleanParams } = await load("sim/params.js");
 const { playRun } = await load("sim/driver.js");
-const { figures } = await load("sim/summary.js");
 
 console.log("Basic strategy, 1 spot, flat bet, endless bankroll. House edge in % of the first bet.");
 let total = 0;
@@ -31,10 +34,9 @@ for (const [p, [preset, rules]] of Object.entries(RULE_PRESETS).entries()) {
     for (const key of Object.keys(pooled)) pooled[key] += tally[key];
   }
   total += pooled.rounds;
-  const { ev, ci } = figures(pooled, 1);
   const estimate = houseEdge(params.rules);
-  const pass = Math.abs(-ev - estimate) <= ci; // a bet of 1: money per 100 hands is percent of the bet
+  const { edge, half, pass } = judge(pooled, estimate);
   if (!pass) process.exitCode = 1;
-  console.log(`${pass ? "PASS" : "FAIL"}  ${preset.padEnd(14)} simulated ${(-ev).toFixed(3)}  95% ${(-ev - ci).toFixed(3)} to ${(-ev + ci).toFixed(3)}  estimate ${estimate.toFixed(3)}  seeds ${seeds.join(",")}, ${count(pooled.rounds)} rounds  (${Math.round((Date.now() - started) / 1000)} s)`);
+  console.log(`${pass ? "PASS" : "FAIL"}  ${preset.padEnd(14)} simulated ${edge.toFixed(3)}  99.8% ${(edge - half).toFixed(3)} to ${(edge + half).toFixed(3)}  estimate ${estimate.toFixed(3)}  seeds ${seeds.join(",")}, ${count(pooled.rounds)} rounds  (${Math.round((Date.now() - started) / 1000)} s)`);
 }
 console.log(`${count(total)} rounds in all.`);

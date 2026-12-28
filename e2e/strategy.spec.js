@@ -146,6 +146,7 @@ const LONGEST = [
   'Spot 3: Basic + deviations: Take even money',
   'Spot 3: Basic strategy: Double · soft 18 vs 6',
   'Session 92% · 13 misses · Suggested $200 · TC +10',
+  'Session 100% · 0 misses · Suggested $99,899,001 per spot · TC +10',
   'Spot 1: Take insurance · Surrender',
 ];
 test('the longest tip lines are not cut at 320 px (#3)', async ({ page }) => {
@@ -154,7 +155,8 @@ test('the longest tip lines are not cut at 320 px (#3)', async ({ page }) => {
   await page.evaluate(() => document.fonts.ready);
   const cut = [];
   for (const text of LONGEST) {
-    const over = await line(page).evaluate((el, words) => { el.textContent = words; return el.scrollWidth - el.clientWidth; }, text);
+    // one line or two (#250): nothing past its sides, and no third line past the tip line's height
+    const over = await line(page).evaluate((el, words) => { el.textContent = words; return Math.max(el.scrollWidth - el.clientWidth, el.offsetHeight - el.closest('.tip-line').clientHeight); }, text);
     if (over > 0) cut.push(`${text} (${over} px)`);
   }
   expect(cut).toEqual([]);
