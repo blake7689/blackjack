@@ -3,6 +3,7 @@ import { BlackjackPayouts, DoubleOn, NoHoleCardLoss, SurrenderOptions } from "./
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { isEU, bjPaysWithoutPeek } from "./blackjackLogic";
 import { edgeDelta } from "./houseEdge";
+import { money } from "./money";
 
 // The table rules in plain language (#91, #84). This file is the ONLY home of rule wording (sentence case, the hand is "blackjack"): Settings
 // and the rules sheet read it. An entry has the shape of a Settings control: { key, label(value), input, options?, range?, hint?, showWhen?(settings) }, plus:
@@ -125,9 +126,10 @@ export const APP_SETTINGS = {
   tableMessages: { label: "Table messages", hint: "What the line on the felt says" },
   showKeyHints: { label: "Show keyboard shortcuts", sub: "Key hints on the controls", hint: "Shortcut keys on the buttons" },
   currency: { label: "Currency", hint: "Symbol on every amount (play money)" },
-  strategyHelp: { label: "Strategy help", hint: "Tips on the right move" },
+  strategyHelp: { label: "Strategy help", hint: "Coach shows the move first; Check flags misses" },
   strategyId: { label: "Strategy", hint: "What tips and grading follow" },
-  showOdds: { label: "Show odds", hint: "Expected return of each move" },
+  // a getter: the currency symbol is the one in use when the hint is drawn
+  showOdds: { label: "Show odds", get hint() { return `Expected return of each move, in ¢ per ${money(1)} bet`; } },
 };
 
 // The choices of the list settings above (label, and for Table messages a line of what it does): Settings' radio groups read them.

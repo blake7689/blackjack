@@ -18,7 +18,8 @@
 .rnd { border-top: 1px solid var(--line); }
 .rnd-h { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; width: 100%; min-height: 44px; padding: 8px 0; border: 0; background: none; color: var(--tx); font: 600 14px var(--font-ui); text-align: left; }
 .rnd-cards { min-width: 0; overflow-wrap: anywhere; }
-.rnd-tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; }
+.rnd-tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.rnd-ins { font-size: 12px; color: var(--tx-2); }
 .stats .tag { animation: none; }
 .tag.refused { background: var(--surf-3); color: var(--tx); }
 .rnd-b { padding: 0 0 8px; font-size: 13px; color: var(--tx-2); }

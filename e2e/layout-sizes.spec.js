@@ -119,6 +119,9 @@ function auditInPage({ kind }) {
   if (kind === 'table' && verdict && cardTops.length) { const gap = Math.min(...cardTops) - Math.max(verdict.getBoundingClientRect().bottom, document.querySelector('.msg').getBoundingClientRect().bottom); if (gap < 8) out.strict.push(`verdict ${Math.round(gap * 10) / 10} px above the first card (at least 8)`); }
   const shoe = document.querySelector('.shoe')?.getBoundingClientRect();
   if (kind === 'table' && shoe) for (const pill of document.querySelectorAll('.dealer-hand .pill')) { const p = pill.getBoundingClientRect(); const w = Math.min(shoe.right, p.right) - Math.max(shoe.left, p.left), h = Math.min(shoe.bottom, p.bottom) - Math.max(shoe.top, p.top); if (w > 0 && h > 0) out.strict.push(`${desc(pill)} overlaps the shoe box by ${Math.round(w * 10) / 10}x${Math.round(h * 10) / 10}`); }
+  // the named stops under a slider read apart (#250: "Very fastFast" at 320 px)
+  const stops = [...document.querySelectorAll('.stops span')].filter(vis).map((e) => [e.textContent, e.getBoundingClientRect()]);
+  stops.slice(1).forEach(([name, b], i) => { const [before, a] = stops[i]; if (b.left - a.right < 4 && b.top < a.bottom) out.strict.push(`"${before}" and "${name}" are ${Math.round((b.left - a.right) * 10) / 10} px apart (at least 4)`); });
   const q = (s) => { const e = document.querySelector(s); return e && vis(e) ? Math.round(e.getBoundingClientRect().height * 10) / 10 : null; };
   // Show odds (#15): nothing in a dock key leaves it, and no word of the tip line lies on anything else or leaves the screen
   out.spill = 0;
@@ -154,7 +157,7 @@ function auditInPage({ kind }) {
 
 // Where a key shows its figure (#15) the figure is part of its name ("Stay −12¢"), so a move key is matched with or without one.
 const MOVES = /^(Double|Split|Surrender|Triple|Stay|Hit)$/;
-const btn = (page, name) => page.getByRole('button', MOVES.test(name) ? { name: new RegExp(`^${name}( ?[+−]?\\d+¢| ·)?$`) } : { name, exact: true });
+const btn = (page, name) => page.getByRole('button', MOVES.test(name) ? { name: new RegExp(`^${name}( ?(about )?[+−]?\\d+¢| ·)?$`) } : { name, exact: true });
 const waived = (kind, size, text) => WAIVERS.some((w) => w.kind === kind && (!w.sizes || w.sizes.includes(size)) && w.match.test(text));
 
 // Settles the page, audits it, and fails the test (softly, so every step is reported) with the offenders listed.
@@ -215,7 +218,7 @@ for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, f
       await hitReady(page);
       await audit(page, size, '4 your move (insurance taken, balance badge on show)', 'table', true);
       if (help === 'coach') { // the why bubble, over the felt, stays on the screen
-        await btn(page, 'why').click();
+        await page.getByRole('button', { name: /^why/ }).click(); // "why this move" at 320 px beside the figures
         const box = await page.getByRole('note').boundingBox();
         expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, JSON.stringify(box)).toBe(true);
         await page.keyboard.press('Escape');
@@ -389,7 +392,9 @@ for (const [w, h] of SIZES) {
       await btn(page, 'Save changes').click();
       await btn(page, 'Table').click();
       await btn(page, 'Next hand').click();
-      await expect(page.locator('.tip-line .tip-text')).toContainText('Suggested $99,899,001');
+      // the ramp asks for $99,899,001: the line suggests the balance instead (#250). Then the widest line it could write, put in as it stands.
+      await expect(page.locator('.tip-line .tip-text')).toContainText(/Suggested \$[45],\d{3} · TC/);
+      await page.locator('.tip-line .tip-text').evaluate((el) => { el.textContent = 'Session 100% · 0 misses · Suggested $99,899,001 per spot · TC +10'; });
       helpOf.set(page, 'coach');
       await audit(page, size, 'E3 the largest suggested bet');
 

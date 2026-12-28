@@ -46,6 +46,13 @@ export function readDetail(detail) {
   };
 }
 
+// What a round's insurance won (+) or cost (-), 0 with none. Each hand stores its stake; a dealer blackjack (two cards making 21) paid 2 to 1,
+// anything else kept it (settleHand).
+export function insuranceNet(detail) {
+  const staked = cents(list(detail?.hands).reduce((sum, hand) => sum + (hand?.insurance > 0 ? Number(hand.insurance) : 0), 0));
+  return list(detail?.dealer?.cards).length === 2 && detail.dealer.total === 21 ? cents(staked * 2) : -staked;
+}
+
 // A hand's result -> [the table's tag class, its word]. Maps, not objects: the keys come from stored JSON.
 export const RESULT_TAGS = new Map([
   [HandResult.WIN, ["win", "Win"]], [HandResult.LOSE, ["lose", "Lose"]], [HandResult.PUSH, ["push", "Push"]],

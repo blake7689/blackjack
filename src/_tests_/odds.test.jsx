@@ -103,7 +103,7 @@ describe("figures on your turn (criterion 16)", () => {
     expect(container.querySelector(".key.odds small.best")).toBeNull();
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     act(() => worker.onmessage({ data: messages[1] }));
-    expect(figure(container, "Split")).toBe(expected(state, "split"));
+    expect(figure(container, "Split")).toBe(`≈about ${expected(state, "split")}`); // approximate (#250): "≈" on show, "about" read out
     expect(figure(container, "Stay")).toBe(expected(state, "stand")); // the first message's figures stay
     expect(container.querySelector(".key.odds small.best").closest(".key").querySelector("span").textContent).toBe("Split");
   });
@@ -152,7 +152,7 @@ describe("figures on your turn (criterion 16)", () => {
     const view = board(state);
     expect(jobs.at(-1).hand.cards.map((c) => c.value)).toEqual([8, 8]);
     await reply();
-    expect(figure(view.container, "Split")).toBe(expected(state, "split"));
+    expect(figure(view.container, "Split")).toBe(`≈about ${expected(state, "split")}`);
     const show = (next) => { state = next; Object.assign(view.gameState, next); view.rerender(<GameBoard />); return waitFor(() => { finishAnimations(); expect(view.container.querySelector(".board.busy")).toBeNull(); }, { timeout: 4000 }); };
     await show({ ...confirmBets(run(state, { type: "SPLIT", handIdx: 0 })), seenIds: ["x"] });
     expect(jobs.at(-1).hand).toMatchObject({ isSplit: true, baseStake: 10 });
@@ -223,7 +223,7 @@ describe("the tip line's figures", () => {
   it("lists them after the words and the bust chance, the best marked", () => {
     const { container } = render(<TipLine tip={{ text: "Hit · hard 9 vs 2", why: "Because.", key: "1", rec: [] }} odds={{ bust: "Dealer busts 35%", list }} />);
     expect(container.querySelector(".tip-line").className).toBe("tip-line on odds figs");
-    expect(container.querySelector(".tip-words").textContent).toBe("Hit · hard 9 vs 2whyDealer busts 35%Stay −16¢ · Hit +2¢");
+    expect(container.querySelector(".tip-words").textContent).toBe("Hit · hard 9 vs 2why this moveDealer busts 35%Stay −16¢ · Hit +2¢");
     expect(container.querySelector(".tip-text").className).toBe("tip-text said"); // hidden from sight at 320 px only (TipLine.css)
     expect(container.querySelector(".tip-figs .best").textContent).toBe("Hit +2¢");
   });
@@ -317,5 +317,91 @@ describe("the missed cells' cost on /stats (criterion 12)", () => {
     await reply();
     expect(list()).toEqual(lines(europe));
     expect(lines(europe)).not.toEqual(lines(current));
+  });
+});
+
+// Round 1 (#250): best moves whose figures read the same are all marked, and only Split reads as approximate.
+describe("equal shown figures and the approximate Split figure (#250)", () => {
+  const ALL = { dealerBust: 0.2, double: -0.9, split: -0.9, surrender: -0.5, stand: -0.9, hit: -0.9 };
+  const view = (state, answer) => oddsView(state, { credits: 1000, busy: false }, answer);
+  const best = (state, answer) => view(state, answer).list.filter((f) => f.best).map((f) => f.move);
+  const answerWith = (result) => act(async () => { worker.onmessage({ data: { id: jobs.at(-1).id, result } }); });
+
+  it.each([
+    ["Hit and Surrender both read −50¢", { hit: -0.4951, surrender: -0.5 }, ["surrender", "hit"]],
+    ["three read the same", { hit: -0.504, stand: -0.5, surrender: -0.5 }, ["surrender", "stand", "hit"]],
+    ["a cent apart is not the same", { hit: -0.494, surrender: -0.5 }, ["hit"]],
+    ["only the best group, never an equal pair below it", { hit: 0.1, stand: -0.9, double: -0.9 }, ["hit"]],
+  ])("on your turn, %s", (_, moves, marked) => {
+    expect(best(dealt(["7", "10", "8", "9"], { surrender: "late" }), { ...ALL, ...moves })).toEqual(marked);
+  });
+
+  it("Split is marked when its cents equal the top's, and no other move is approximate", () => {
+    const state = dealt(["8", "6", "8", "9"], { surrender: "late" });
+    const { list } = view(state, { ...ALL, split: 0.296, hit: 0.3 });
+    expect(list.filter((f) => f.best).map((f) => [f.move, f.text])).toEqual([["split", "+30¢"], ["hit", "+30¢"]]);
+    expect(list.filter((f) => f.approx).map((f) => f.move)).toEqual(["split"]);
+  });
+
+  it("nothing is marked while Split is still to come", () => {
+    const state = dealt(["8", "6", "8", "9"], { surrender: "late" });
+    expect(best(state, { dealerBust: 0.4, double: -0.5, surrender: -0.5, stand: -0.5, hit: -0.5 })).toEqual([]);
+  });
+
+  it.each([
+    ["is approximate when Split is the best move", { split: 0.3 }, true],
+    ["is exact when another move is best", { split: -0.95 }, undefined],
+  ])("early surrender: the figure for playing on %s", (_, moves, approx) => {
+    const state = dealt(["8", "10", "8", "7"], { surrender: "early" });
+    expect(view(state, { ...ALL, natural: 0, ...moves }).list.find((f) => f.move === "decline").approx).toBe(approx);
+  });
+
+  // surrender against what playing on is worth: (1 - natural) * top - natural
+  it.each([
+    [-0.496, ["surrender", "decline"]],
+    [-0.504, ["surrender", "decline"]],
+    [-0.494, ["decline"]],
+    [-0.506, ["surrender"]],
+  ])("early surrender against No thanks worth %s", (on, marked) => {
+    const state = dealt(["10", "10", "6", "7"], { surrender: "early" });
+    expect(state.phase).toBe(GamePhases.OFFERS);
+    expect(best(state, { dealerBust: 0.2, natural: 0, double: -2, stand: on, hit: -2, surrender: -0.5 })).toEqual(marked);
+  });
+
+  it.each([
+    [1.004, 1, ["evenMoney", "decline"]],
+    [0.996, 1, ["evenMoney", "decline"]],
+    [1, 1.04, ["decline"]],
+    [1, 0.96, ["evenMoney"]],
+  ])("even money %s against No thanks %s", (evenMoney, declineEvenMoney, marked) => {
+    const state = dealt(["A", "A", "K", "7"], { blackjackPaysImmediately: false });
+    expect(best(state, { dealerBust: 0.2, insurance: 0, evenMoney, declineEvenMoney })).toEqual(marked);
+  });
+
+  it.each([
+    [0.004, ["insurance", "decline"]],
+    [-0.004, ["insurance", "decline"]],
+    [0.006, ["insurance"]],
+    [-0.006, ["decline"]],
+  ])("insurance worth %s against No thanks", (insurance, marked) => {
+    expect(best(dealt(["10", "A", "6", "7"]), { dealerBust: 0.2, insurance })).toEqual(marked);
+  });
+
+  it("on screen: every tied key is bold, Coach's ring stays on its one move, and Split reads \"about\" on the key and the tip line", async () => {
+    const state = dealt(["8", "6", "8", "9"], { surrender: "late", strategyHelp: "coach" });
+    const { container } = board(state);
+    await answerWith({ dealerBust: 0.4, double: 0.3, split: 0.3, surrender: -0.5, stand: 0.3, hit: -0.9 });
+    const bold = [...container.querySelectorAll(".key.odds small.best")].map((e) => e.closest(".key").querySelector("span").textContent);
+    expect(bold).toEqual(["Double", "Split", "Stay"]);
+    expect([...container.querySelectorAll(".key.rec")].map((k) => k.querySelector("span").textContent)).toEqual(["Split"]);
+    expect([...tip(container).querySelectorAll(".tip-figs .best")].map((e) => e.textContent)).toEqual(["Double +30¢", "Split ≈about +30¢", "Stay +30¢"]);
+
+    expect(screen.getByRole("button", { name: /^Split ?about ?\+30¢$/ })).toBe(key(container, "Split")); // jsdom drops the inline spaces; e2e reads the real name
+    for (const scope of [key(container, "Split"), tip(container)]) {
+      const sign = [...scope.querySelectorAll("[aria-hidden]")].find((e) => e.textContent === "≈");
+      expect(sign.nextSibling.className).toBe("sr-only");
+      expect(sign.nextSibling.textContent).toBe("about ");
+    }
+    expect(container.querySelectorAll(".dock .sr-only, .tip-figs .sr-only")).toHaveLength(2); // Split only
   });
 });

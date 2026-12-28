@@ -5,8 +5,9 @@ import { expectNoSeriousA11y } from './a11y';
 //   183: 14 against a 6 (Stay is best; Hit draws the 5 of hearts); 1522024: 8,8 against a 6; 207: 16 against an ace (insurance).
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
 // With figures on, a key's name ends in its figure ("Stay −12¢") where the figure shows, and is the bare word where it doesn't.
-const move = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}( ?[+−]?\\d+¢| ·)?$`) });
+const move = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}( ?${name === 'Split' ? 'about ' : ''}[+−]?\\d+¢| ·)?$`) });
 const FIGURE = /^[+−]?\d+¢$/;
+const SPLIT_FIGURE = /^≈about [+−]?\d+¢$/; // approximate (#250): "≈" on show, "about" read out
 const figure = (page, name) => page.locator('.dock .key', { has: page.locator('span', { hasText: new RegExp(`^${name}$`) }) }).locator('small');
 const tip = (page) => page.locator('.tip-line');
 // The keys have a sub line except on short (landscape phone) and very narrow screens, where the tip line carries the figures.
@@ -103,7 +104,7 @@ test('a pair: Split is worked out too and takes the bold, and each split hand ge
   await sit(page, { seed: 1522024 });
   await deal(page);
   await expect(move(page, 'Split')).toBeEnabled({ timeout: 15_000 });
-  await expect(figure(page, 'Split')).toHaveText(FIGURE);
+  await expect(figure(page, 'Split')).toHaveText(SPLIT_FIGURE);
   await expect(figure(page, 'Split')).toHaveClass(/\bbest\b/);
   await move(page, 'Split').click();
   await expect(page.locator('.player-hand')).toHaveCount(2);
@@ -196,6 +197,23 @@ test('early surrender on a hand worth playing: No thanks carries the bold figure
   await expectNoSeriousA11y(page, 'early surrender, playing on is best');
 });
 
+// Playing on is priced from the approximate Split figure when Split is the best move, so it says so too (#250). The longest words these keys and
+// the line can carry. 8,8 against a jack (583), and against an ace with insurance beside it (2531).
+for (const size of [null, [320, 568], [360, 640], [568, 320]]) {
+  for (const { seed, label } of [{ seed: 583, label: 'No thanks' }, { seed: 2531, label: 'Play on' }]) {
+    test(`early surrender on a pair, ${size ? size.join('x') : 'the project size'}: "${label}" reads about and fits (#250)`, async ({ page }) => {
+      if (size) await page.setViewportSize({ width: size[0], height: size[1] });
+      await sit(page, { seed, surrender: 'early', strategyHelp: 'coach' });
+      await deal(page);
+      await expect(noThanks(page).locator('small')).toHaveText(new RegExp(`^(${label} )?≈about [+−]?\\d+¢$`), { timeout: 15_000 });
+      if (compact(page)) await expect(tip(page).locator('.tip-figs > span').last()).toHaveText(new RegExp(`^${label} ≈about [+−]?\\d+¢$`));
+      else await expect(noThanks(page).locator('small')).toBeVisible();
+      expect(await misfits(page)).toEqual([]);
+      await expectNoSeriousA11y(page, `early surrender on a pair, ${label}`);
+    });
+  }
+}
+
 // The compact places (max-height 520 or max-width 359): the keys have no sub line, the tip line carries the figures, whatever help is on.
 for (const [w, h] of [[568, 320], [320, 568]]) {
   for (const help of ['off', 'coach', 'check']) {
@@ -228,7 +246,7 @@ for (const mode of ['dark', 'light']) {
     await sit(page, { mode, strategyHelp: 'coach', seed: 1522024 }); // a pair: every key has a figure, Coach rings one
     await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
     await deal(page);
-    await expect(figure(page, 'Split')).toHaveText(FIGURE, { timeout: 15_000 });
+    await expect(figure(page, 'Split')).toHaveText(SPLIT_FIGURE, { timeout: 15_000 });
     for (const felt of ['green', 'blue', 'red']) {
       await page.locator('html').evaluate((el, to) => { el.dataset.felt = to; }, felt);
       await expectNoSeriousA11y(page, `odds figures, ${mode} ${felt}`);
@@ -244,4 +262,72 @@ test('with no Worker the game plays on, with places and no figures (#15)', async
   await expect(figure(page, 'Hit')).toHaveText('·');
   await move(page, 'Stay').click();
   await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
+});
+
+// At 320 px Coach's words are hidden beside the figures, so a bare "why" would read as explaining the bust chance (#250). The button says what
+// it is about there ("why this move", or "why?" when six figures leave no room), is named what it shows and still opens the move's reason.
+for (const { figures, shown, settings } of [
+  { figures: 5, shown: 'why this move', settings: {} },
+  { figures: 6, shown: 'why?', settings: { tripleDown: true } },
+]) {
+  test(`at 320x568 with ${figures} figures the button reads "${shown}" and opens the reason; Split reads "about" (#250)`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await sit(page, { seed: 1522024, strategyHelp: 'coach', ...settings }); // 8,8 against a 6
+    await deal(page);
+    await expect(move(page, 'Split')).toBeEnabled({ timeout: 15_000 });
+    const figs = tip(page).locator('.tip-figs > span');
+    await expect(figs).toHaveCount(figures);
+    await expect(figs.filter({ hasText: /^Split ≈about [+−]?\d+¢$/ })).toHaveCount(1);
+    const why = btn(page, shown); // the name holds every word on show (WCAG 2.5.3)
+    await expect(why).toHaveText(shown, { useInnerText: true });
+    // the dot sets the button apart from the bust chance that follows it
+    expect(await tip(page).locator('.tip-bust').evaluate((e) => getComputedStyle(e, '::before').content)).toBe('" · "');
+    expect(await misfits(page)).toEqual([]);
+    const boxes = await tip(page).evaluate((line) => [line.getBoundingClientRect(), ...[...line.querySelectorAll('.why, .tip-bust, .tip-figs > span')].flatMap((e) => [...e.getClientRects()])].map((r) => [r.top, r.bottom]));
+    expect(boxes.slice(1).filter(([top, bottom]) => top < boxes[0][0] - 3 || bottom > boxes[0][1] + 3), 'no third line').toEqual([]); // the button is 20 px in a 12 px line
+    await why.click();
+    await expect(page.getByRole('note')).toContainText(/\w{3,}/);
+    await expect(why).toHaveAttribute('aria-expanded', 'true');
+
+    await page.setViewportSize({ width: 375, height: 667 }); // room for Coach's words: just "why" again
+    await expect(btn(page, 'why')).toHaveText('why', { useInnerText: true });
+  });
+}
+
+// The Show odds and Strategy help hints got longer (#250), so the bubble wraps instead of cutting them off. Every "i" in Settings, at 320 px.
+test('every Settings hint shows whole on a 320 px screen, the two new wordings included (#250)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await sit(page, { currency: 'GBP' });
+  await btn(page, 'Settings').click();
+  const seen = [], bad = [];
+  for (const head of [/^Table rules/, /^Gameplay/, /^Chips/, /^Appearance/, /^Sound/, /^Account/]) {
+    const section = page.getByRole('button', { name: head });
+    await section.click();
+    await expect(section).toHaveAttribute('aria-expanded', 'true');
+    for (const i of await page.locator('.hint-i:visible').all()) {
+      // In one go in the page: the bubble leaves on any scroll and after 2.6 s. A scripted click, as a switch that is off limits counts as disabled.
+      // Tried again while a scroll that was still running (an opening section, in WebKit) takes the bubble away.
+      let fit;
+      await expect(async () => {
+        fit = await i.evaluate(async (el) => {
+          const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          el.scrollIntoView({ block: 'center' });
+          await frames();
+          el.click();
+          await frames();
+          const tip = document.querySelector('.hint-tip');
+          if (!tip) return null;
+          const r = tip.getBoundingClientRect();
+          return { text: tip.textContent, hint: el.dataset.hint, left: r.left, right: r.right, top: r.top, bottom: r.bottom, cut: tip.scrollWidth > tip.clientWidth + 1 || tip.scrollHeight > tip.clientHeight + 1 };
+        });
+        expect(fit).not.toBeNull();
+      }).toPass({ timeout: 10_000 });
+      expect(fit.text).toBe(fit.hint);
+      if (fit.cut || fit.left < 0 || fit.right > 320 || fit.top < 0 || fit.bottom > 568) bad.push(JSON.stringify(fit));
+      seen.push(fit.text);
+    }
+  }
+  expect(bad).toEqual([]);
+  expect(seen).toContain('Expected return of each move, in ¢ per £1 bet');
+  expect(seen).toContain('Coach shows the move first; Check flags misses');
 });

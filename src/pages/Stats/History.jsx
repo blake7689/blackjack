@@ -1,8 +1,9 @@
 import { useCallback, useId, useState } from "react";
 import Net from "../../components/Charts/Net";
 import { cents } from "../../utils/blackjackLogic";
+import { money } from "../../utils/money";
 import { getRounds } from "../../utils/playerEngine";
-import { decisionText, groupByShoe, netOf, NOT_KEPT, readDetail, RESULT_TAGS, timeLabel } from "../../utils/stats";
+import { decisionText, groupByShoe, insuranceNet, netOf, NOT_KEPT, readDetail, RESULT_TAGS, timeLabel } from "../../utils/stats";
 import "../../components/Playerhand/PlayerHand.css"; // the table's result tags (.tag)
 import Loadable from "./Loadable";
 
@@ -18,12 +19,16 @@ function Round({ round }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const { dealer, hands } = readDetail(round.detail);
+  const insurance = insuranceNet(round.detail);
   return (
     <li className="rnd">
       <button type="button" className="rnd-h" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
         <span className="rnd-cards">{hands.map((h) => h.cards.join(" ")).join(" · ")} vs {dealer.join(" ")}</span>
         <Net value={netOf(round)} />
-        <span className="rnd-tags">{hands.map((h, i) => <Tag key={i} result={h.result} />)}</span>
+        <span className="rnd-tags">
+          {hands.map((h, i) => <Tag key={i} result={h.result} />)}
+          {insurance !== 0 && <span className="rnd-ins">Insurance {insurance > 0 ? "won" : "lost"} {money(insurance)}</span>}
+        </span>
       </button>
       <div className="rnd-b" id={id} hidden={!open}>
         {open && hands.map((hand, i) => (

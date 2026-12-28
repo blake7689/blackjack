@@ -2,6 +2,7 @@
 // cards, the dealer's up card and the shown true count (never the shoe's order, the hole card or a hidden card).
 import { handActions, insuranceStake, severalSpots, spotHands } from "../blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "../cards";
+import { visibleChips } from "../chips";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { money } from "../money";
@@ -26,6 +27,15 @@ export function describe(cell, hard) {
 export function suggestedBet(ramp, tc) {
   const [unit, units] = ramp.split(":");
   return Number(unit) * Number(units.split(",")[Math.min(4, Math.max(0, tc - 1))]);
+}
+
+// The suggestion as shown: never more per spot than the balance covers over the spots in play, then in a chip the rack showed with the
+// circles empty, so it holds still while chips are placed. `balance` counts those chips. null = no chip fits; 0 = the ramp sits out.
+function affordable(bet, balance, { handSpots, chipValues }) {
+  const each = balance / handSpots;
+  if (bet <= each) return bet;
+  const [chip] = visibleChips(chipValues, balance);
+  return chip <= each ? Math.floor(each / chip) * chip : null;
 }
 
 // The line is one row: a player's own strategy (the one with a chart) is named in at most 14 characters. Cut by code point, not mid-emoji.
@@ -53,7 +63,10 @@ export function tipFor(state, { credits, busy }) {
     }
     if (coach && phase === GamePhases.PRE_DEAL && strategy.betRamp) {
       const count = tc();
-      parts.push(`Suggested ${money(suggestedBet(strategy.betRamp, count))}`, `TC ${count > 0 ? "+" : ""}${count}`);
+      // chips already in the circles have left `credits` but can still be bet
+      const bet = affordable(suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
+      if (bet !== null) parts.push(`Suggested ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}`);
+      parts.push(`TC ${count > 0 ? "+" : ""}${count}`);
     }
     return { ...quiet, text: parts.join(" · ") };
   }

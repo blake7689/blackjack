@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
+import { setCurrency } from "../money";
 import {
   RULE_CATALOG, APP_TOGGLES, APP_SETTINGS, GROUPS, EDGE_NOTE, RULES_TITLE, VARIATIONS_TITLE, ADVANCED_TITLE,
   visibleIn, togglesIn, hiddenKeys, choicesFor, patchFor, resetsTable, ruleSummary,
@@ -411,5 +412,19 @@ describe("ruleCatalog (#91, #84)", () => {
     it("does not mention insurance, whose switch is not part of the summary", () => {
       expect(ruleSummary({ ...VEGAS, insurance: false }).join(" ")).not.toMatch(/nsurance/);
     });
+  });
+});
+
+// Round 1 (#250): the two hints say what the settings do.
+describe("the Show odds and Strategy help hints", () => {
+  afterEach(() => setCurrency("USD"));
+
+  it.each([["USD", "$1"], ["GBP", "£1"], ["EUR", "€1"]])("Show odds says what a cent is of, in %s", (currency, one) => {
+    setCurrency(currency); // after the module was read: the hint is worded when it is read
+    expect(APP_SETTINGS.showOdds.hint).toBe(`Expected return of each move, in ¢ per ${one} bet`);
+  });
+
+  it("Strategy help says what Coach and Check each do", () => {
+    expect(APP_SETTINGS.strategyHelp.hint).toBe("Coach shows the move first; Check flags misses");
   });
 });

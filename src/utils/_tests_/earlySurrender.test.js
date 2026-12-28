@@ -120,8 +120,9 @@ describe("declining early surrender is worth what playing on is worth (#238)", (
     const decline = entry(view, "decline");
     expect(decline.text).toBe(centsText(own.on));
     expect(decline.label).toBe(state.offers.insurance ? "Play on" : "No thanks");
-    // one of the two is bold, the better one
-    expect([entry(view, "surrender").best, decline.best]).toEqual(own.on < -0.5 ? [true, false] : [false, true]);
+    // the better one is bold; both when they read the same (#250)
+    const tie = decline.text === "−50¢";
+    expect([entry(view, "surrender").best, decline.best]).toEqual([tie || own.on < -0.5, tie || own.on >= -0.5]);
   });
 
   it("counts the blackjack risk: better than surrender after the peek, worse before it", () => {

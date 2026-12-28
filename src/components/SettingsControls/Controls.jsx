@@ -27,7 +27,7 @@ export function HintLayer({ className, children }) {
     shownFor.current = el;
     const r = el.getBoundingClientRect();
     const half = Math.min(320, window.innerWidth - 16) / 2; // the bubble is at most 320 px wide: keep it on screen
-    const below = r.top < 44; // no room above: show it under the "i"
+    const below = r.top < 64; // no room above for two lines: show it under the "i"
     setTip({ text: el.dataset.hint, below, left: Math.max(8 + half, Math.min(window.innerWidth - 8 - half, r.left + r.width / 2)), top: below ? r.bottom + 6 : r.top - 6 });
   };
 
