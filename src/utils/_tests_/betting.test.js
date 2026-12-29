@@ -394,6 +394,10 @@ describe("what the pickers say", () => {
     expect(bettingNote(MATCH, STRATEGIES["basic-dev"], "off")).toContain("shows with Coach on");
     expect(bettingNote(preset("flat"), STRATEGIES.basic, "check")).toContain("shows with Coach on");
     expect(bettingNote(preset("flat"), STRATEGIES.basic, "coach")).not.toContain("Coach");
+    // Bet suggestions off: the bets alone, and that they are off, whatever Strategy help says
+    expect(bettingNote(MATCH, STRATEGIES["basic-dev"], "coach", false)).toBe("Your strategy's own bet for the true count. Bet suggestions are off.");
+    expect(bettingNote(MATCH, STRATEGIES.basic, "coach", false)).toBe("Your strategy sets no bet. Bet suggestions are off.");
+    expect(bettingNote(preset("flat"), STRATEGIES.basic, "off", false)).toBe("$25 every round. Bet suggestions are off.");
   });
 });
 

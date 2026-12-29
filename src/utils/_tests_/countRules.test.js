@@ -392,11 +392,12 @@ describe("the editor's working copy", () => {
 
   it("says in the strategy's note whether count rules are followed", () => {
     expect(strategyNote(own(null))).toBe("Your own chart. It also makes the count plays, but squares you changed keep your move.");
-    expect(strategyNote(own("h9v3g1D"))).toBe("Your own chart. It also follows your count rules.");
+    expect(strategyNote(own("h9v3g1D"))).toBe("Your own chart. It also follows your count rules, but the standard ones skip squares you changed.");
     expect(strategyNote(own(""))).toBe("Your own chart.");
     expect(strategyNote(own("h9v3g1D", { deviations: false }))).toBe("Your own chart.");
     expect(strategyNote(STRATEGIES["basic-dev"])).toContain("bigger bets");
     expect(strategyNote(STRATEGIES["basic-dev"], false)).not.toContain("bigger bets");
+    expect(strategyNote(STRATEGIES["basic-dev"], true, false)).not.toContain("bigger bets"); // Bet suggestions off
   });
 });
 

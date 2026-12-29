@@ -182,6 +182,8 @@ describe("choosing a betting strategy", () => {
     expect(ctx.state.betting).toBeNull();
     expect(screen.getByText("1 unsaved change")).toBeTruthy();
     expect(screen.getByText(/The suggested bet shows with Coach on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: /Bet suggestions/ })); // the note reads the draft's switch
+    expect(screen.getByText(/Bet suggestions are off\.$/)).toBeTruthy();
     await press("Save changes");
     expect(settingsSaves().at(-1).bettingId).toBe(ID(1));
     expect(ctx.state.betting.name).toBe("Alpha");

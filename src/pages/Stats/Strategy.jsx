@@ -48,8 +48,8 @@ export default function Strategy({ scope, preset }) {
 
   return (
     <>
-      <StrategyPicker value={settings.strategyId} bettingId={settings.bettingId} onPick={(strategyId) => pick({ strategyId })} />
-      <BettingPicker value={settings.bettingId} strategyId={settings.strategyId} help={settings.strategyHelp} onPick={(bettingId) => pick({ bettingId })} />
+      <StrategyPicker value={settings.strategyId} bettingId={settings.bettingId} suggest={settings.suggestBets} onPick={(strategyId) => pick({ strategyId })} />
+      <BettingPicker value={settings.bettingId} strategyId={settings.strategyId} help={settings.strategyHelp} suggest={settings.suggestBets} onPick={(bettingId) => pick({ bettingId })} />
       <p className="note">{HOUSE_EDGE_NOTE}</p>
       {failed && <p className="st-err" role="alert">{failed}</p>}
       <Loadable load={load} isEmpty={({ stats }) => !stats.rounds}>

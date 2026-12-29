@@ -281,8 +281,8 @@ export default function Settings() {
               return <Radio key={value} checked={draft.moveHint === value} aria-disabled={off || undefined} data-pick-hint={value} onClick={() => !off && edit({ moveHint: value })}><span>{label}</span></Radio>;
             })}
           </Row>
-          <StrategyPicker value={draft.strategyId} bettingId={draft.bettingId} onPick={(strategyId) => edit({ strategyId })} />
-          <BettingPicker value={draft.bettingId} strategyId={draft.strategyId} help={draft.strategyHelp} onPick={(bettingId) => edit({ bettingId })} />
+          <StrategyPicker value={draft.strategyId} bettingId={draft.bettingId} suggest={draft.suggestBets} onPick={(strategyId) => edit({ strategyId })} />
+          <BettingPicker value={draft.bettingId} strategyId={draft.strategyId} help={draft.strategyHelp} suggest={draft.suggestBets} onPick={(bettingId) => edit({ bettingId })} />
           {flag("suggestBets")}
           <Switch id="showOdds" label={text("showOdds").label} hint={text("showOdds").hint} note={oddsNote(draft.showOdds)} checked={draft.showOdds} onChange={(v) => edit({ showOdds: v })} />
           <div className="pc-only">{flag("showKeyHints")}</div>

@@ -158,10 +158,11 @@ const STRATEGY_NOTES = {
 };
 // Basic + deviations' own bets count only while the betting strategy is its own (`matching`).
 const RAMP_NOTE = " With Coach on, it also suggests bigger bets as the count rises.";
-// A strategy that is not built in is the player's own chart.
-export const strategyNote = ({ id, deviations, countRules }, matching = true) => {
-  if (STRATEGY_NOTES[id]) return `${STRATEGY_NOTES[id]}${id === "basic-dev" && matching ? RAMP_NOTE : ""}`;
-  const counts = countRules == null ? " It also makes the count plays, but squares you changed keep your move." : countRules && " It also follows your count rules."; // "" = none
+// A strategy that is not built in is the player's own chart. `suggest` is the Bet suggestions switch: off, no bet is claimed.
+export const strategyNote = ({ id, deviations, countRules }, matching = true, suggest = true) => {
+  if (STRATEGY_NOTES[id]) return `${STRATEGY_NOTES[id]}${id === "basic-dev" && matching && suggest ? RAMP_NOTE : ""}`;
+  const counts = countRules == null ? " It also makes the count plays, but squares you changed keep your move."
+    : countRules && " It also follows your count rules, but the standard ones skip squares you changed."; // "" = none
   return `Your own chart.${deviations ? counts : ""}`;
 };
 
@@ -186,12 +187,14 @@ function planNote({ unit, maxBet, steps, onWin, onLoss, atEnd, count }) {
   ].filter(Boolean).join(" ");
 }
 // What the chosen betting strategy bets. `plan` is matchOf's or a saved or preset plan, `strategy` the playing one; `help` (the Strategy help setting; left out by the
-// simulator, which needs none) adds that only Coach shows the suggestion.
-export function bettingNote(plan, strategy, help) {
+// simulator, which needs none) adds that only Coach shows the suggestion. `suggest` off (Bet suggestions): the bets alone, and that it is off.
+export function bettingNote(plan, strategy, help, suggest = true) {
   const matching = plan.id === "strategy";
-  const words = matching
-    ? (strategy.betRamp ? "Suggests your strategy's own bet for the true count." : "Your strategy sets no bet, so none is suggested.")
-    : PRESET_NOTES[plan.id]?.() ?? planNote(plan);
+  const own = strategy.betRamp
+    ? `${suggest ? "Suggests your" : "Your"} strategy's own bet for the true count.`
+    : `Your strategy sets no bet${suggest ? ", so none is suggested" : ""}.`;
+  const words = matching ? own : PRESET_NOTES[plan.id]?.() ?? planNote(plan);
+  if (!suggest) return `${words} Bet suggestions are off.`;
   return help && help !== "coach" && (!matching || strategy.betRamp) ? `${words} The suggested bet shows with Coach on.` : words;
 }
 
