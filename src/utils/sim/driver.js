@@ -7,6 +7,7 @@ import { GamePhases } from "../constants/gamePhases";
 import { HandResult } from "../constants/handResult";
 import { gameReducer, initialGameState, nextAutoAction } from "../gameReducer";
 import { suggestedBet } from "../strategy/advice";
+import { nextStep, planBet, smallestBet } from "../strategy/betting";
 import { recommend, recommendOffer } from "../strategy/recommend";
 import { MAX_BET } from "./params";
 
@@ -22,8 +23,9 @@ function shoeSeed(seed, k) {
   return h ^ (h >>> 16);
 }
 
-// The smallest bet the run ever makes: the ramp's smallest that is not 0, else the flat bet.
-export function minimumBet({ bet, strategy: { betRamp } }) {
+// The smallest bet the run ever makes: the betting plan's or the ramp's smallest that is not 0, else the flat bet.
+export function minimumBet({ bet, betting, strategy: { betRamp } }) {
+  if (betting) return smallestBet(betting) ?? bet;
   if (!betRamp) return bet;
   const [unit, units] = betRamp.split(":");
   const bets = units.split(",").map((n) => Number(n) * Number(unit)).filter((n) => n > 0);
@@ -36,8 +38,8 @@ export function minimumBet({ bet, strategy: { betRamp } }) {
 // `full` (and `differences`) is the same run on endless money for all `rounds`, which the expected value is made from. One table plays
 // both until the bankroll first gets in the way of a bet or a move; from that round on the endless one is a table of its own.
 export function playRun(params, { basic, onRound } = {}) {
-  const { rules, spots, rounds, bankroll, seed, strategy } = params;
-  const counted = !!(strategy.deviations || strategy.betRamp); // only these read the true count
+  const { rules, spots, rounds, bankroll, seed, strategy, betting = null } = params;
+  const counted = !!(strategy.deviations || strategy.betRamp || betting?.count); // only these read the true count
   const own = { chart: strategy.chart, deviations: false };
   const base = { chart: basic, deviations: false };
   const differences = new Map(); // "cell move basicMove" -> times
@@ -98,7 +100,7 @@ export function playRun(params, { basic, onRound } = {}) {
 
   // One round with `balance` to stake, from the table as it stands to the table cleared.
   function playOne(balance) {
-    const wanted = strategy.betRamp ? suggestedBet(strategy.betRamp, trueCount()) : params.bet;
+    const wanted = betting ? planBet(betting, s.betStep, trueCount()) : strategy.betRamp ? suggestedBet(strategy.betRamp, trueCount()) : params.bet;
     const satOut = wanted === 0; // dealt, so the count moves, but with no money and not counted
     const bet = satOut ? minBet : Math.min(wanted, MAX_BET, Math.floor(Math.round(balance * 100) / spots) / 100);
     const money = satOut ? Infinity : balance;
@@ -121,7 +123,8 @@ export function playRun(params, { basic, onRound } = {}) {
     s = gameReducer(s, { type: "END_ROUND", shoe: s.cutCardFound ? refill() : undefined, credits: 0 });
     // The table is clear, so no seen card can be counted again (runningCount stays). The reducer searches these for every card:
     // kept for a whole shoe, that was half of a run.
-    s = { ...s, seenIds: [], seenValues: [] };
+    // The plan's step, which FINISH_RESULTS would move: kept in `s`, so it goes with its table (a round sat out nets 0, so it stays).
+    s = { ...s, seenIds: [], seenValues: [], betStep: nextStep(betting, s.betStep, round.net) };
     return round;
   }
 

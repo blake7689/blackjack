@@ -3,10 +3,11 @@ import "../../components/SettingsControls/Dialog.css"; // .btn
 import { useGameState } from "../../hooks/useGame";
 import { useSavedRuns } from "../../hooks/useSavedRuns";
 import { useSimRun } from "../../hooks/useSimRun";
-import { useStrategies } from "../../hooks/useStrategies";
-import { strategyNote } from "../../utils/ruleCatalog";
+import { useBetting, useStrategies } from "../../hooks/useStrategies";
+import { APP_SETTINGS, bettingNote, strategyNote } from "../../utils/ruleCatalog";
 import { RULE_PRESETS } from "../../utils/rulePresets";
 import { cleanParams } from "../../utils/sim/params";
+import { MATCH } from "../../utils/strategy/betting";
 import { defaultName, LENGTHS } from "../../utils/sim/view";
 import SavedRuns from "./SavedRuns";
 import SimResults from "./SimResults";
@@ -47,15 +48,17 @@ function SaveRun({ done, busy, save }) {
 export default function Simulator({ scope }) {
   const { settings } = useGameState();
   const { all } = useStrategies();
+  const { all: plans } = useBetting();
   const saved = useSavedRuns();
   const { running, progress, done, error, start, cancel } = useSimRun();
   const [form, setForm] = useState(() => ({
-    strategyId: settings.strategyId, preset: "", decks: "", spots: "1", rounds: String(LENGTHS[0][0]), bankroll: "1000", bet: String(DEFAULT_BET), seed: randomSeed(),
+    strategyId: settings.strategyId, bettingId: settings.bettingId, preset: "", decks: "", spots: "1", rounds: String(LENGTHS[0][0]), bankroll: "1000", bet: String(DEFAULT_BET), seed: randomSeed(),
   }));
   const [invalid, setInvalid] = useState(false);
   const runButton = useRef(null);
 
   const strategy = all.find((s) => s.id === form.strategyId) ?? all[0];
+  const betting = plans.find((p) => p.id === form.bettingId) ?? null; // null: match the strategy (#252)
   const rules = form.preset ? RULE_PRESETS[form.preset] : settings;
   const decks = form.decks || String(rules.deckCount); // follows the rules until picked
   const field = (key) => ({ id: `sim-${key}`, value: form[key], onChange: (e) => setForm((f) => ({ ...f, [key]: e.target.value })) });
@@ -65,7 +68,7 @@ export default function Simulator({ scope }) {
     if (running) return;
     const params = cleanParams({
       v: 1, rules: { ...rules, deckCount: Number(decks) }, spots: Number(form.spots), rounds: Number(form.rounds), bankroll: Number(form.bankroll),
-      bet: strategy.betRamp ? DEFAULT_BET : Number(form.bet), seed: form.seed.trim() ? Number(form.seed) : NaN, strategy,
+      bet: betting || strategy.betRamp ? DEFAULT_BET : Number(form.bet), seed: form.seed.trim() ? Number(form.seed) : NaN, strategy, betting,
     });
     setInvalid(!params);
     if (params) start(params);
@@ -90,7 +93,14 @@ export default function Simulator({ scope }) {
           <select {...field("strategyId")} value={strategy.id} aria-describedby="sim-strategy-note">
             {all.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
-          <p className="note" id="sim-strategy-note">{strategyNote(strategy)}</p>
+          <p className="note" id="sim-strategy-note">{strategyNote(strategy, !betting)}</p>
+        </div>
+        <div className="wide">
+          <label htmlFor="sim-bettingId">{APP_SETTINGS.bettingId.label}</label>
+          <select {...field("bettingId")} value={betting?.id ?? MATCH.id} aria-describedby={betting ? "sim-betting-note" : undefined}>
+            {[MATCH, ...plans].map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+          </select>
+          {betting && <p className="note" id="sim-betting-note">{bettingNote(betting, strategy)}</p>}
         </div>
         <div className="wide">
           <label htmlFor="sim-preset">Rules to play</label>
@@ -122,7 +132,7 @@ export default function Simulator({ scope }) {
           <label htmlFor="sim-bankroll">Bankroll</label>
           <input {...field("bankroll")} inputMode="decimal" autoComplete="off" />
         </div>
-        {strategy.betRamp ? <p className="note">Bets follow the strategy&apos;s bet ramp.</p> : (
+        {betting || strategy.betRamp ? <p className="note">{betting ? "Bets follow the betting strategy." : "Bets follow the strategy's bet ramp."}</p> : (
           <div>
             <label htmlFor="sim-bet">Bet</label>
             <input {...field("bet")} inputMode="decimal" autoComplete="off" />
@@ -130,7 +140,8 @@ export default function Simulator({ scope }) {
         )}
         <div className="wide">
           <label htmlFor="sim-seed">Seed</label>
-          <input {...field("seed")} inputMode="numeric" autoComplete="off" />
+          <input {...field("seed")} inputMode="numeric" autoComplete="off" aria-describedby="sim-seed-note" />
+          <p className="note" id="sim-seed-note">The same seed and rules deal the same shoes, so runs can be compared.</p>
         </div>
         <div className="sim-act wide">
           <button ref={runButton} type="submit" className="btn primary" aria-disabled={running || undefined}>Run</button>

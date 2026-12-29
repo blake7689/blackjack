@@ -1,0 +1,706 @@
+// Betting strategies and own count rules on the pages (#252 group 5), end to end in jsdom: the real GameProvider, StrategyProvider, api.js,
+// /stats and Settings; only fetch (and the simulator's Worker) is fake.
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
+import Settings from "../pages/Settings";
+import Stats from "../pages/Stats/Stats";
+import { GameProvider } from "../providers/GameProvider";
+import { PlayerContext } from "../context/PlayerContext";
+import { useGameState } from "../hooks/useGame";
+import { useBetting } from "../hooks/useStrategies";
+import { logoutPlayer } from "../utils/playerEngine";
+import { initialGameState } from "../utils/gameReducer";
+import { basicChart } from "../utils/strategy/charts";
+import { STANDARD_RULES } from "../utils/strategy/deviations";
+import { PRESETS } from "../utils/strategy/betting";
+import { HOUSE_EDGE_NOTE } from "../utils/ruleCatalog";
+import { setCurrency } from "../utils/money";
+import { simulate } from "../utils/sim/simulate";
+import { fakePlayer, NavButtons } from "./testUtils";
+
+vi.setConfig({ testTimeout: 20_000 });
+
+const CLASH = "Your account changed at the same time; try again.";
+const LIMIT = "You can save at most 20 betting strategies.";
+const ID = (n) => `0f8fad5b-d9cb-469f-a165-7086772896${String(n).padStart(2, "0")}`;
+const plan = (n, name, patch) => ({ id: ID(n), name, unit: 10, maxBet: 100, steps: "1,2,4", onWin: "next", onLoss: "first", atEnd: "first", count: null, updatedAt: "2026-12-28T10:00:00Z", ...patch });
+const CHART = basicChart(initialGameState.settings);
+const strat = (patch) => ({ id: ID(50), name: "Counter", chart: CHART, deviations: true, betRamp: null, countRules: null, ...patch });
+
+const reply = (status, body) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) });
+const ok = (body) => () => reply(200, body);
+const no = (status, message) => () => reply(status, { message });
+const offline = () => Promise.reject(new TypeError("Failed to fetch"));
+const deferred = () => { let resolve; const promise = new Promise((a) => { resolve = a; }); return { promise, resolve }; };
+
+let server; // one handler per kind of request
+let sent; // { method, path, body }
+let workers;
+class FakeWorker {
+  constructor() { workers.push(this); }
+  postMessage(job) { this.job = structuredClone(job); }
+  terminate() {}
+  run() { const out = []; simulate(this.job, (m) => out.push(m)); act(() => out.forEach((data) => this.onmessage({ data }))); }
+}
+const of = (method, path = /^\/betting/) => sent.filter((r) => r.method === method && path.test(r.path));
+const settingsSaves = () => of("PUT", /settings/).map((r) => r.body);
+const lists = () => of("GET", /^\/betting-strategies$/).length;
+
+beforeEach(() => {
+  sent = [];
+  workers = [];
+  setCurrency("USD");
+  sessionStorage.setItem("bj.token", "token"); // signed in: settings are saved
+  server = {
+    settings: ok({}), saveSettings: ok({}),
+    strategies: ok([]), putStrategy: ok({}), delStrategy: () => reply(204),
+    plans: ok([]), put: ok({}), del: () => reply(204),
+    stats: ok({ rounds: 0, daily: [] }), rounds: ok({ items: [], nextBefore: null }), runs: ok([]),
+  };
+  vi.stubGlobal("Worker", FakeWorker);
+  vi.stubGlobal("fetch", vi.fn(async (url, { method, body }) => {
+    const path = new URL(url, "http://api.test").pathname.replace(/^.*\/player\/me/, "");
+    sent.push({ method, path, body: body && JSON.parse(body) });
+    if (path === "/settings") return (method === "GET" ? server.settings : server.saveSettings)();
+    if (path === "/strategies") return server.strategies();
+    if (path.startsWith("/strategies/")) return (method === "PUT" ? server.putStrategy : server.delStrategy)();
+    if (path === "/betting-strategies") return server.plans();
+    if (path.startsWith("/betting-strategies/")) return (method === "PUT" ? server.put : server.del)();
+    if (path === "/simruns") return server.runs();
+    return (path.endsWith("stats") ? server.stats : server.rounds)();
+  }));
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+});
+
+const flush = () => act(async () => { for (let i = 0; i < 80; i++) await Promise.resolve(); });
+const tick = async (ms) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+
+async function mount({ path = "/stats#strategy" } = {}) {
+  const ctx = {};
+  const player = fakePlayer({ player: { userName: "alice", email: "a@example.com", firstName: "", lastName: "" }, getShoeKey: () => "key" });
+  const Probe = () => { ctx.state = useGameState(); ctx.betting = useBetting(); ctx.nav = useNavigate(); return null; };
+  const ui = () => (
+    <MemoryRouter initialEntries={[path]}>
+      <PlayerContext.Provider value={{ ...player }}>
+        <GameProvider>
+          <Probe />
+          <NavButtons />
+          <Routes><Route path="/stats" element={<Stats />} /><Route path="/settings" element={<Settings />} /><Route path="*" element={null} /></Routes>
+        </GameProvider>
+      </PlayerContext.Provider>
+    </MemoryRouter>
+  );
+  const view = render(ui());
+  await flush();
+  ctx.signOut = async () => { player.player = null; view.rerender(ui()); await flush(); };
+  ctx.signIn = async (userName = "bob") => { player.player = { userName, email: "b@example.com", firstName: "", lastName: "" }; view.rerender(ui()); await flush(); };
+  ctx.go = async (to) => { act(() => ctx.nav(to)); await flush(); };
+  ctx.unmount = view.unmount;
+  return ctx;
+}
+
+const editor = () => screen.queryByRole("group", { name: "Betting strategy editor" });
+const inEditor = () => within(editor());
+const button = (name) => screen.getByRole("button", { name });
+const press = async (name) => { fireEvent.click(button(name)); await flush(); };
+const pressIn = async (name) => { fireEvent.click(inEditor().getByRole("button", { name })); await flush(); };
+const field = (label) => inEditor().getByLabelText(label);
+const type = (label, value) => fireEvent.change(field(label), { target: { value } });
+const names = () => [...document.querySelectorAll("[data-betting] > span")].map((s) => s.textContent);
+const picker = () => screen.getByRole("radiogroup", { name: "Betting strategy" });
+const picked = () => within(picker()).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
+const choose = async (name) => { fireEvent.click(within(picker()).getByRole("radio", { name })); await flush(); };
+const options = () => within(picker()).getAllByRole("radio").map((r) => r.textContent);
+const dialog = (name) => screen.queryByRole("dialog", name && { name });
+const inDialog = async (name) => { fireEvent.click(within(dialog()).getByRole("button", { name })); await flush(); };
+const alerts = () => screen.queryAllByRole("alert").map((a) => a.textContent).join(" ");
+const unload = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+const savable = () => inEditor().getByRole("button", { name: "Save" }).getAttribute("aria-disabled") === "false";
+const PRESET_NAMES = PRESETS.map((p) => p.name);
+
+describe("choosing a betting strategy", () => {
+  it("offers Match my strategy, the five presets and the saved ones by name, and saves the pick at once", async () => {
+    server.plans = ok([plan(2, "Zed"), plan(1, "Alpha")]);
+    const ctx = await mount();
+    expect(options()).toEqual(["Match my strategy", ...PRESET_NAMES, "Alpha", "Zed"]);
+    expect(picked()).toEqual(["Match my strategy"]);
+    expect(ctx.state.betting).toBeNull();
+    expect(screen.getByText(HOUSE_EDGE_NOTE)).toBeTruthy();
+
+    await choose("Martingale");
+    expect(settingsSaves().at(-1).bettingId).toBe("martingale");
+    expect(ctx.state.betting).toBe(PRESETS[2]);
+    expect(screen.getByText(/doubled after each loss/)).toBeTruthy();
+    await choose("Zed");
+    expect(settingsSaves().at(-1).bettingId).toBe(ID(2));
+    expect(ctx.state.betting).toMatchObject({ name: "Zed", unit: 10 });
+    await choose("Match my strategy");
+    expect(ctx.state.betting).toBeNull();
+  });
+
+  it("an id with no strategy behind it shows and plays Match my strategy, and stays saved", async () => {
+    server.settings = ok({ v: 5, bettingId: ID(9) });
+    const ctx = await mount();
+    expect(picked()).toEqual(["Match my strategy"]);
+    expect(ctx.state.betting).toBeNull();
+    expect(ctx.state.settings.bettingId).toBe(ID(9));
+    expect(settingsSaves()).toEqual([]);
+  });
+
+  it("applies a saved choice once the list arrives, and says while it can't load, trying again", async () => {
+    vi.useFakeTimers();
+    server.settings = ok({ v: 5, bettingId: ID(1) });
+    server.plans = no(404, "Not found."); // an API from before the feature
+    const ctx = await mount();
+    expect(screen.getByText("Couldn't load your betting strategies. Trying again.")).toBeTruthy();
+    expect(picked()).toEqual(["Match my strategy"]);
+    server.plans = ok([plan(1, "Alpha")]);
+    await tick(1000);
+    expect(lists()).toBe(2);
+    expect(picked()).toEqual(["Alpha"]);
+    expect(ctx.state.betting.name).toBe("Alpha");
+  });
+
+  it("is a draft in Settings, saved with Save", async () => {
+    server.plans = ok([plan(1, "Alpha")]);
+    const ctx = await mount({ path: "/settings#play" });
+    await choose("Alpha");
+    expect(settingsSaves()).toEqual([]);
+    expect(ctx.state.betting).toBeNull();
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    expect(screen.getByText(/The suggested bet shows with Coach on/)).toBeTruthy();
+    await press("Save changes");
+    expect(settingsSaves().at(-1).bettingId).toBe(ID(1));
+    expect(ctx.state.betting.name).toBe("Alpha");
+  });
+});
+
+describe("the betting strategy editor", () => {
+  it("creates one from the form, sends exactly the plan, and lists it in the picker", async () => {
+    await mount();
+    expect(screen.getByText("No betting strategies of your own yet")).toBeTruthy();
+    await press("New betting strategy");
+    expect(document.activeElement.textContent).toBe("Betting strategy editor");
+    expect([field("Name").value, field("Unit").value, field("Maximum bet per spot").value]).toEqual(["My betting", "25", "200"]);
+    type("Name", "  Ladder  ");
+    type("Unit", "5");
+    type("Maximum bet per spot", "60");
+    type("Bet steps, in units (such as 1,3,2,6)", "1, 2, 3");
+    type("After a win", "back");
+    type("After a loss", "next");
+    type("Next, from the last step", "stay");
+    fireEvent.click(inEditor().getByRole("switch", { name: /Bet by the true count/ }));
+    type("Times the bet at true count 1 or less", "0");
+    await pressIn("Save");
+    const [put] = of("PUT");
+    expect(put.path).toMatch(/^\/betting-strategies\/[0-9a-f-]{36}$/);
+    expect(put.body).toEqual({ name: "Ladder", unit: 5, maxBet: 60, steps: "1,2,3", onWin: "back", onLoss: "next", atEnd: "stay", count: "0,1,2,4,8" });
+    expect(names()).toEqual(["Ladder"]);
+    expect(options()).toContain("Ladder");
+    expect(inEditor().getByRole("status").textContent).toBe("Saved");
+    expect(savable()).toBe(false);
+    fireEvent.click(inEditor().getByRole("switch", { name: /Bet by the true count/ }));
+    await pressIn("Save");
+    expect(of("PUT")[1].body.count).toBeNull();
+    expect(of("PUT")[1].path).toBe(put.path);
+  });
+
+  it("says what is wrong in each field, and sends nothing until it is right", async () => {
+    await mount();
+    await press("New betting strategy");
+    for (const [label, value, words] of [
+      ["Unit", "0", "A whole number from 1 to 99999."],
+      ["Maximum bet per spot", "4", "A whole number, from the unit up to 1,000,000."],
+      ["Bet steps, in units (such as 1,3,2,6)", "1;2", "1 to 10 whole numbers from 1 to 999, with commas between them."],
+      ["Name", " ", "Give the betting strategy a name."],
+    ]) {
+      const before = field(label).value;
+      type(label, value);
+      expect(screen.getByText(words), label).toBeTruthy();
+      expect(field(label).getAttribute("aria-invalid")).toBe("true");
+      expect(field(label).getAttribute("aria-describedby")).toBeTruthy();
+      await pressIn("Save");
+      type(label, before);
+      expect(screen.queryByText(words)).toBeNull();
+    }
+    fireEvent.click(inEditor().getByRole("switch", { name: /Bet by the true count/ }));
+    type("Times the bet at true count 3", "1000");
+    expect(screen.getByText("Each count takes a whole number from 0 to 999.")).toBeTruthy();
+    await pressIn("Save");
+    expect(of("PUT")).toEqual([]);
+    expect(field("Name").maxLength).toBe(40);
+  });
+
+  it("opens a saved one as stored, duplicates it under a new id, and asks before unsaved edits go", async () => {
+    server.plans = ok([plan(1, "Alpha", { count: "0,1,2,3,4", onWin: "stay" }), plan(2, "Beta")]);
+    await mount();
+    await press("Edit Alpha");
+    expect([field("Unit").value, field("After a win").value, field("Times the bet at true count 5 or more").value]).toEqual(["10", "stay", "4"]);
+    expect(savable()).toBe(false);
+    type("Unit", "20");
+    expect(unload()).toBe(true);
+    expect(screen.getByRole("button", { name: /^Strategy.*unsaved changes/, expanded: true })).toBeTruthy();
+    await press("Edit Beta");
+    expect(dialog("Discard your changes?")).toBeTruthy();
+    expect(dialog().textContent).toContain("This betting strategy has changes that aren't saved.");
+    await inDialog("Keep editing");
+    expect(field("Unit").value).toBe("20");
+    await pressIn("Close");
+    await inDialog("Discard");
+    expect(editor()).toBeNull();
+    expect(unload()).toBe(false);
+    expect(document.activeElement).toBe(button("New betting strategy"));
+
+    await press("Edit Alpha");
+    await pressIn("Duplicate");
+    expect(field("Name").value).toBe("Alpha copy");
+    await pressIn("Save");
+    expect(of("PUT")[0].path).not.toContain(ID(1));
+    expect(of("PUT")[0].body).toMatchObject({ name: "Alpha copy", unit: 10, count: "0,1,2,3,4" });
+    expect(names()).toEqual(["Alpha", "Alpha copy", "Beta"]);
+  });
+
+  it("deletes after asking; deleting the chosen one goes back to Match my strategy", async () => {
+    server.settings = ok({ v: 5, bettingId: ID(1) });
+    server.plans = ok([plan(1, "Alpha"), plan(2, "Beta")]);
+    const ctx = await mount();
+    expect(ctx.state.betting.name).toBe("Alpha");
+    await press("Edit Alpha");
+    await pressIn("Delete");
+    expect(dialog("Delete betting strategy?").textContent).toContain('"Alpha" will be removed');
+    await inDialog("Delete betting strategy");
+    expect(of("DELETE").map((r) => r.path)).toEqual([`/betting-strategies/${ID(1)}`]);
+    expect(names()).toEqual(["Beta"]);
+    expect(editor()).toBeNull();
+    expect(settingsSaves().at(-1).bettingId).toBe("strategy");
+    expect(picked()).toEqual(["Match my strategy"]);
+    expect(ctx.state.betting).toBeNull();
+    // one not chosen: no setting change
+    const saves = settingsSaves().length;
+    server.del = no(404, "Not found."); // already gone: the same as deleted
+    await press("Edit Beta");
+    await pressIn("Delete");
+    await inDialog("Delete betting strategy");
+    expect(names()).toEqual([]);
+    expect(settingsSaves()).toHaveLength(saves);
+  });
+
+  it.each([
+    [no(409, LIMIT), LIMIT, 1],
+    [no(400, "Max bet can't be less than the unit."), "Max bet can't be less than the unit.", 1],
+    [no(404, "Not found."), "This betting strategy can't be saved to your account. Use Duplicate to save a copy.", 1],
+    [no(429, "Too many requests. Try again later."), "Too many requests. Wait a moment, then try again.", 1],
+    [no(500, "An unexpected error occurred."), "Couldn't save the betting strategy. Try again.", 1],
+    [offline, "No connection, so this wasn't saved. Try again.", 1],
+  ])("keeps the edits and says why a save was refused (%#)", async (put, words, times) => {
+    server.put = put;
+    await mount();
+    await press("New betting strategy");
+    await pressIn("Save");
+    expect(inEditor().getByRole("alert").textContent).toBe(words);
+    expect(field("Name").value).toBe("My betting");
+    expect(names()).toEqual([]);
+    expect(of("PUT")).toHaveLength(times);
+  });
+
+  it("sends a save that clashed again, twice at most", async () => {
+    vi.useFakeTimers();
+    let clashes = 1;
+    server.put = () => (clashes-- > 0 ? no(409, CLASH)() : reply(200, {}));
+    await mount();
+    await press("New betting strategy");
+    await pressIn("Save");
+    await tick(500);
+    expect(of("PUT")).toHaveLength(2);
+    expect(names()).toEqual(["My betting"]);
+    server.put = no(409, CLASH);
+    type("Unit", "30");
+    await pressIn("Save");
+    await tick(500);
+    await tick(1000);
+    await tick(5000);
+    expect(of("PUT")).toHaveLength(5);
+    expect(inEditor().getByRole("alert").textContent).toBe(CLASH);
+  });
+
+  it("says a delete or a save that failed after its draft was closed", async () => {
+    const gate = deferred();
+    server.plans = ok([plan(1, "Alpha")]);
+    server.put = () => gate.promise;
+    await mount();
+    await press("Edit Alpha");
+    type("Unit", "20");
+    await pressIn("Save");
+    expect(inEditor().getByRole("button", { name: "Saving..." })).toBeTruthy();
+    await pressIn("Close");
+    await inDialog("Discard");
+    await act(async () => gate.resolve(reply(500, { message: "boom" })));
+    await flush();
+    expect(alerts()).toContain('Changes to "Alpha" didn\'t go through. Couldn\'t save the betting strategy. Try again.');
+    await press("Dismiss");
+    expect(alerts()).toBe("");
+  });
+
+  it("drops an answer that lands after sign-out: nothing of one account reaches the next", async () => {
+    server.settings = ok({ v: 5, bettingId: ID(1) });
+    server.plans = ok([plan(1, "Alpha")]);
+    const gate = deferred();
+    const ctx = await mount();
+    await press("New betting strategy");
+    server.put = () => gate.promise;
+    await pressIn("Save");
+    const del = deferred();
+    server.del = () => del.promise;
+    await press("Edit Alpha");
+    await pressIn("Delete");
+    await inDialog("Delete betting strategy");
+    await ctx.signOut();
+    expect(ctx.state.betting).toBeNull();
+    server.plans = ok([plan(3, "Bobs")]);
+    await ctx.signIn();
+    await ctx.go("/stats#strategy");
+    const saves = settingsSaves().length;
+    await act(async () => { gate.resolve(reply(200, {})); del.resolve(reply(204)); });
+    await flush();
+    expect(ctx.betting.custom.map((p) => p.name)).toEqual(["Bobs"]);
+    expect(settingsSaves()).toHaveLength(saves);
+    expect(editor()).toBeNull();
+  });
+
+  it("drops a list that arrives after sign-out, and a failed one stops retrying", async () => {
+    vi.useFakeTimers();
+    const gate = deferred();
+    server.plans = () => gate.promise;
+    const ctx = await mount();
+    await ctx.signOut();
+    await act(async () => gate.resolve(reply(200, [plan(1, "Alpha")])));
+    await flush();
+    expect(ctx.betting.custom).toEqual([]);
+    server.plans = no(500, "x");
+    await ctx.signIn();
+    await ctx.signOut();
+    const asked = lists();
+    await tick(60_000);
+    expect(lists()).toBe(asked);
+  });
+
+  it("keeps a save made while the list was still loading", async () => {
+    const gate = deferred();
+    server.plans = () => gate.promise;
+    await mount();
+    await press("New betting strategy");
+    await pressIn("Save");
+    await act(async () => gate.resolve(reply(200, [plan(1, "Alpha")])));
+    await flush();
+    expect(names()).toEqual(["Alpha", "My betting"]);
+  });
+
+  it("keeps an unsaved draft for the same account after the session expires, never for another", async () => {
+    const ctx = await mount();
+    await press("New betting strategy");
+    type("Name", "Half done");
+    await ctx.signOut();
+    await ctx.signIn("alice");
+    await ctx.go("/stats#strategy");
+    expect(field("Name").value).toBe("Half done");
+    await ctx.signOut();
+    await ctx.signIn("bob");
+    await ctx.go("/stats#strategy");
+    expect(editor()).toBeNull();
+    expect(sessionStorage.getItem("bj.bettingDraft")).toBeNull();
+  });
+
+  it("a deliberate log out asks first, then forgets the draft", async () => {
+    await mount();
+    await press("New betting strategy");
+    type("Name", "Typed");
+    await press("Nav Log out");
+    expect(dialog("Log out?").textContent).toContain("Unsaved betting changes will be lost.");
+    await press("Stay logged in");
+    await press("New strategy");
+    fireEvent.change(within(screen.getByRole("group", { name: "Strategy editor" })).getByLabelText("Name"), { target: { value: "Both" } });
+    await press("Nav Log out");
+    expect(dialog("Log out?").textContent).toContain("Unsaved strategy and betting changes will be lost.");
+    expect(sessionStorage.getItem("bj.bettingDraft")).not.toBeNull();
+    logoutPlayer();
+    expect(sessionStorage.getItem("bj.bettingDraft")).toBeNull();
+  });
+
+  it("notes on the strategy editor that its ramp is not used while another betting strategy is chosen", async () => {
+    server.settings = ok({ v: 5, bettingId: "flat" });
+    await mount();
+    await press("New strategy");
+    fireEvent.click(screen.getByRole("switch", { name: /Suggest a bet/ }));
+    expect(screen.getByText("Not used while another betting strategy is chosen.")).toBeTruthy();
+    await choose("Match my strategy");
+    expect(screen.queryByText("Not used while another betting strategy is chosen.")).toBeNull();
+  });
+});
+
+// ---- own count rules, in the chart's cell picker ----
+
+const cell = (id) => document.querySelector(`[data-cell="${id}"]`);
+const openCell = (id) => {
+  if (id[0] === "p") fireEvent.click(screen.getByRole("radio", { name: /^Pairs/ }));
+  fireEvent.click(cell(id));
+  return dialog();
+};
+const rows = () => [...dialog().querySelectorAll(".rules li span")].map((s) => s.textContent);
+const form = () => within(dialog()).queryByRole("group", { name: /count rule$/ });
+const set = (label, value) => fireEvent.change(within(form()).getByLabelText(label), { target: { value: String(value) } });
+const choices = (label) => [...within(form()).getByLabelText(label).options].map((o) => o.textContent);
+const saveStrategy = async () => { fireEvent.click(within(screen.getByRole("group", { name: "Strategy editor" })).getByRole("button", { name: "Save" })); await flush(); };
+const strategyPuts = () => of("PUT", /^\/strategies\//).map((r) => r.body);
+const said = () => dialog().querySelector('[aria-live="polite"]').textContent;
+const editing = async (patch, settings) => {
+  server.strategies = ok([strat(patch)]);
+  if (settings) server.settings = ok({ v: 5, ...settings });
+  const ctx = await mount();
+  await press("Edit Counter");
+  return ctx;
+};
+
+describe("count rules in the cell picker", () => {
+  it("adds a rule: the standard list is written out with it, marked in the cell, and saved", async () => {
+    await editing();
+    openCell("h9v3");
+    expect(rows()).toEqual([]);
+    expect(within(dialog()).getByText("No count rule of its own.")).toBeTruthy();
+    await inDialog("Add count rule");
+    expect(document.activeElement).toBe(within(form()).getByLabelText("Count"));
+    expect(choices("Move")).toEqual(["Hit", "Stand", "Double", "Surrender"]);
+    expect(choices("Count")).toHaveLength(41);
+    set("Count", -2);
+    set("Applies", "true");
+    set("Move", "stand");
+    await inDialog("Save rule");
+    expect(rows()).toEqual(["Under -2, stand"]);
+    expect(said()).toBe("Rule saved: under -2, stand");
+    expect(document.activeElement.getAttribute("aria-label")).toBe("Change rule: under -2, stand");
+    await inDialog("Done");
+    expect(cell("h9v3").dataset.count).toBe("<-2");
+    expect(cell("h9v3").getAttribute("aria-label")).toContain("Count rule: under count -2, stand");
+    await saveStrategy();
+    expect(strategyPuts()[0].countRules).toBe(`${STANDARD_RULES},h9v3b-2S`);
+  });
+
+  it("changes and removes a rule; a cancelled or unchanged one writes nothing out", async () => {
+    await editing();
+    openCell("h16v10");
+    expect(rows()).toEqual(["At +1 or more, stand"]);
+    await inDialog("Change rule: at +1 or more, stand");
+    await inDialog("Save rule"); // as it was
+    expect(within(dialog()).getByRole("button", { name: "Cancel" })).toBeTruthy();
+    await inDialog("Change rule: at +1 or more, stand");
+    set("Count", 4);
+    await inDialog("Cancel rule");
+    expect(rows()).toEqual(["At +1 or more, stand"]);
+    expect(document.activeElement.getAttribute("aria-label")).toBe("Change rule: at +1 or more, stand");
+    await inDialog("Change rule: at +1 or more, stand");
+    set("Count", 4);
+    await inDialog("Save rule");
+    expect(rows()).toEqual(["At +4 or more, stand"]);
+    await inDialog("Remove rule: at +4 or more, stand");
+    expect(rows()).toEqual([]);
+    expect(said()).toBe("Rule removed: at +4 or more, stand");
+    expect(document.activeElement).toBe(within(dialog()).getByRole("button", { name: "Add count rule" }));
+    await inDialog("Done");
+    expect(cell("h16v10").dataset.count).toBeUndefined();
+    await saveStrategy();
+    expect(strategyPuts()[0].countRules).toBe(STANDARD_RULES.split(",").filter((r) => r !== "h16v10g1S").join(","));
+  });
+
+  it("refuses a second rule for one count, stops at three a cell, and offers split for a pair", async () => {
+    await editing({ countRules: "p8v10g1S" });
+    openCell("p8v10");
+    expect(rows()).toEqual(["At +1 or more, stand"]);
+    await inDialog("Add count rule");
+    expect(choices("Move")).toEqual(["Hit", "Stand", "Double", "Split", "Surrender"]);
+    set("Count", 1);
+    await inDialog("Save rule");
+    expect(within(dialog()).getByRole("alert").textContent).toBe("There is already a rule for that count.");
+    set("Count", 2);
+    expect(within(dialog()).queryByRole("alert")).toBeNull(); // cleared by the next change
+    await inDialog("Save rule");
+    await inDialog("Add count rule");
+    set("Count", 5);
+    await inDialog("Save rule");
+    const add = within(dialog()).getByRole("button", { name: "Add count rule" });
+    expect(add.getAttribute("aria-disabled")).toBe("true");
+    expect(within(dialog()).getByText("A cell takes up to 3 count rules.")).toBeTruthy();
+    fireEvent.click(add);
+    expect(form()).toBeNull();
+    expect(within(dialog()).getByText("The first rule that fits is played.")).toBeTruthy();
+    expect(rows()).toHaveLength(3);
+  });
+
+  it("says a pair not split also follows its hard total, and why a rule is not used", async () => {
+    await editing({ countRules: "h16v10g3S,p8v10g1R" }, { surrender: "none" });
+    openCell("p8v10");
+    expect(within(dialog()).getByText("A pair you don't split also follows the rules of hard 16.")).toBeTruthy();
+    expect(rows()).toEqual(["At +1 or more, surrenderNot used: your table has no surrender."]);
+    await inDialog("Cancel");
+    openCell("pAv10");
+    expect(within(dialog()).queryByText(/also follows the rules/)).toBeNull();
+  });
+
+  it("lists none for a strategy with none, and saves an emptied list as an empty string", async () => {
+    await editing({ countRules: "h9v3g1D" });
+    openCell("h9v3");
+    await inDialog("Remove rule: at +1 or more, double");
+    await inDialog("Done");
+    await saveStrategy();
+    expect(strategyPuts()[0].countRules).toBe("");
+  });
+
+  it("shows a rule whose move this hand can't have as Hit when changed, and a cancelled new rule writes nothing", async () => {
+    await editing({ countRules: "h9v3g1P,insg5I,insg2I" });
+    // two insurance rules (only the API can hold them): the chart's note names the lowest
+    expect(screen.getByText("Insurance is not in the chart: take it at count +2 or more.")).toBeTruthy();
+    openCell("h9v3");
+    expect(rows()).toEqual(["At +1 or more, splitNot used: only a pair can be split."]);
+    await inDialog("Change rule: at +1 or more, split");
+    expect(within(form()).getByLabelText("Move").value).toBe("hit");
+    await inDialog("Cancel rule");
+    await inDialog("Add count rule");
+    await inDialog("Cancel rule");
+    expect(document.activeElement).toBe(within(dialog()).getByRole("button", { name: "Add count rule" }));
+    expect(within(dialog()).getByRole("button", { name: "Cancel" })).toBeTruthy();
+  });
+
+  it("edits the insurance rule: one only, change it or remove it", async () => {
+    await editing();
+    expect(screen.getByText("Insurance is not in the chart: take it at count +3 or more.")).toBeTruthy();
+    await press("Insurance rule");
+    expect(dialog("Insurance")).toBeTruthy();
+    expect(within(dialog()).queryByRole("radiogroup")).toBeNull();
+    expect(rows()).toEqual(["At +3 or more, take insurance"]);
+    expect(within(dialog()).queryByRole("button", { name: "Add count rule" })).toBeNull();
+    await inDialog("Change rule: at +3 or more, take insurance");
+    expect(within(form()).queryByLabelText("Move")).toBeNull();
+    expect(within(form()).queryByLabelText("Applies")).toBeNull();
+    set("Count", 5);
+    await inDialog("Save rule");
+    await inDialog("Done");
+    expect(screen.getByText("Insurance is not in the chart: take it at count +5 or more.")).toBeTruthy();
+    await press("Insurance rule");
+    await inDialog("Remove rule: at +5 or more, take insurance");
+    expect(within(dialog()).getByText("No rule: insurance is never taken.")).toBeTruthy();
+    await inDialog("Add count rule");
+    set("Count", 4);
+    await inDialog("Save rule");
+    await inDialog("Done");
+    await saveStrategy();
+    expect(strategyPuts()[0].countRules.split(",")).toContain("insg4I");
+    await press("Insurance rule");
+    await inDialog("Remove rule: at +4 or more, take insurance");
+    await inDialog("Done");
+    expect(screen.getByText("Insurance is not in the chart, and has no count rule: it is never taken.")).toBeTruthy();
+  });
+
+  it("'Reset count rules' goes back to the standard list, so the save sends none", async () => {
+    await editing({ countRules: "h9v3g1D" });
+    await press("Reset count rules");
+    expect(dialog("Reset the count rules?").textContent).toContain("22 standard ones, insurance included");
+    await inDialog("Keep my rules");
+    expect(cell("h9v3").dataset.count).toBe("+1");
+    await press("Reset count rules");
+    await inDialog("Reset rules");
+    expect(screen.queryByRole("button", { name: "Reset count rules" })).toBeNull();
+    expect(document.activeElement).toBe(button("Reset chart"));
+    await saveStrategy();
+    expect("countRules" in strategyPuts()[0]).toBe(false);
+  });
+
+  it("'Reset chart' keeps the player's count rules, and says so", async () => {
+    await editing({ countRules: "h9v3g1D", chart: `S${CHART.slice(1)}` });
+    await press("Reset chart");
+    expect(dialog().textContent).toContain("Your count rules stay.");
+    await inDialog("Reset chart");
+    await saveStrategy();
+    expect(strategyPuts()[0]).toMatchObject({ chart: CHART, countRules: "h9v3g1D" });
+  });
+
+  it("offers no rules while the strategy's deviations are off, and keeps them", async () => {
+    await editing({ deviations: false, countRules: "h9v3g1D" });
+    openCell("h9v3");
+    expect(within(dialog()).getByText(/Count rules are off for this strategy/)).toBeTruthy();
+    expect(within(dialog()).queryByRole("button", { name: "Add count rule" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Insurance rule" })).toBeNull();
+    fireEvent.click(within(dialog()).getByRole("radio", { name: "Stand" }));
+    await flush();
+    await saveStrategy();
+    expect(strategyPuts()[0]).toMatchObject({ deviations: false, countRules: "h9v3g1D" });
+  });
+
+  it("a saved strategy keeps its rules through an unrelated edit", async () => {
+    await editing({ countRules: "h9v3g1D,insg4I" });
+    fireEvent.change(within(screen.getByRole("group", { name: "Strategy editor" })).getByLabelText("Name"), { target: { value: "Renamed" } });
+    await saveStrategy();
+    expect(strategyPuts()[0]).toMatchObject({ name: "Renamed", countRules: "h9v3g1D,insg4I" });
+  });
+});
+
+// ---- the simulator ----
+
+describe("the simulator", () => {
+  const simField = (label) => screen.getByLabelText(label);
+  const figs = () => [...document.querySelectorAll(".sim-res .figs tr")].map((tr) => [...tr.children].map((c) => c.textContent));
+
+  it("offers the betting strategies, starts on the chosen one, and compares it with basic strategy at a flat bet", async () => {
+    server.settings = ok({ v: 5, bettingId: "martingale" });
+    server.plans = ok([plan(1, "Alpha")]);
+    await mount({ path: "/stats" }); // the form starts from the settings the table already has
+    fireEvent.click(screen.getByRole("button", { name: /^Simulator/ }));
+    await flush();
+    const select = simField("Betting strategy");
+    expect([...select.options].map((o) => o.textContent)).toEqual(["Match my strategy", ...PRESET_NAMES, "Alpha"]);
+    expect(select.value).toBe("martingale");
+    expect(screen.getByText("Bets follow the betting strategy.")).toBeTruthy();
+    expect(screen.queryByLabelText("Bet")).toBeNull();
+    expect(screen.getByText("The same seed and rules deal the same shoes, so runs can be compared.")).toBeTruthy();
+    await press("Run");
+    workers.at(-1).run();
+    await flush();
+    expect(workers.at(-1).job.params.betting).toEqual({ name: "Martingale", unit: 25, maxBet: 800, steps: "1,2,4,8,16,32", onWin: "first", onLoss: "next", atEnd: "first", count: null });
+    expect(screen.getByText("This run beside basic strategy at a flat bet on the same shoes")).toBeTruthy();
+    expect(screen.getByText(/bets by Martingale/)).toBeTruthy();
+    expect(screen.getByText(/^Basic strategy · Martingale ·/)).toBeTruthy();
+    const average = figs().find((row) => row[0] === "Average bet");
+    expect(average[2]).toBe("$25");
+    expect(Number(average[1].replace(/[$,]/g, ""))).toBeGreaterThan(25);
+    expect(document.querySelector(".sim-res").textContent).toContain(HOUSE_EDGE_NOTE);
+  });
+
+  it("has no average bet for a plan that sat out every round", async () => {
+    server.plans = ok([plan(1, "Never", { count: "0,0,0,0,0" })]);
+    server.settings = ok({ v: 5, bettingId: ID(1) });
+    await mount({ path: "/stats" });
+    fireEvent.click(screen.getByRole("button", { name: /^Simulator/ }));
+    await flush();
+    await press("Run");
+    workers.at(-1).run();
+    await flush();
+    expect(figs().find((row) => row[0] === "Average bet")[1]).toBe("—");
+  });
+
+  it("matching the strategy asks for a bet as before, and shows no betting note", async () => {
+    await mount({ path: "/stats#simulator" });
+    expect(simField("Betting strategy").value).toBe("strategy");
+    expect(simField("Bet")).toBeTruthy();
+    await press("Run");
+    workers.at(-1).run();
+    await flush();
+    expect("betting" in workers.at(-1).job.params).toBe(false);
+    expect(document.querySelector(".sim-res").textContent).not.toContain(HOUSE_EDGE_NOTE);
+    expect(figs().some((row) => row[0] === "Average bet")).toBe(false);
+    fireEvent.change(simField("Betting strategy"), { target: { value: "count" } });
+    expect(screen.getByText(/rising with the true count/)).toBeTruthy();
+  });
+});

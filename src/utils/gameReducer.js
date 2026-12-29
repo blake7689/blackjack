@@ -7,6 +7,7 @@ import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranc
 import { cardsRemaining, shownTrueCount } from "./cards";
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { gradeDecision, STRATEGIES } from "./strategy/recommend";
+import { nextStep, nextStreak, PRESETS, samePlan } from "./strategy/betting";
 import { roundSummary } from "./strategy/roundSummary";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
 import { money } from "./money";
@@ -61,6 +62,7 @@ export const initialGameState = {
     showKeyHints: false, // the keyboard shortcut hints on the dock keys and the rack (L2-3, 900 px and wider; the keys work either way)
     strategyHelp: "off", // the tip line (#3): "coach" says the move and rings its key, "check" speaks up only after a move that differs
     strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
+    bettingId: "strategy", // the suggested bet (#252, strategy/betting.js): "strategy" = the playing strategy's ramp, a preset's id or a saved plan's GUID
     showOdds: false, // each move's chance of winning under its key and the dealer's bust chance on the tip line (#15, utils/odds)
     moveHint: "underline", // how Coach marks its move (#252): "underline" on the key, or "tipbar" for the tip line's words only
   },
@@ -102,6 +104,11 @@ export const initialGameState = {
   // end; the next DEAL, a table reset and sign-out clear them.
   answers: {},
   strategy: STRATEGIES.basic, // the active strategy record (SET_STRATEGY); SIGN_OUT puts basic back
+  // The chosen betting plan (SET_BETTING; null = none), the step it is on and the rounds won (above 0) or lost (below 0) in a row (#252): FINISH_RESULTS
+  // moves both by the round's net. Session only.
+  betting: null,
+  betStep: 0,
+  betStreak: 0,
   betTc: 0, // the shown true count the round was bet at
   betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
   // Since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it): graded choices, and settled rounds with their net money,
@@ -145,6 +152,7 @@ const ENUM_SETTINGS = {
 };
 
 const STRATEGY_ID = /^(basic(-dev)?|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/; // built-ins exact, a GUID in either case
+const BETTING_ID = new RegExp(`^(strategy|${PRESETS.map((p) => p.id).join("|")}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`);
 
 // Settings saved on the server (#36) are untrusted: keep known keys of the right type, clamp numbers into range,
 // fall back to the default (or, for an older object, the legacy rule) for anything else, and fill what's missing.
@@ -157,6 +165,7 @@ export function sanitizeSettings(saved) {
     if (typeof value !== typeof fallback) return [key, fallback];
     if (key in ENUM_SETTINGS) return [key, ENUM_SETTINGS[key].includes(value) ? value : fallback];
     if (key === "strategyId") return [key, STRATEGY_ID.test(value) ? value : fallback];
+    if (key === "bettingId") return [key, BETTING_ID.test(value) ? value : fallback];
     if (key === "chipValues") return [key, parseChipValues(value).join(",") || fallback];
     const range = SETTING_RANGES[key];
     if (!range || (key === "maxSplitHands" && value === 0)) return [key, value];
@@ -276,7 +285,9 @@ function forfeit({ phase, hands, session }) {
 
 function resetTable(state, shoe, phase) {
   const refunded = state.phase === GamePhases.PRE_DEAL && state.betCircle > 0 ? credit(state, local(state.betCircle)) : state;
-  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {}, lastRound: null, session: forfeit(state) }, true);
+  const session = forfeit(state);
+  const betStreak = session === state.session ? state.betStreak : nextStreak(state.betStreak, -1); // a forfeit is a round lost; the step stays (not settled)
+  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {}, lastRound: null, session, betStreak }, true);
 }
 
 // The player may act on a hand only on their turn, on the selected hand, while it is still in play. //
@@ -465,6 +476,9 @@ export function gameReducer(state, action) {
     case "SET_STRATEGY":
       return { ...state, strategy: action.strategy };
 
+    case "SET_BETTING": // the step belongs to the way of betting: another one starts at its first
+      return { ...state, betting: action.plan, ...(!samePlan(state.betting, action.plan) && { betStep: 0 }) };
+
     case "SIGN_OUT": // no credit event: the chips on the table leave with the player (#195); both counters are remembered outside this state, so they never restart
       return { ...initialGameState, settings: state.settings, creditSeq: state.creditSeq, shoeSeq: state.shoeSeq };
 
@@ -529,6 +543,7 @@ export function gameReducer(state, action) {
         payoutNotice: null,
         refusedPayout: 0,
         payoutNoticeOld: false,
+        ...(state.payoutNotice && { betStreak: 0 }), // a round counted as won was not paid: start the streak over
         autoDealPending: false,
         answers: {},
         lastRound: null,
@@ -668,8 +683,10 @@ export function gameReducer(state, action) {
       const { decisions, hands, dealer, strategy, settings } = state;
       const n = state.session.rounds + 1;
       const staked = stakedOn(hands);
-      const session = { ...tallied(addToSession(state.session, state), roundNet(hands)), rounds: n, last: { seq: state.creditSeq + 1, staked } };
-      return credit({ ...state, phase: GamePhases.POST_ROUND, session, lastRound: { n, decisions, hands, dealer, strategy, settings } },
+      const net = roundNet(hands);
+      const session = { ...tallied(addToSession(state.session, state), net), rounds: n, last: { seq: state.creditSeq + 1, staked } };
+      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), betStreak: nextStreak(state.betStreak, net),
+        lastRound: { n, decisions, hands, dealer, strategy, settings } },
         { kind: "settle", amount: payout, ...(round && { round }) });
     }
 

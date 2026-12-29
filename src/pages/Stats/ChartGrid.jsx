@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import ConfirmDialog from "../../components/SettingsControls/ConfirmDialog";
 import { Radio, Row } from "../../components/SettingsControls/Controls";
 import { describe } from "../../utils/strategy/advice";
-import { INSURANCE } from "../../utils/strategy/deviations";
+import { INSURANCE, rulesFor } from "../../utils/strategy/deviations";
 import { countRulesAt } from "../../utils/strategy/draft";
 import { signedCount } from "../../utils/strategy/explain";
 import CellPicker from "./CellPicker";
@@ -25,11 +25,13 @@ const title = (cell) => describe(cell, "hard ").replace(/^./, (c) => c.toUpperCa
 // What a tap on a cell does: open it (the picker), set the picked move, or put the cell back to basic.
 const TOOLS = [["open", "Open cell", "Open"], ...Object.entries(CODES).map(([code, { name }]) => [code, name]), ["reset", "Reset cell", "Reset"]];
 
-// `basic` is what the strategy started from: the outline and both resets are measured against it.
-export default function ChartGrid({ chart, basic, deviations, settings, onChange }) {
+// `basic` is what the strategy started from: the outline and both resets are measured against it. `countRules`: the player's list, null =
+// the standard one.
+export default function ChartGrid({ chart, basic, deviations, countRules, settings, onChange, onRules }) {
   const [tool, setTool] = useState("open");
   const [said, setSaid] = useState(""); // a painted cell, for a screen reader
-  const [resetting, setResetting] = useState(false);
+  const [resetting, setResetting] = useState(null); // "chart" | "rules"
+  const resetButton = useRef(null);
   const [shown, setShown] = useState("hard");
   const [at, setAt] = useState([0, 0]); // the grid's one tab stop: [row, column]
   const [asking, setAsking] = useState(null); // the cell whose picker is open
@@ -38,7 +40,12 @@ export default function ChartGrid({ chart, basic, deviations, settings, onChange
   const place = (row, column) => row.index * 10 + column;
   const differing = ({ rows: list }) => list.reduce((n, row) => n + UPS.filter((_, c) => chart[place(row, c)] !== basic[place(row, c)]).length, 0);
   const total = PARTS.reduce((n, p) => n + differing(p), 0);
-  const rulesAt = (cell, index) => countRulesAt(cell, chart[index], deviations, settings);
+  const rulesAt = (cell, index) => countRulesAt(cell, chart[index], deviations, settings, countRules);
+  // what the count does in a cell, in words. The player's own list can hold several that overlap, so say which wins.
+  const lineOf = (rules) => (rules.length
+    ? `Count rule${countRules != null && rules.length > 1 ? "s, first that fits" : ""}: ${rules.map((r) => r.text).join("; ")}` : "");
+  const custom = typeof countRules === "string";
+  const insured = rulesFor(countRules).standard.filter((r) => r.cell === INSURANCE.cell).map((r) => r.index).sort((a, b) => a - b)[0];
   const write = (index, code) => onChange(chart.slice(0, index) + code + chart.slice(index + 1));
   const tap = (cell, index) => {
     if (tool === "open") return setAsking({ cell, index });
@@ -73,8 +80,8 @@ export default function ChartGrid({ chart, basic, deviations, settings, onChange
       <ul className="ed-key" aria-label="Key">
         {Object.entries(CODES).map(([code, { short, name }]) => <li key={code} data-code={code}><b className="mv" data-short={short} aria-hidden="true" />{name}</li>)}
         <li><b className="mv ring" aria-hidden="true" />Outline: you changed it</li>
-        {deviations && <li><b>+3</b>another move at that count or more</li>}
-        {deviations && <li><b>&lt;0</b>another move under that count</li>}
+        {deviations && <li><b>+3</b>{custom ? "a count rule" : "another move"} at that count or more</li>}
+        {deviations && <li><b>&lt;0</b>{custom ? "a count rule" : "another move"} under that count</li>}
       </ul>
       <div className="ed-chart">
         <div className="chart" role="grid" aria-label={`${part.name} hands against the dealer's card`} ref={grid} onKeyDown={onKeyDown}>
@@ -94,9 +101,9 @@ export default function ChartGrid({ chart, basic, deviations, settings, onChange
                 return (
                   <div role="gridcell" key={up}>
                     <button type="button" className="cc" data-cell={cell} data-code={code} data-short={CODES[code].short} data-differs={differs || undefined} aria-haspopup={tool === "open" ? "dialog" : undefined}
-                      data-count={rules.map((r) => r.mark).join("\n") || undefined}
+                      data-count={rules.map((r) => r.mark.replace(/^<(?=-\d\d)/, "<\n")).join("\n") || undefined} /* "<-10" is wider than a cell at 320 px */
                       tabIndex={at[0] === r && at[1] === c ? 0 : -1}
-                      aria-label={`${title(cell)}: ${CODES[code].name}${differs ? `. Changed from basic (${CODES[usual].name})` : ""}${rules.length ? `. Count rule: ${rules.map((r) => r.text).join("; ")}` : ""}`}
+                      aria-label={`${title(cell)}: ${CODES[code].name}${differs ? `. Changed from basic (${CODES[usual].name})` : ""}${rules.length ? `. ${lineOf(rules)}` : ""}`}
                       onFocus={() => setAt([r, c])}
                       onClick={(e) => { e.currentTarget.focus(); tap(cell, place(row, c)); }} /* WebKit does not focus on click; the code is drawn by CSS */ />
                   </div>
@@ -119,15 +126,32 @@ export default function ChartGrid({ chart, basic, deviations, settings, onChange
         </div>
       </div>
       <span className="sr-only" aria-live="polite">{said}</span>
-      {deviations && <p className="note">Insurance is not in the chart: take it at count {signedCount(INSURANCE.index)} or more.</p>}
-      <button type="button" className="btn ed-reset" aria-disabled={!total} onClick={() => total && setResetting(true)}>Reset chart</button>
-      {resetting && (
-        <ConfirmDialog title="Reset the whole chart?" body={`Every changed cell (${total}) in Hard, Soft and Pairs goes back to basic strategy.`}
-          safe="Keep my changes" danger="Reset chart" onSafe={() => setResetting(false)} onDanger={() => { setResetting(false); onChange(basic); }} />
+      {deviations && (
+        <div className="ed-ins">
+          <p className="note">{insured === undefined ? "Insurance is not in the chart, and has no count rule: it is never taken."
+            : `Insurance is not in the chart: take it at count ${signedCount(insured)} or more.`}</p>
+          <button type="button" className="btn" aria-haspopup="dialog" onClick={(e) => { e.currentTarget.focus(); setAsking({ cell: INSURANCE.cell }); }}>Insurance rule</button>
+        </div>
+      )}
+      <div className="btn-row ed-reset">
+        <button ref={resetButton} type="button" className="btn" aria-disabled={!total} onClick={() => total && setResetting("chart")}>Reset chart</button>
+        {custom && <button type="button" className="btn" onClick={(e) => { e.currentTarget.focus(); setResetting("rules"); }}>Reset count rules</button>}
+      </div>
+      {resetting === "chart" && (
+        <ConfirmDialog title="Reset the whole chart?" body={`Every changed cell (${total}) in Hard, Soft and Pairs goes back to basic strategy.${custom ? " Your count rules stay." : ""}`}
+          safe="Keep my changes" danger="Reset chart" onSafe={() => setResetting(null)} onDanger={() => { setResetting(null); onChange(basic); }} />
+      )}
+      {resetting === "rules" && (
+        <ConfirmDialog title="Reset the count rules?" body="Your count rules are replaced by the 22 standard ones, insurance included."
+          safe="Keep my rules" danger="Reset rules" onSafe={() => setResetting(null)}
+          onDanger={() => { setResetting(null); onRules(null); resetButton.current.focus(); }} /> /* this button goes with the list */
       )}
       {asking && (
-        <CellPicker title={title(asking.cell)} code={chart[asking.index]} basic={basic[asking.index]} rules={rulesAt(asking.cell, asking.index)}
-          onClose={() => setAsking(null)} onPick={(code) => { setAsking(null); write(asking.index, code); }} />
+        <CellPicker cell={asking.cell} deviations={deviations} countRules={countRules} settings={settings} onRules={onRules} onClose={() => setAsking(null)}
+          {...(asking.cell === INSURANCE.cell ? { title: "Insurance" } : {
+            title: title(asking.cell), code: chart[asking.index], basic: basic[asking.index], line: lineOf(rulesAt(asking.cell, asking.index)),
+            onPick: (code) => { setAsking(null); write(asking.index, code); },
+          })} />
       )}
     </>
   );

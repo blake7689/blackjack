@@ -213,7 +213,7 @@ describe("round summary on the settle event", () => {
     const round = settleOf(r.state).round;
     const [a, c, d, e] = round.detail.hands;
     expect(round).toEqual({
-      v: 1, shoeSeq: r.state.shoeSeq, preset: "Vegas", spots: 3, hands: 4, wins: 2, losses: 1, pushes: 1, blackjacks: 0, decisions: 8, misses: 2,
+      v: 1, shoeSeq: r.state.shoeSeq, preset: "Vegas", spots: 3, hands: 4, wins: 2, losses: 1, pushes: 1, blackjacks: 0, decisions: 8, misses: 2, dealerUp: 11,
       detail: { decks: 6, dealer: { cards: ["A♥", "7♥"], total: 18 }, hands: [a, c, d, e], tc: 0 },
     });
     expect(a).toEqual({ spot: 0, cards: ["8♥", "10♥"], stake: 10, insurance: 5, result: HandResult.PUSH, payout: 10, d: [

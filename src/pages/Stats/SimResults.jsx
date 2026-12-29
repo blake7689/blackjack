@@ -6,6 +6,7 @@ import { cents } from "../../utils/blackjackLogic";
 import { money, signed } from "../../utils/money";
 import { getRoundStats } from "../../utils/playerEngine";
 import { CUSTOM, rulePresetOf } from "../../utils/rulePresets";
+import { HOUSE_EDGE_NOTE } from "../../utils/ruleCatalog";
 import { differenceText, runTitle } from "../../utils/sim/view";
 import { percent } from "../../utils/stats";
 
@@ -66,6 +67,8 @@ export default function SimResults({ params, summary, scope }) {
   const columns = basic ? [summary, basic] : [summary];
   const points = [{ label: "Start", value: 0 }, ...series.map((value, i) => ({ label: `Round ${count(Math.min((i + 1) * step, dealt))}`, value }))];
   const preset = params ? rulePresetOf(params.rules) : CUSTOM;
+  const betting = params?.betting; // a betting strategy (#252): the runs differ in how much they bet, so say that too
+  const rows = betting ? [...FIGURES, ["Average bet", (f) => (f.rounds ? money(cents(f.staked / (f.rounds * params.spots))) : "—")]] : FIGURES;
 
   return (
     <div className="sim-res">
@@ -73,7 +76,7 @@ export default function SimResults({ params, summary, scope }) {
         <>
           <p className="sim-what">{runTitle(params)}</p>
           <p className="note">
-            {params.spots} spot{params.spots > 1 ? "s" : ""}, bankroll {money(params.bankroll)}, {params.strategy.betRamp ? "bets by the ramp" : `bet ${money(params.bet)}`}, seed {params.seed}
+            {params.spots} spot{params.spots > 1 ? "s" : ""}, bankroll {money(params.bankroll)}, {betting ? `bets by ${betting.name}` : params.strategy.betRamp ? "bets by the ramp" : `bet ${money(params.bet)}`}, seed {params.seed}
           </p>
         </>
       )}
@@ -89,15 +92,16 @@ export default function SimResults({ params, summary, scope }) {
       ))}
       {summary.evRounds < 10000 && <p className="note">Too short to tell strategies apart</p>}
       <table className="figs">
-        <caption>{basic ? "This run beside basic strategy on the same shoes" : "This run"}</caption>
+        <caption>{!basic ? "This run" : betting ? "This run beside basic strategy at a flat bet on the same shoes" : "This run beside basic strategy on the same shoes"}</caption>
         {basic && <thead><tr><td /><th scope="col">This run</th><th scope="col">Basic</th></tr></thead>}
         <tbody>
-          {(basic ? COMPARED : FIGURES).map(([name, show]) => (
+          {(basic ? [...COMPARED.slice(0, 2), ...rows] : rows).map(([name, show]) => (
             <tr key={name}><th scope="row">{name}</th>{columns.map((figures, i) => <td key={i}>{show(figures)}</td>)}</tr>
           ))}
         </tbody>
       </table>
       <p className="note">Rates count hands: a split counts twice.</p>
+      {betting && <p className="note">{HOUSE_EDGE_NOTE}</p>}
       <LineChart title="Bankroll: net by round" money format={signed} points={points} head={["Round", "Net so far"]} />
       {cells.length > 0 && (
         <>

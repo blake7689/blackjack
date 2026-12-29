@@ -59,6 +59,19 @@ export const RESULT_TAGS = new Map([
   [HandResult.SURRENDER, ["surrender", "Surrender"]], ["refused", ["refused", "Refused"]],
 ]);
 
+// The dealer up cards with the best and the worst return (net per money bet against them; 11 = ace), every tied card named; null with none on
+// record. `covered`: the rounds that have a card.
+export function dealerCards(rows) {
+  const cards = list(rows).filter((d) => d.stake > 0).map((d) => ({ ...d, rate: d.net / d.stake }));
+  if (!cards.length) return null;
+  const at = (rate) => {
+    const tied = cards.filter((c) => c.rate === rate);
+    return { rate, ups: tied.map((c) => c.up), rounds: tied.reduce((sum, c) => sum + c.rounds, 0) };
+  };
+  const rates = cards.map((c) => c.rate);
+  return { best: at(Math.max(...rates)), worst: at(Math.min(...rates)), covered: cards.reduce((sum, c) => sum + c.rounds, 0) };
+}
+
 // action -> [the move, what the player did]
 const MOVES = new Map([
   ["hit", ["Hit", "hit"]], ["stand", ["Stand", "stood"]], ["double", ["Double", "doubled"]], ["triple", ["Triple", "tripled"]], ["split", ["Split", "split"]],

@@ -5,9 +5,9 @@ import { cents, earlyOffer, roundNet } from "../blackjackLogic";
 import { BlackjackPayouts, SurrenderOptions } from "../constants/ruleOptions";
 import { HandResult } from "../constants/handResult";
 import { money } from "../money";
-import { appliesTo, DEVIATIONS } from "./deviations";
+import { appliesTo, rulesFor } from "./deviations";
 import { signedCount } from "./explain";
-import { blockedChoice, card, isMatch, recommendDecision, recommendOffer } from "./recommend";
+import { blockedChoice, card, isMatch, recommendDecision, recommendOffer, steady } from "./recommend";
 
 // ---- which choices were wrong (also what a per-round mistake cost is made from) ----
 
@@ -56,30 +56,31 @@ function handWords(cell) {
   return `${hand} against ${up === "A" ? "an ace" : up === "8" ? "an 8" : `a ${up}`}`;
 }
 
-// The count deviations that can change the answer for this cell (a pair that is not split is also its hard total).
-function deviationsAt(cell, settings) {
+// The strategy's count rules that can change the answer for this cell (a pair that is not split is also its hard total).
+function deviationsAt(cell, strategy, settings) {
   const pair = /^p(\d+)v(.+)$/.exec(cell);
   const cells = pair ? [cell, `h${pair[1] * 2}v${pair[2]}`] : [cell];
-  return DEVIATIONS.filter((d) => cells.includes(d.cell) && appliesTo(d, settings));
+  const { own, standard } = rulesFor(strategy.countRules);
+  return [...own, ...standard].filter((d) => cells.includes(d.cell) && (d.own || appliesTo(d, settings)));
 }
 
 // { lead, move } for one mistake: `lead` says when the advice holds ("next time", or the count), `move` what to do.
 function advise({ decision, rec }, strategy, settings) {
   const { phase, offer, ranks, up, tc, legal } = decision;
   const { action, cell, deviation, sixToFive } = rec;
-  const rules = strategy.deviations && offer !== "surrender" && !sixToFive ? deviationsAt(cell, settings) : [];
+  const rules = strategy.deviations && offer !== "surrender" && !sixToFive ? deviationsAt(cell, strategy, settings) : [];
   let lead = "next time";
-  if (deviation) lead = `${deviation.below ? "under" : "from"} count ${signedCount(deviation.index)}`;
-  else if (rules.length) lead = `at count ${signedCount(tc)}`;
+  if (deviation && steady(rec, (count) => recommendDecision({ ...decision, tc: count }, strategy, settings))) {
+    lead = `${deviation.below ? "under" : "from"} count ${signedCount(deviation.index)}`;
+  } else if (rules.length) lead = `at count ${signedCount(tc)}`;
 
   if (phase === "offer" && offer !== "surrender") return { lead, move: action === "decline" ? `say no to ${OFFERED[offer]}` : `take ${OFFERED[offer]}` };
   if (action === "decline") return { lead, move: `don't surrender ${handWords(cell)}` };
   // the advice for a fallback says so, or it would be wrong on the hand where the first choice can be made
   let cant = null;
   if (phase === "play") {
-    cant = blockedChoice({ cards: ranks.map(card) }, card(up), legal, strategy, settings)
-      ?? (action !== "surrender" && !legal.surrender && settings.surrender !== SurrenderOptions.NONE && rules.some((d) => d.action === "surrender") ? "surrender" : null)
-      ?? (!legal.double && rules.some((d) => d.action === "double" && tc >= d.index) ? "double" : null)
+    // blockedChoice is the first choice at this count with every move open (chart, standard figure or the player's own rule)
+    cant = blockedChoice({ cards: ranks.map(card) }, card(up), legal, strategy, settings, tc)
       // early surrender is offered at the deal only, so a three-card or split hand is never surrendered, but a fresh one with these cells is
       ?? (earlyOffer(card(up), settings) && recommendOffer("surrender", { cards: ranks.map(card) }, card(up), legal, strategy, tc, settings).action === "surrender" ? "surrender" : null);
     // the editor allows the split letters on any cell: a hand that is no pair was never going to split

@@ -3,6 +3,7 @@ import { BlackjackPayouts, DoubleOn, NoHoleCardLoss, SurrenderOptions } from "./
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { isEU, bjPaysWithoutPeek } from "./blackjackLogic";
 import { edgeDelta } from "./houseEdge";
+import { money } from "./money";
 
 // The table rules in plain language (#91, #84). This file is the ONLY home of rule wording (sentence case, the hand is "blackjack"): Settings
 // and the rules sheet read it. An entry has the shape of a Settings control: { key, label(value), input, options?, range?, hint?, showWhen?(settings) }, plus:
@@ -127,6 +128,7 @@ export const APP_SETTINGS = {
   currency: { label: "Currency", hint: "Changes the symbol only. It's all play money" },
   strategyHelp: { label: "Strategy help", hint: "Help choosing your moves" },
   strategyId: { label: "Strategy", hint: "The chart that tips and grading follow" },
+  bettingId: { label: "Betting strategy", hint: "Sets the suggested bet. You place the chips" },
   showOdds: { label: "Show odds", hint: "Each move's chance of winning" },
   moveHint: { label: "Suggested move", hint: "How Coach marks the suggested move" },
 };
@@ -151,10 +153,47 @@ export const MOVE_HINTS_OFF = "Only with Coach, which shows the move before you 
 export const oddsNote = (on) => (on ? "Each move shows its chance of winning. A tie isn't counted; Split is for each hand." : "No figures on the moves.");
 const STRATEGY_NOTES = {
   basic: "Always plays the same hand the same way.",
-  "basic-dev": "Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more. With Coach on, it also suggests bigger bets as the count rises.",
+  "basic-dev": "Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more.",
 };
+// Basic + deviations' own bets count only while the betting strategy is "Match my strategy" (`matching`).
+const RAMP_NOTE = " With Coach on, it also suggests bigger bets as the count rises.";
 // A strategy that is not built in is the player's own chart.
-export const strategyNote = ({ id, deviations }) => STRATEGY_NOTES[id] ?? `Your own chart.${deviations ? " It also makes the count plays." : ""}`;
+export const strategyNote = ({ id, deviations, countRules }, matching = true) => {
+  if (STRATEGY_NOTES[id]) return `${STRATEGY_NOTES[id]}${id === "basic-dev" && matching ? RAMP_NOTE : ""}`;
+  const counts = countRules == null ? " It also makes the count plays." : countRules && " It also follows your count rules."; // "" = none
+  return `Your own chart.${deviations ? counts : ""}`;
+};
+
+// Betting strategies (#252). The presets' figures are those of strategy/betting.js PRESETS (change them together); amounts show in the chosen currency.
+export const HOUSE_EDGE_NOTE = "Win and loss systems, such as Martingale, don't change the house edge. They change how much you bet, not your chances. A win or a loss is the whole round's total; a push changes nothing.";
+const PRESET_NOTES = {
+  flat: () => `${money(25)} every round.`,
+  count: () => `${money(25)}, rising with the true count: ${money(50)} at +3, ${money(100)} at +4, ${money(200)} at +5 or more.`,
+  martingale: () => `${money(25)}, doubled after each loss up to ${money(800)}; a win goes back to ${money(25)}. After six losses in a row it starts again at ${money(25)} without winning them back. If your balance can't cover a bet, it is smaller.`,
+  paroli: () => `${money(25)}, doubled after each win: ${money(25)}, ${money(50)}, ${money(100)}. A loss, or a third win in a row, goes back to ${money(25)}.`,
+  1326: () => `${money(25)}, then ${money(75)}, ${money(50)} and ${money(150)} as you win. A loss, or a fourth win in a row, goes back to ${money(25)}.`,
+};
+const MOVED_TO = { first: "the first step", next: "the next step", back: "one step back", stay: "the same step" };
+function planNote({ unit, maxBet, steps, onWin, onLoss, atEnd, count }) {
+  const list = steps.split(",");
+  const moves = list.length > 1;
+  return [
+    `Unit ${money(unit)}, ${moves ? "steps" : "step"} ${list.join("-")}, at most ${money(maxBet)} a spot.`,
+    moves && `After a win: ${MOVED_TO[onWin]}. After a loss: ${MOVED_TO[onLoss]}.`,
+    moves && [onWin, onLoss].includes("next") && (atEnd === "first" ? "Past the last step it starts again." : "Past the last step it stays there."),
+    count && `Times ${count.split(",").join(", ")} for true counts of 1 or less, 2, 3, 4, and 5 or more.`,
+  ].filter(Boolean).join(" ");
+}
+// What the chosen betting strategy bets. `plan` is MATCH or a plan, `strategy` the playing one; `help` (the Strategy help setting; left out by the
+// simulator, which needs none) adds that only Coach shows the suggestion.
+export function bettingNote(plan, strategy, help) {
+  const matching = plan.id === "strategy";
+  const words = matching
+    ? (strategy.betRamp ? "Suggests your strategy's own bet for the true count." : "Your strategy sets no bet, so none is suggested.")
+    : PRESET_NOTES[plan.id]?.() ?? planNote(plan);
+  return help && help !== "coach" && (!matching || strategy.betRamp) ? `${words} The suggested bet shows with Coach on.` : words;
+}
+
 export const CURRENCIES = [{ value: "auto", label: "Auto" }, { value: "USD", label: "$" }, { value: "GBP", label: "£" }, { value: "EUR", label: "€" }];
 
 // The rules that apply to these settings (a rule that does not apply has no effect and is not shown).

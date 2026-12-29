@@ -344,7 +344,8 @@ for (const [w, h] of SIZES) {
 
       await step('A0 closed, filters');
       await openSection('Overview');
-      await expect(page.locator('.tiles')).toBeVisible();
+      await expect(page.locator('.tiles')).toHaveCount(2); // the four first figures, then the further ones (#252)
+      for (const list of await page.locator('.tiles').all()) await expect(list).toBeVisible();
       await step('A1 overview');
       await tooltips('Net by day');
       const bar = page.locator('.bars li').last();
@@ -491,9 +492,9 @@ for (const [w, h] of SIZES) {
       await btn(page, 'Next hand').click();
       // the ramp asks for $99,899,001: the line suggests the balance instead (#250). Then the widest line it could write, put in as it stands.
       await placeBet(page); // the next bet takes the round's line away
-      await expect(page.locator('.tip-line .tip-text')).toContainText(/Bet \$[45],\d{3} · count/);
+      await expect(page.locator('.tip-line .tip-text')).toContainText(/Bet \$[45],\d{3} · (won|lost) 1 in a row · count/); // one round settled: the streak (#252) sits in the line
       await page.locator('.tip-line .tip-text').evaluate((el) => {
-        el.innerHTML = '<span class="tip-row">Session -$100,000 · 99 won, 99 lost · 100% correct<span class="tip-long"> moves</span></span><span class="tip-row">Bet $99,899,001 per spot · count +10</span>';
+        el.innerHTML = '<span class="tip-row">Session -$100,000 · 99 won, 99 lost · 100% correct<span class="tip-long"> moves</span></span><span class="tip-row">Bet $99,899,001 per spot · lost 99 in a row · count +10</span>';
       });
       helpOf.set(page, 'coach');
       await audit(page, size, 'E3 the largest suggested bet');
@@ -600,6 +601,90 @@ for (const [w, h] of SIZES) {
       const box = await page.getByRole('dialog').boundingBox();
       expect.soft(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, `${size}, delete dialog: ${JSON.stringify(box)}`).toBe(true);
       await step('M6 delete, a 60-character name');
+    });
+  });
+}
+
+// Betting strategies, count rules and the further Overview figures (#252) at their fullest: 20 saved plans with 40-character names and the
+// largest numbers the API takes, the longest of them chosen, three count rules in a cell, and seven-figure amounts in the history.
+const PLANS = Array.from({ length: 20 }, (_, i) => ({
+  id: `00000000-0000-4000-8000-0000000001${String(i + 10)}`,
+  name: `${String(i + 10)} ${i % 2 ? 'Six decks, dealer hits soft 17, counted' : 'W'.repeat(37)}`.slice(0, 40),
+  unit: 99999, maxBet: 1000000, steps: Array(10).fill(999).join(), onWin: 'next', onLoss: 'next', atEnd: 'stay', count: '999,999,999,999,999',
+}));
+const COUNTED = { id: '00000000-0000-4000-8000-000000000210', name: 'Counted', chart: 'S'.repeat(340), deviations: true, betRamp: null, countRules: 'h16v10g-20H,h16v10g1S,h16v10b-20R,insg3I' };
+for (const [w, h] of SIZES) {
+  const size = `${w}x${h}`;
+  test.describe(`betting, count rules and Overview at ${size} (#252)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+
+    test('both pickers, the list, the editor and its delete, the count rules of a cell and of insurance, Overview, a compared run', async ({ page }) => {
+      await start(page, 'play', 'off', { bettingId: PLANS[0].id }, { bettingStrategies: PLANS, strategies: [COUNTED], rounds: sampleRounds(8) });
+      const step = async (name) => { await audit(page, size, name, 'settings'); await noSideways(page, size, name); };
+      const dialog = page.getByRole('dialog');
+      const onScreen = async (name) => {
+        const box = await dialog.boundingBox();
+        expect.soft(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, `${size}, ${name}: ${JSON.stringify(box)}`).toBe(true);
+        await step(name);
+      };
+
+      await btn(page, 'Settings').click();
+      await page.getByRole('button', { name: SECTIONS.play }).click();
+      await expect(page.locator('[data-pick-betting]')).toHaveCount(26); // Match, five presets, 20 saved
+      await step('B1 Settings, the betting picker with 20 saved');
+      await btn(page, 'Table').click();
+
+      await btn(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
+      await page.getByRole('button', { name: /^Strategy/ }).click();
+      await expect(page.locator('[data-betting]')).toHaveCount(20);
+      await step('B2 the list of 20');
+      await page.locator('[data-betting] button').first().click();
+      const form = page.getByRole('group', { name: 'Betting strategy editor' });
+      // text fields scroll their own long values, which the audit counts as cut
+      await form.getByLabel('Name', { exact: true }).fill('Mine');
+      await form.getByLabel(/^Bet steps/).fill('1,2');
+      await step('B3 the betting editor, betting by the count');
+      await form.getByLabel('Unit', { exact: true }).fill('0');
+      await form.getByLabel('Maximum bet per spot').fill('0');
+      await form.getByLabel(/^Bet steps/).fill('x');
+      await form.getByLabel('Name', { exact: true }).fill('');
+      await step('B4 the betting editor, every field wrong');
+      await form.getByLabel('Name', { exact: true }).fill(PLANS[0].name);
+      await form.getByRole('button', { name: 'Delete' }).click();
+      await onScreen('B5 delete a betting strategy, a 40-character name');
+      await btn(page, 'Keep it').click();
+      await form.getByLabel('Name', { exact: true }).fill('Mine'); // the long name scrolls in its field again
+
+      await page.getByRole('button', { name: 'Edit Counted' }).click();
+      await page.locator('[data-cell="h16v10"]').click();
+      await onScreen('B6 a cell with three count rules');
+      await dialog.getByRole('button', { name: /^Change rule/ }).first().click();
+      await onScreen('B7 the count rule form');
+      await dialog.getByRole('combobox', { name: 'Count' }).selectOption('1');
+      await dialog.getByRole('button', { name: 'Save rule' }).click();
+      await expect(dialog.getByRole('alert')).toBeVisible();
+      await onScreen('B8 the count rule form, refused');
+      await dialog.getByRole('button', { name: 'Cancel rule' }).click();
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await page.getByRole('button', { name: 'Insurance rule' }).click();
+      await onScreen('B9 the insurance rule');
+      await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await step('B10 the editor with its insurance line');
+
+      await page.getByRole('button', { name: /^Overview/ }).click();
+      await expect(page.locator('.tile', { hasText: 'What mistakes cost' })).toBeVisible();
+      await expect(page.locator('.tile', { hasText: 'Best dealer card' })).toBeVisible();
+      await step('B11 Overview with every figure');
+
+      await page.getByRole('button', { name: /^Simulator/ }).click();
+      await expect(page.getByLabel('Betting strategy')).toHaveValue(PLANS[0].id);
+      await step('B12 the simulator form with a betting strategy');
+      await btn(page, 'Run').click();
+      await expect(page.locator('.sim-res .figs')).toBeVisible({ timeout: 45_000 });
+      await page.getByLabel('Run name').fill('Mine');
+      await step('B13 the run beside a flat bet');
     });
   });
 }

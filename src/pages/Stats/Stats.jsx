@@ -4,7 +4,7 @@ import { SignedOut } from "../../components/PageScreens/PageScreens";
 import { HintLayer, PageHead, Section } from "../../components/SettingsControls/Controls";
 import { usePlayer } from "../../hooks/usePlayer";
 import { useSections } from "../../hooks/useSections";
-import { useStrategies } from "../../hooks/useStrategies";
+import { useBetting, useStrategies } from "../../hooks/useStrategies";
 import { getSessionStart } from "../../utils/playerEngine";
 import { RULE_PRESETS } from "../../utils/rulePresets";
 import { RANGES, rangeStart } from "../../utils/stats";
@@ -28,7 +28,9 @@ export default function Stats() {
   const { player, notice, getShoeKey } = usePlayer();
   const nav = useNavigate();
   const { open, toggle } = useSections(SECTIONS);
-  const { dirty } = useStrategies(); // unsaved strategy edits, kept while the section is closed
+  const strategies = useStrategies();
+  const betting = useBetting();
+  const dirty = strategies.dirty || betting.dirty; // unsaved editor work, kept while the section is closed
   const [range, setRange] = useState("all");
   const [preset, setPreset] = useState("");
   // What a section's requests are scoped by, asked at each load; null = nothing to fetch (Session with no round yet, or the section has gone).

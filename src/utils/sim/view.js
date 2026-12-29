@@ -9,7 +9,7 @@ const rulesName = (rules) => {
   return preset === CUSTOM ? "Custom rules" : preset;
 };
 
-export const runTitle = ({ strategy, rules, rounds }) => `${strategy.name} · ${rulesName(rules)} · ${LENGTHS.find(([value]) => value === rounds)[2]}`;
+export const runTitle = ({ strategy, betting, rules, rounds }) => [strategy.name, betting?.name, rulesName(rules), LENGTHS.find(([value]) => value === rounds)[2]].filter(Boolean).join(" · ");
 
 // The title as a run's name: at most the 60 UTF-16 units the server takes, never ending on half a surrogate pair.
 export const defaultName = (params) => runTitle(params).slice(0, 60).replace(/[\uD800-\uDBFF]$/, "");

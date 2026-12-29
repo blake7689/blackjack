@@ -1,12 +1,14 @@
 import { useCallback, useState } from "react";
 import LineChart from "../../components/Charts/LineChart";
+import BettingPicker from "../../components/StrategyPicker/BettingPicker";
 import StrategyPicker from "../../components/StrategyPicker/StrategyPicker";
 import { useAnalysis } from "../../hooks/useAnalysis";
 import { useGameActions, useGameState } from "../../hooks/useGame";
 import { getRecentRounds, getRoundStats } from "../../utils/playerEngine";
-import { UNLOADED_SAVE } from "../../utils/ruleCatalog";
+import { HOUSE_EDGE_NOTE, UNLOADED_SAVE } from "../../utils/ruleCatalog";
 import { dayLabel, percent, topMisses } from "../../utils/stats";
 import { RULE_PRESETS } from "../../utils/rulePresets";
+import BettingEditor from "./BettingEditor";
 import Editor from "./Editor";
 import Loadable from "./Loadable";
 
@@ -27,15 +29,15 @@ function Misses({ misses, rules }) {
   );
 }
 
-// The active strategy (the setting Settings > Gameplay has too), accuracy by day and the most missed chart cells of the latest 1,000 rounds, then the
-// player's own strategies (there with no round played too). //
+// The active strategy and betting strategy (#252; the settings Settings > Gameplay has too), accuracy by day and the most missed chart cells of the latest 1,000 rounds, then the
+// player's own strategies and betting strategies (there with no round played too). //
 export default function Strategy({ scope, preset }) {
   const { settings, settingsUnloaded } = useGameState();
   const { changeSettings } = useGameActions();
   const [failed, setFailed] = useState("");
-  const pick = (strategyId) => {
+  const pick = (values) => {
     setFailed("");
-    changeSettings({ strategyId }).catch(() => setFailed(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE));
+    changeSettings(values).catch(() => setFailed(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE));
   };
   const load = useCallback(async (stale) => {
     const query = await scope(stale);
@@ -46,7 +48,9 @@ export default function Strategy({ scope, preset }) {
 
   return (
     <>
-      <StrategyPicker value={settings.strategyId} onPick={pick} />
+      <StrategyPicker value={settings.strategyId} bettingId={settings.bettingId} onPick={(strategyId) => pick({ strategyId })} />
+      <BettingPicker value={settings.bettingId} strategyId={settings.strategyId} help={settings.strategyHelp} onPick={(bettingId) => pick({ bettingId })} />
+      <p className="note">{HOUSE_EDGE_NOTE}</p>
       {failed && <p className="st-err" role="alert">{failed}</p>}
       <Loadable load={load} isEmpty={({ stats }) => !stats.rounds}>
         {({ stats, recent }) => {
@@ -69,6 +73,7 @@ export default function Strategy({ scope, preset }) {
         }}
       </Loadable>
       <Editor />
+      <BettingEditor />
     </>
   );
 }

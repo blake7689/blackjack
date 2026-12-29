@@ -9,8 +9,9 @@ import { HandStatus } from "../constants/handStatus";
 import { SurrenderOptions } from "../constants/ruleOptions";
 import { money, signed } from "../money";
 import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
+import { countBand, planBet } from "./betting";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, PERCENT_NOTE, signedCount, winsMoreNote } from "./explain";
-import { blockedChoice, recommend, recommendOffer, STRATEGIES } from "./recommend";
+import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES } from "./recommend";
 import { roundTip } from "./roundTips";
 
 const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
@@ -30,7 +31,7 @@ export function describe(cell, hard) {
 // The ramp "<unit>:<units at TC 1 or less>,<2>,<3>,<4>,<5 or more>".
 export function suggestedBet(ramp, tc) {
   const [unit, units] = ramp.split(":");
-  return Number(unit) * Number(units.split(",")[Math.min(4, Math.max(0, tc - 1))]);
+  return Number(unit) * Number(units.split(",")[countBand(tc)]);
 }
 
 // The suggestion as shown: never more per spot than the balance covers over the spots in play, then in a chip the rack showed with the
@@ -128,12 +129,17 @@ export function tipFor(state, { credits, busy }) {
       if (session.decisions > 0) sofar.push(`${Math.floor((100 * (session.decisions - session.misses)) / session.decisions)}% correct moves`);
     }
     const next = [];
-    if (coach && phase === GamePhases.PRE_DEAL && strategy.betRamp) {
+    // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp
+    const { betting: plan, betStep, betStreak, payoutNotice } = state;
+    if (coach && phase === GamePhases.PRE_DEAL && (plan || strategy.betRamp)) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
-      const bet = affordable(suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
-      if (bet !== null) next.push(`Bet ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}`);
-      next.push(`${bet === null ? "Count" : "count"} ${signedCount(count)}`);
+      const bet = affordable(plan ? planBet(plan, betStep, count) : suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
+      if (bet !== null) next.push(bet ? `Bet ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}` : "Sit out");
+      // not over a refused payout: the streak counted that round as paid
+      if (betStreak && !payoutNotice) next.push(`${betStreak > 0 ? "won" : "lost"} ${Math.abs(betStreak)} in a row`);
+      if (!plan || plan.count) next.push(`count ${signedCount(count)}`);
+      if (next.length) next[0] = `${next[0][0].toUpperCase()}${next[0].slice(1)}`;
     }
     const lines = [sofar, next].filter((parts) => parts.length);
     return { ...quiet, text: lines.flat().join(" · "), ...(lines.length && { lines }) };
@@ -176,9 +182,11 @@ export function tipFor(state, { credits, busy }) {
       const next = bestMove(moves.filter(([move]) => move !== rec.action), answer);
       if (next && Math.abs(answer[rec.action] - answer[next]) < CLOSE) close = closeNote(next, undefined, answer[next] >= answer[rec.action]);
     }
+    const holding = !rec.deviation || steady(rec, (count) => recommend(hand, up, legal, strategy, count, settings));
+    const reason = holding ? rec : { ...rec, deviation: { ...rec.deviation, only: true } };
     return say(MOVES[rec.action], {
-      rec: [rec.action], pick: rec.action, why: [explain(rec, custom ? basic : undefined)], basics: differs ? [basicNote(basic)] : [],
-      deviation: rec.deviation, differs, blocked: blockedChoice(hand, up, legal, strategy, settings), close,
+      rec: [rec.action], pick: rec.action, why: [explain(reason, custom ? basic : undefined)], basics: differs ? [basicNote(basic)] : [],
+      deviation: rec.deviation, differs, blocked: blockedChoice(hand, up, legal, strategy, settings, tc()), close,
     });
   }
 

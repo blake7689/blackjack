@@ -330,6 +330,8 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 - CSS class names are global (#238): scope a page's rules under its root class. A bare `.chart` rule in `Editor.css` matched the Analytics charts and made them 12 px too wide (now `.ed .chart`).
 
 - Round tip lines (#252, `strategy/roundTips.js`) are claims of fact: `roundTips.test.js` checks each against the money, the cards and `recommend()` over seeded random rounds; a new line or case needs its check there. Keep a line at 80 characters or fewer. In the before-play row each figure is a `.tip-part` box, so one that does not fit drops out whole.
+- Count rules (#252): `countRules` (null = the standard list, "" = none) must be in every strategy field list (`recordOf`, `draftOf`, `savedDraft`, sim `cleanParams`); a PUT without it clears the saved one. `utils/_tests_/countRules.test.js` holds a written-out standard list to playing like null.
+- Betting strategies (#252): `hooks/usePlayerItems` loads and saves both strategies and betting plans, so a test that mocks `playerEngine` under GameProvider needs `getBettingStrategies` (return a promise). The fake API (`e2e/fixtures.js`) repeats the API's validation and 20 cap; `e2e/betting.spec.js` also runs in `phone` and `webkit`.
 
 ## Do not
 - Commit secrets; edit `dist/`; change the API contract here without changing blackJackAPI.

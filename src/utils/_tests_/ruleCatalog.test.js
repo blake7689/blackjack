@@ -94,7 +94,7 @@ describe("ruleCatalog (#91, #84)", () => {
   });
 
   it("Gameplay keeps its settings: names, the Show hand totals subtitle, and the Auto deal 'Needs Rebet' subtitle", () => {
-    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "showOdds", "moveHint"]);
+    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "bettingId", "showOdds", "moveHint"]);
     expect(APP_SETTINGS.playTimeout.label).toBe("Game speed");
     expect(APP_SETTINGS.showTotals).toMatchObject({ label: "Show hand totals", sub: "Yours and the dealer's" });
     expect(APP_SETTINGS.autoDeal).toMatchObject({ label: "Auto deal", sub: "Needs Rebet" });

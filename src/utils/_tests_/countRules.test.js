@@ -1,0 +1,497 @@
+// The player's own count rules (#252 group 5), tested from the data design section 2: the text, the precedence, the editor's working copy,
+// and that tips, "why", the post-round line, grading and the simulator all follow them.
+import { describe, it, expect } from "vitest";
+import { gameReducer, initialGameState, nextAutoAction } from "../gameReducer";
+import { RULE_PRESETS } from "../rulePresets";
+import { SurrenderOptions, BlackjackPayouts } from "../constants/ruleOptions";
+import { DealerHoleOptions } from "../constants/dealerHoleOptions";
+import { GamePhases } from "../constants/gamePhases";
+import { card, gradeDecision, recommend, recommendOffer, STRATEGIES } from "../strategy/recommend";
+import { DEVIATIONS, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, STANDARD_RULES, validRules } from "../strategy/deviations";
+import { changeRules, countRulesAt, draftOf, isDirty, noRoom, recordOf, ruleProblem, unusedRule } from "../strategy/draft";
+import { keepDraft, takeDraft } from "../strategy/savedDraft";
+import { basicChart } from "../strategy/charts";
+import { tipFor } from "../strategy/advice";
+import { findMistakes, roundTip } from "../strategy/roundTips";
+import { explain } from "../strategy/explain";
+import { cleanParams } from "../sim/params";
+import { playRun } from "../sim/driver";
+import { runSimulation } from "../sim/summary";
+import { strategyNote } from "../ruleCatalog";
+import { stackedShoe, outOfCards } from "./stackedShoe";
+
+const vegas = RULE_PRESETS.Vegas;
+const table = (patch) => ({ ...initialGameState.settings, ...vegas, dealerHitsSoft17: false, surrender: SurrenderOptions.LATE, ...patch });
+const ALL = { hit: true, stand: true, double: true, split: false, surrender: true };
+const NO_SURRENDER = { ...ALL, surrender: false };
+const FIRST = { ...ALL, surrender: false, double: false };
+const own = (countRules, patch) => ({ id: "11111111-1111-4111-8111-111111111111", name: "Mine", chart: null, deviations: true, betRamp: null, countRules, ...patch });
+const hand = (...ranks) => ({ cards: ranks.map(card) });
+const up = (rank) => card(rank === "A" ? "ace" : rank);
+const move = (ranks, dealer, strategy, tc, legal = NO_SURRENDER, settings = table()) => recommend(hand(...ranks), up(dealer), legal, strategy, tc, settings).action;
+
+const UPS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"];
+const TOTALS = Array.from({ length: 16 }, (_, i) => i + 5);
+// Every chart row as a hand: hard 5-20, soft 13-20, pairs 2-A.
+const ROWS = [
+  ...TOTALS.map((n) => ({ ranks: [String(Math.min(10, n - 2)), String(n - Math.min(10, n - 2))], pair: false })),
+  ...[13, 14, 15, 16, 17, 18, 19, 20].map((n) => ({ ranks: ["ace", String(n - 11)], pair: false })),
+  ...["2", "3", "4", "5", "6", "7", "8", "9", "10", "ace"].map((r) => ({ ranks: [r, r], pair: true })),
+];
+
+describe("the rule text", () => {
+  // The expression the API validates with (BlackJackAPI Dtos/StrategyDtos.cs), copied: both sides must agree on one rule.
+  const API = /^(?:(?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A)[gb](?:0|-?(?:[1-9]|1[0-9]|20))[HSDPR]|insg(?:0|-?(?:[1-9]|1[0-9]|20))I)$/;
+
+  it("reads and writes every move, both directions and insurance", () => {
+    for (const [text, rule] of [
+      ["h16v10g1S", { cell: "h16v10", index: 1, action: "stand" }],
+      ["h13v2b-1H", { cell: "h13v2", index: -1, action: "hit", below: true }],
+      ["s18vAg20D", { cell: "s18vA", index: 20, action: "double" }],
+      ["p10v6g0P", { cell: "p10v6", index: 0, action: "split" }],
+      ["h15v10b-20R", { cell: "h15v10", index: -20, action: "surrender", below: true }],
+      ["insg3I", { cell: "insurance", index: 3, action: "insurance" }],
+    ]) {
+      expect(parseRule(text)).toEqual(rule);
+      expect(ruleText(parseRule(text))).toBe(text);
+      expect(validRules(text)).toBe(true);
+    }
+  });
+
+  it("takes exactly what the API takes", () => {
+    const good = ["h5v2g1H", "h20vAb-20S", "s13v10g19D", "s20v9b10S", "pAvAg0P", "p2v2g1P", "insg-20I", "insg0I"];
+    const bad = ["h4v2g1S", "h21v2g1S", "s12v2g1S", "s21v2g1S", "p11v2g1P", "h16v1g1S", "h16v11g1S", "h16v10g+1S", "h16v10g-0S", "h16v10g01S",
+      "h16v10g21S", "h16v10g-21S", "h16v10x1S", "h16v10g1I", "h16v10g1X", "insb1I", "insg1H", "insurance", " h16v10g1S", "h16v10g1S ", "h16v10g1S,", "h١٦v10g1S"];
+    for (const text of good) expect([text, validRules(text), API.test(text)]).toEqual([text, true, true]);
+    for (const text of bad) expect([text, validRules(text), API.test(text)]).toEqual([text, false, false]);
+  });
+
+  it("holds up to 40 rules, 'none' as an empty string, and fits the API's 500 characters at its longest", () => {
+    const longest = Array.from({ length: MAX_RULES }, () => "p10v10b-20P").join(",");
+    expect(MAX_RULES).toBe(40);
+    expect(validRules(longest)).toBe(true);
+    expect(longest.length).toBeLessThanOrEqual(500);
+    expect(validRules(`${longest},h16v10g1S`)).toBe(false);
+    expect(validRules("")).toBe(true);
+    expect(validRules(null)).toBe(false);
+    expect(validRules(["h16v10g1S"])).toBe(false);
+  });
+
+  it("writes the standard list out as 22 valid rules, insurance included", () => {
+    const list = STANDARD_RULES.split(",");
+    expect(list).toHaveLength(22);
+    expect(DEVIATIONS).toHaveLength(22);
+    expect(list).toContain("insg3I");
+    expect(validRules(STANDARD_RULES)).toBe(true);
+    expect(listRules(null)).toEqual(listRules(STANDARD_RULES));
+    expect(listRules("")).toEqual([]);
+    expect(listRules("junk,h16v10g1S")).toEqual([{ cell: "h16v10", index: 1, action: "stand" }]);
+    expect(rulesFor(null)).toBe(rulesFor(undefined));
+    expect(rulesFor(STANDARD_RULES).own).toEqual([]);
+  });
+});
+
+describe("the standard list written out plays exactly like null", () => {
+  const LEGAL = [ALL, NO_SURRENDER, FIRST, { ...FIRST, hit: false }];
+  const PRESETS = Object.entries(RULE_PRESETS);
+
+  // everything a recommendation says, as one string (JSON.stringify is several times slower over this many answers)
+  const said = ({ action, cell, deviation: d }) => (d ? `${action} ${cell} ${d.cell} ${d.index} ${d.action} ${d.below} ${d.noneBelow} ${d.own} ${d.tc}` : `${action} ${cell}`);
+
+  it.each([
+    ...PRESETS.map(([name, rules]) => [name, rules]),
+    ["H17", table({ dealerHitsSoft17: true })],
+    ["no peek", table({ dealerHoleBehaviour: DealerHoleOptions.US_NO_PEEK })],
+    ["early surrender", table({ surrender: SurrenderOptions.EARLY })],
+  ])("every cell, count -10 to 10, legal move and offer: %s", (_, rules) => {
+    const settings = { ...initialGameState.settings, ...rules };
+    const chart = basicChart(settings); // basic strategy's chart, built once
+    const standard = own(null, { chart });
+    // removing each standard rule and adding it back moves it to the end of the list: still the same play
+    let shuffled = STANDARD_RULES;
+    for (const rule of STANDARD_RULES.split(",")) shuffled = changeRules(changeRules(shuffled, rule, null), null, rule);
+    const written = [own(STANDARD_RULES, { chart }), own(shuffled, { chart })];
+    const differences = [];
+    for (let tc = -10; tc <= 10; tc++) {
+      for (const { ranks, pair } of ROWS) {
+        for (const dealer of UPS) {
+          for (const legal of LEGAL) {
+            const can = { ...legal, split: pair && legal !== FIRST };
+            const cards = hand(...ranks);
+            const wanted = said(recommend(cards, up(dealer), can, standard, tc, settings));
+            for (const strategy of written) {
+              const got = said(recommend(cards, up(dealer), can, strategy, tc, settings));
+              if (got !== wanted) differences.push({ ranks, dealer, tc, can, wanted, got });
+            }
+          }
+        }
+      }
+      for (const offer of ["insurance", "evenMoney", "surrender"]) {
+        const args = [hand("10", "6"), up("A"), ALL];
+        for (const strategy of written) {
+          expect(recommendOffer(offer, ...args, strategy, tc, settings)).toEqual(recommendOffer(offer, ...args, standard, tc, settings));
+        }
+      }
+    }
+    expect(differences.slice(0, 3)).toEqual([]);
+  }, 30_000); // about 100,000 answers a case, slower under coverage
+});
+
+describe("precedence: the player's own rule, then a moved standard one, the standard ones, the chart", () => {
+  // basic strategy, late surrender: 16 v 10 surrenders, else hits; the standard rule stands from +1.
+  it("an own rule wins over the standard one and the chart, from its index on", () => {
+    const strategy = own(`${STANDARD_RULES},h16v10g5H`);
+    expect(move(["10", "6"], "10", strategy, 0)).toBe("hit");
+    expect(move(["10", "6"], "10", strategy, 4)).toBe("stand");
+    expect(move(["10", "6"], "10", strategy, 5)).toBe("hit");
+  });
+
+  it("an own rule also beats the chart's surrender; the standard ones do not", () => {
+    expect(move(["10", "6"], "10", own(null), 9, ALL)).toBe("surrender");
+    const strategy = own("h16v10g2H"); // not the standard rule's action, so the player's own
+    expect(move(["10", "6"], "10", strategy, 1, ALL)).toBe("surrender");
+    expect(move(["10", "6"], "10", strategy, 2, ALL)).toBe("hit");
+  });
+
+  it("a 'b' rule holds under its index", () => {
+    const strategy = own("h17v7b-2H");
+    expect(move(["10", "7"], "7", strategy, -2)).toBe("stand");
+    expect(move(["10", "7"], "7", strategy, -3)).toBe("hit");
+  });
+
+  it("within a cell: 'g' rules from the highest index down, then 'b' rules from the lowest up; the first that holds and is legal", () => {
+    const gs = own("h9v5g2H,h9v5g5S");
+    expect([1, 2, 4, 5].map((tc) => move(["5", "4"], "5", gs, tc))).toEqual(["double", "hit", "hit", "stand"]);
+    const bs = own("h9v5b0H,h9v5b-3S");
+    expect([0, -1, -3, -4].map((tc) => move(["5", "4"], "5", bs, tc))).toEqual(["double", "hit", "hit", "stand"]);
+    // both directions hold: the 'g' one first
+    expect(move(["5", "4"], "5", own("h9v5b5S,h9v5g0H"), 2)).toBe("hit");
+    // the first to hold is not legal: the next, then the chart
+    const falls = own("h9v5g5D,h9v5g2S");
+    expect(move(["5", "4"], "5", falls, 6, FIRST)).toBe("stand");
+    expect(move(["5", "4"], "5", own("h9v5g2D"), 6, FIRST)).toBe("hit");
+  });
+
+  it("a moved standard rule stays behind the chart's surrender", () => {
+    const strategy = own("h16v10g4S");
+    expect(rulesFor("h16v10g4S").own).toEqual([]);
+    expect(move(["10", "6"], "10", strategy, 3)).toBe("hit");
+    expect(move(["10", "6"], "10", strategy, 4)).toBe("stand");
+    expect(move(["10", "6"], "10", strategy, 9, ALL)).toBe("surrender");
+  });
+
+  it("a moved rule is no longer switched off by the table's rules; the identical one still is", () => {
+    const h17 = table({ dealerHitsSoft17: true, surrender: SurrenderOptions.NONE, dealerHoleBehaviour: DealerHoleOptions.US_PEEK });
+    // hard 10 v A: the chart hits under H17? the standard index (+4) assumes S17
+    const identical = own(STANDARD_RULES);
+    const moved = own("h10vAg5S");
+    expect(recommend(hand("6", "4"), up("A"), NO_SURRENDER, identical, 9, h17).deviation).toBeUndefined();
+    expect(recommend(hand("6", "4"), up("A"), NO_SURRENDER, moved, 9, h17).action).toBe("stand");
+  });
+
+  it("a moved surrender keeps 'none below': under it the chart's late surrender is not made", () => {
+    const strategy = own("h15v10g3R");
+    expect(move(["10", "5"], "10", strategy, 2, ALL)).toBe("hit");
+    expect(move(["10", "5"], "10", strategy, 3, ALL)).toBe("surrender");
+    expect(move(["10", "5"], "10", own(""), 2, ALL)).toBe("surrender");
+  });
+
+  it("an own surrender rule surrenders where the chart does not", () => {
+    const strategy = own("h12v4g2R");
+    expect(move(["10", "2"], "4", strategy, 1, ALL)).toBe("stand");
+    expect(move(["10", "2"], "4", strategy, 2, ALL)).toBe("surrender");
+    expect(move(["10", "2"], "4", strategy, 2, NO_SURRENDER)).toBe("stand");
+  });
+
+  it("a pair that is not split also reads its hard total's rules, its own pair rules first", () => {
+    // 5,5 v 6 doubles by the chart: not split, so hard 10 is read too
+    expect(recommend(hand("5", "5"), up("6"), { ...NO_SURRENDER, split: true }, own("h10v6g3H"), 3, table()).action).toBe("hit");
+    expect(recommend(hand("5", "5"), up("6"), { ...NO_SURRENDER, split: true }, own("h10v6g3H,p5v6g3S"), 3, table()).action).toBe("stand");
+    // 8,8 is split: the hard 16 rules are not read
+    expect(recommend(hand("8", "8"), up("10"), { ...NO_SURRENDER, split: true }, own("h16v10g3S"), 3, table()).action).toBe("split");
+    // split not legal (no credits, hands cap): it is a 16
+    expect(move(["8", "8"], "10", own("h16v10g3S"), 3)).toBe("stand");
+    // an own split rule
+    expect(recommend(hand("10", "10"), up("6"), { ...ALL, split: true }, own("p10v6g4P"), 4, table()).action).toBe("split");
+    // soft pairs (aces) are not hard 12
+    expect(recommend(hand("ace", "ace"), up("6"), { ...NO_SURRENDER, split: true }, own("h12v6g0S"), 3, table()).action).toBe("split");
+  });
+
+  it("'' means no count rules at all, and deviations off switches the player's rules off too", () => {
+    expect(move(["10", "6"], "10", own(""), 9)).toBe("hit");
+    expect(move(["10", "6"], "10", own("h16v10g1S", { deviations: false }), 9)).toBe("hit");
+  });
+
+  it("insurance and even money follow the insurance rule, moved or removed", () => {
+    const take = (countRules, tc, offer = "insurance") => recommendOffer(offer, hand("ace", "king"), up("A"), ALL, own(countRules), tc, table()).action;
+    expect([take(null, 2), take(null, 3)]).toEqual(["decline", "insurance"]);
+    expect([take("insg5I", 4), take("insg5I", 5)]).toEqual(["decline", "insurance"]);
+    expect([take("insg-2I", -3), take("insg-2I", -2)]).toEqual(["decline", "insurance"]);
+    expect([take("insg5I", 4, "evenMoney"), take("insg5I", 5, "evenMoney")]).toEqual(["decline", "evenMoney"]);
+    expect(take("", 20)).toBe("decline");
+    expect(take("h16v10g1S", 20)).toBe("decline");
+    expect(take("insg7I,insg4I", 5)).toBe("insurance"); // the lowest, should there be two
+    expect(recommendOffer("insurance", hand("ace", "king"), up("A"), ALL, own("insg7I,insg4I"), 8, table()).deviation.index).toBe(4);
+    // 6:5 pays: even money is taken whatever the rules say
+    expect(recommendOffer("evenMoney", hand("ace", "king"), up("A"), ALL, own(""), -5, table({ blackjackPayout: BlackjackPayouts.SIX_FIVE })).action).toBe("evenMoney");
+  });
+
+  it("the early surrender offer reads only the chart", () => {
+    const early = table({ surrender: SurrenderOptions.EARLY });
+    expect(recommendOffer("surrender", hand("10", "2"), up("10"), ALL, own("h12v10g-20R"), 9, early).action).toBe("decline");
+    expect(recommendOffer("surrender", hand("10", "6"), up("10"), ALL, own("h16v10g-20S"), 9, early).action).toBe("surrender");
+  });
+});
+
+describe("the editor's working copy", () => {
+  it("writes the standard list out on the first change, and keeps the rules' places", () => {
+    const changed = changeRules(null, "h16v10g1S", "h16v10g4S");
+    expect(changed).toBe(STANDARD_RULES.replace("h16v10g1S", "h16v10g4S"));
+    expect(changeRules(null, null, "h9v3g1D")).toBe(`${STANDARD_RULES},h9v3g1D`);
+    expect(changeRules("h9v3g1D,h9v4g1D", "h9v3g1D", null)).toBe("h9v4g1D");
+    expect(changeRules("h9v3g1D", "h9v3g1D", null)).toBe("");
+    expect(changeRules("", null, "h9v3g1D")).toBe("h9v3g1D");
+  });
+
+  it("allows three rules a cell and 40 in all", () => {
+    expect(MAX_CELL_RULES).toBe(3);
+    const three = "h9v3g1D,h9v3g2S,h9v3b0H";
+    expect(noRoom("h9v3g1D,h9v3g2S", "h9v3")).toBeNull();
+    expect(noRoom(three, "h9v3")).toBe("A cell takes up to 3 count rules.");
+    expect(noRoom(three, "h9v4")).toBeNull();
+    expect(ruleProblem(three, null, "h9v3g5H")).toBe("A cell takes up to 3 count rules.");
+    expect(ruleProblem(three, "h9v3g1D", "h9v3g5H")).toBeNull(); // changing one is no fourth
+    const forty = Array.from({ length: 40 }, (_, i) => `h${5 + (i % 16)}v${2 + Math.floor(i / 16)}g1H`).join(",");
+    expect(validRules(forty)).toBe(true);
+    expect(noRoom(forty, "s18v2")).toBe("A strategy holds up to 40 count rules. Remove one first.");
+    expect(ruleProblem(forty, null, "s18v2g1D")).toBe("A strategy holds up to 40 count rules. Remove one first.");
+  });
+
+  it("refuses two rules with the same direction and count in one cell", () => {
+    expect(ruleProblem("h9v3g1D", null, "h9v3g1S")).toBe("There is already a rule for that count.");
+    expect(ruleProblem("h9v3g1D", null, "h9v3b1S")).toBeNull();
+    expect(ruleProblem("h9v3g1D", null, "h9v4g1S")).toBeNull();
+    expect(ruleProblem("h9v3g1D", "h9v3g1D", "h9v3g1S")).toBeNull();
+    expect(ruleProblem("h9v3g1D,h9v3g2S", "h9v3g2S", "h9v3g1S")).toBe("There is already a rule for that count.");
+    expect(ruleProblem(null, null, "insg3I")).toBe("There is already a rule for that count.");
+  });
+
+  it("says why a rule can't act under the table's rules", () => {
+    const why = (text, settings, cell = parseRule(text).cell) => unusedRule(rulesFor(text).own[0] ?? rulesFor(text).standard[0], cell, settings);
+    expect(why("insg5I", table({ insurance: false }))).toBe("your table offers no insurance");
+    expect(why("insg5I", table())).toBeNull();
+    expect(why("h16v10g1P", table())).toBe("only a pair can be split");
+    expect(why("h17v6g1D", table({ doubleOn: "10-11" }))).toBe("your table doesn't allow doubling this hand");
+    expect(why("h10v6g1H", table())).toBeNull();
+    expect(why("h16v10g1R", table({ surrender: SurrenderOptions.NONE }))).toBe("your table has no surrender");
+    expect(why("h16v10g1R", table({ surrender: SurrenderOptions.EARLY }))).toBe("against this card surrender is offered before you play, from the chart alone");
+    expect(why("h16vAg1R", table({ surrender: SurrenderOptions.EARLY_NO_ACE }))).toBe("your table has no surrender against an ace");
+    expect(why("h12v4g1R", table())).toBeNull();
+    const h17 = table({ dealerHitsSoft17: true });
+    expect(unusedRule(DEVIATIONS.find((d) => d.cell === "h11vA"), "h11vA", h17)).toBe("this standard figure doesn't hold under your table's rules");
+    expect(unusedRule(rulesFor("h11vAg3D").standard[0], "h11vA", h17)).toBeNull(); // moved: it applies
+    // soft hands and pairs make real two-card hands too
+    expect(why("s18v3g1D", table())).toBeNull();
+    expect(why("p5v3g1D", table())).toBeNull();
+    expect(why("pAv3g1P", table())).toBeNull();
+    expect(why("pAv6g1D", table({ doubleOn: "9-11" }))).toBe("your table doesn't allow doubling this hand");
+  });
+
+  it("marks own rules in their cells, in the order they are tried", () => {
+    const at = (cell, code, countRules, settings = table()) => countRulesAt(cell, code, true, settings, countRules);
+    expect(at("h9v5", "D", "h9v5b-12H,h9v5g3S")).toEqual([
+      { mark: "+3", text: "at count +3 or more, stand" },
+      { mark: "<-12", text: "under count -12, hit" },
+    ]);
+    expect(at("h16v10", "R", "h16v10g0H")).toEqual([{ mark: "+0", text: "at count 0 or more, hit" }]);
+    // the standard rule moved stays behind the chart's surrender, and says so
+    expect(at("h16v10", "R", "h16v10g0S")).toEqual([{ mark: "+0", text: "at count 0 or more, stand when you can't surrender" }]);
+    // a pair not split shows its total's rule; a split pair doesn't
+    expect(at("p8v10", "H", "h16v10g5S")).toEqual([{ mark: "+5", text: "at count +5 or more, stand" }]);
+    expect(at("p8v10", "P", "h16v10g5S")).toEqual([]);
+    // surrender-else-split: the total's own rule applies only when surrender can be made
+    expect(at("p8vA", "q", "h16vAg5S")).toEqual([{ mark: "+5", text: "at count +5 or more, stand when you can surrender" }]);
+    expect(at("h9v5", "D", "h9v5g2P")).toEqual([]); // never legal: no mark
+    expect(at("h9v5", "D", "")).toEqual([]);
+    expect(at("h9v5", "D", "h9v5g-2S")).toEqual([{ mark: "-2", text: "at count -2 or more, stand" }]);
+    expect(countRulesAt("h9v5", "D", false, table(), "h9v5g3S")).toEqual([]);
+    // a moved rule is marked even where it repeats the chart's move
+    expect(at("h16v10", "S", "h16v10g6S")).toEqual([{ mark: "+6", text: "at count +6 or more, stand" }]);
+  });
+
+  it("a draft keeps countRules, sends them only when the player has a list, and is dirty on any change to them", () => {
+    const record = { id: "id", name: "Mine", chart: "S".repeat(340), deviations: true, betRamp: null };
+    for (const [stored, sent] of [[undefined, undefined], [null, undefined], ["", ""], ["h9v3g1D", "h9v3g1D"]]) {
+      const draft = draftOf({ ...record, countRules: stored }, true);
+      expect(recordOf(draft).countRules).toBe(sent);
+      expect("countRules" in recordOf(draft)).toBe(sent !== undefined);
+      expect(isDirty(draft)).toBe(false);
+    }
+    const draft = draftOf(record, true);
+    expect(isDirty({ ...draft, countRules: "" })).toBe(true);
+    expect(isDirty({ ...draft, countRules: STANDARD_RULES })).toBe(true);
+  });
+
+  it("a kept draft keeps its count rules; one without them reads as null; a damaged list is dropped", () => {
+    const draft = { ...draftOf({ id: "id", name: "Mine", chart: "S".repeat(340), deviations: true, betRamp: null }, true), countRules: "h9v3g1D" };
+    keepDraft("alice", draft);
+    expect(takeDraft("alice").countRules).toBe("h9v3g1D");
+    const older = { ...draft };
+    delete older.countRules;
+    keepDraft("alice", older);
+    expect(takeDraft("alice")).not.toBeNull();
+    keepDraft("alice", { ...draft, countRules: "h9v3g99D" });
+    expect(takeDraft("alice")).toBeNull();
+    expect(sessionStorage.getItem("bj.strategyDraft")).toBeNull();
+    sessionStorage.clear();
+  });
+
+  it("says in the strategy's note whether count rules are followed", () => {
+    expect(strategyNote(own(null))).toBe("Your own chart. It also makes the count plays.");
+    expect(strategyNote(own("h9v3g1D"))).toBe("Your own chart. It also follows your count rules.");
+    expect(strategyNote(own(""))).toBe("Your own chart.");
+    expect(strategyNote(own("h9v3g1D", { deviations: false }))).toBe("Your own chart.");
+    expect(strategyNote(STRATEGIES["basic-dev"])).toContain("bigger bets");
+    expect(strategyNote(STRATEGIES["basic-dev"], false)).not.toContain("bigger bets");
+  });
+});
+
+// ---- tips, "why", post-round, grading, simulator ----
+
+const run = (s, ...actions) => actions.reduce((state, a) => gameReducer(state, { refill: outOfCards, credits: 1000, ...a }), s);
+// One spot, dealt, past the deal step: the player's two cards, the dealer's up and hole.
+function dealt(codes, strategy, rules = {}) {
+  let s = run(initialGameState, { type: "START_GAME", shoe: stackedShoe(codes) });
+  s = run(s, { type: "SET_SETTING", values: { ...table(), strategyHelp: "coach", strategyId: strategy.id, ...rules } });
+  s = run(s, { type: "SET_STRATEGY", strategy }, { type: "ADD_BET", amount: 10 }, { type: "DEAL" });
+  s = s.pendingBets.reduce((acc, { seq }) => run(acc, { type: "BET_CONFIRMED", seq }), s);
+  return run(s, { type: "DEAL_DONE" });
+}
+const act = (s, type) => run(s, { type, handIdx: s.selectedHandIndex });
+// The automatic steps up to the results (the settle itself is FINISH_RESULTS).
+function finish(state) {
+  let s = state;
+  while (s.phase !== GamePhases.RESULTS) s = run(s, { type: nextAutoAction(s) });
+  return s;
+}
+const tip = (s) => tipFor(s, { credits: 1000, busy: false });
+// 10,7 v 7: basic stands. The cards seen are 10, 7, 7: a count shown as -1.
+const SEVENTEEN = ["10", "7", "7", "10"];
+
+describe("tips, the why, grading and the post-round line follow the player's rules", () => {
+  const strategy = own("h17v7g-5H");
+
+  it("Coach says the rule's move, labels it as a count play and says it is the player's own rule", () => {
+    const line = tip(dealt(SEVENTEEN, strategy));
+    expect(line.text).toBe("Hit");
+    expect(line.rec).toEqual(["hit"]);
+    expect(line.b).toBe("differs");
+    expect(line.label).toEqual({ kind: "count", text: "Count -1" });
+    expect(line.why).toContain("Your count rule: from -5 up, hit here.");
+    expect(line.why).toContain("Basic strategy would stand.");
+  });
+
+  it("words an 'under' rule and names no index where another rule takes over further on", () => {
+    expect(tip(dealt(SEVENTEEN, own("h17v7b5H"))).why).toContain("Your count rule: under +5, hit here.");
+    const overtaken = tip(dealt(SEVENTEEN, own("h17v7g-5H,h17v7g5S"))).why;
+    expect(overtaken).toContain("Your count rules say to hit here.");
+    expect(overtaken).not.toContain("from -5 up");
+  });
+
+  it("explains a moved standard rule and a moved insurance rule as the player's", () => {
+    const moved = rulesFor("insg5I").standard[0];
+    for (const [offer, words] of [["insurance", "take insurance"], ["evenMoney", "take even money"]]) {
+      expect(explain({ action: offer, offer, cell: "insurance", deviation: { ...moved, tc: 6 } })).toBe(`The count is +6. Your count rule: from +5 up, ${words} here.`);
+    }
+  });
+
+  it("grades a move by the rule, and the round summary counts it", () => {
+    const stood = act(dealt(SEVENTEEN, strategy), "STAND");
+    expect(gradeDecision(stood.decisions[0], strategy, stood.settings)).toEqual({ match: false, wanted: "hit" });
+    expect(gradeDecision(stood.decisions[0], STRATEGIES.basic, stood.settings)).toEqual({ match: true, wanted: "stand" });
+    const over = finish(stood);
+    const done = run(over, { type: "FINISH_RESULTS" });
+    expect(done.session.misses).toBe(1);
+    expect(done.creditEvents.at(-1).round.misses).toBe(1);
+    const [mistake] = findMistakes(done.lastRound.decisions, strategy, done.settings, done.answers);
+    expect(mistake.rec.action).toBe("hit");
+  });
+
+  it("the post-round line names the rule's move with the count it holds from", () => {
+    // stand on 17 against 7 with the dealer on 17: a push after a wrong move
+    const s = run(finish(act(dealt(SEVENTEEN, strategy), "STAND")), { type: "FINISH_RESULTS" });
+    const line = roundTip(s.lastRound, s.answers);
+    expect(line.toLowerCase()).toContain("from count -5");
+    expect(line.toLowerCase()).toContain("hit");
+  });
+
+  it.each([
+    ["double", "h10v10g2S", ["2", "3", "5"], "stand", "hit", /no double|can't double/],
+    ["surrender", "h15v10g-20H", ["2", "3", "10"], "hit", "stand", /surrender/],
+  ])("adds no 'if you can't %s' to advice that comes from the player's own rule", (_, rule, ranks, wanted, made, qualifier) => {
+    const mine = own(`${STANDARD_RULES},${rule}`);
+    const legal = { hit: true, stand: true, double: false, split: false, surrender: false };
+    // the rule is played whether or not the hand can double or surrender
+    expect(move(ranks, "10", mine, 5, { ...legal, double: true, surrender: true })).toBe(wanted);
+    const round = {
+      n: 1, strategy: mine, settings: table(), hands: [{ tag: 1, spot: 0, cards: ranks.map(card), bet: 10, payout: 0, result: "Lose" }],
+      dealer: { cards: ["10", "9"].map(card), total: 19 }, decisions: [{ tag: 1, spot: 0, phase: "play", action: made, ranks, up: "10", tc: 5, legal, stake: 10 }],
+    };
+    expect(roundTip(round, {})).not.toMatch(qualifier);
+  });
+
+  it("a right move by the rule is not a mistake", () => {
+    const s = act(dealt(["10", "7", "7", "10", "2"], strategy), "HIT");
+    expect(findMistakes(s.decisions, strategy, s.settings, {})).toEqual([]);
+  });
+
+  it("Coach's insurance offer follows the rule", () => {
+    const codes = ["10", "ace", "6", "7"];
+    const offered = dealt(codes, own("insg-5I"), { insurance: true, surrender: SurrenderOptions.NONE });
+    expect(offered.phase).toBe(GamePhases.OFFERS);
+    expect(tip(offered).rec).toEqual(["insurance"]);
+    expect(tip(offered).why).toContain("Your count rule: from -5 up, take insurance here.");
+    expect(tip(dealt(codes, own(""), { insurance: true, surrender: SurrenderOptions.NONE })).rec).toEqual(["decline"]);
+  });
+});
+
+describe("the simulator follows the player's rules", () => {
+  const raw = (strategy, patch) => ({ v: 1, rules: vegas, spots: 1, rounds: 800, bankroll: 100000, bet: 10, seed: 7, strategy, ...patch });
+  const base = { name: "Mine", chart: null, deviations: true, betRamp: null };
+
+  it("keeps a run's countRules, leaves them out of one without, and refuses bad ones", () => {
+    expect(cleanParams(raw({ ...base, countRules: "h16v10g1S" })).strategy.countRules).toBe("h16v10g1S");
+    expect(cleanParams(raw({ ...base, countRules: "" })).strategy.countRules).toBe("");
+    for (const strategy of [base, { ...base, countRules: null }]) expect("countRules" in cleanParams(raw(strategy)).strategy).toBe(false);
+    expect(cleanParams(raw({ ...base, countRules: "h16v10g99S" }))).toBeNull();
+    expect(cleanParams(raw({ ...base, countRules: 7 }))).toBeNull();
+    expect("betting" in cleanParams(raw(base))).toBe(false);
+  });
+
+  it("plays the written-out standard list to the same figures as null, and a rule changes them", () => {
+    const figures = (countRules) => playRun(cleanParams(raw({ ...base, countRules })));
+    const standard = figures(null);
+    expect(figures(STANDARD_RULES)).toEqual(standard);
+    // always stand on 12 to 16: not the same game
+    const stubborn = ["12", "13", "14", "15", "16"].map((n) => `h${n}v10g-20S`).join(",");
+    expect(figures(stubborn).net).not.toBe(standard.net);
+    expect(figures("").net).not.toBe(figures(stubborn).net);
+  });
+
+  it("compares a run with rules against plain basic strategy", () => {
+    const summary = runSimulation(cleanParams(raw({ ...base, countRules: "h16v10g-20S" })));
+    expect(summary.basic).not.toBeNull();
+  });
+
+  it("keeps the longest params within the API's 2000 characters", () => {
+    const params = cleanParams(raw(
+      { name: '"'.repeat(40), chart: basicChart(vegas), deviations: true, betRamp: null, countRules: Array(40).fill("p10v10b-20P").join(",") },
+      {
+        spots: 3, rounds: 100000, bankroll: 99999999.99, bet: 999999.99, seed: 0xffffffff,
+        betting: { name: '"'.repeat(40), unit: 99999, maxBet: 1000000, steps: Array(10).fill(999).join(","), onWin: "first", onLoss: "first", atEnd: "first", count: "999,999,999,999,999" },
+      },
+    ));
+    expect(params).not.toBeNull();
+    expect(JSON.stringify(params).length).toBeLessThanOrEqual(2000);
+  });
+});

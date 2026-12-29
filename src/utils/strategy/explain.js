@@ -15,6 +15,9 @@ export function explain({ action, cell, offer, deviation, sixToFive }, basic) {
   if (deviation) {
     const count = `The count is ${signedCount(deviation.tc)}.`;
     const index = signedCount(deviation.index);
+    // `only`: another rule takes over further along, so the index is not named; `own`: the player's rule, not a proven figure
+    if (deviation.only) return `${count} Your count rules say to ${DO[action]} here.`;
+    if (deviation.own) return `${count} Your count rule: ${deviation.below ? `under ${index}` : `from ${index} up`}, ${DO[action]} here.`;
     if (action === "insurance") return `${count} From ${index} up, insurance pays off.`;
     if (action === "evenMoney") return `${count} From ${index} up, take even money.`;
     return deviation.below ? `${count} Under ${index}, ${DO[action]} here.` : `${count} From ${index} up, ${DO[action]} here.`;

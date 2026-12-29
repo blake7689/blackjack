@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePlayer } from "./usePlayer";
 import { useGameActions } from "./useGame";
-import { useStrategies } from "./useStrategies";
+import { useBetting, useStrategies } from "./useStrategies";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { leaveGuard } from "../utils/leaveGuard";
@@ -16,7 +16,9 @@ export function useNavActions() {
   const loc = useLocation();
   const nav = useNavigate();
   const [asking, setAsking] = useState(null);
-  const { dirty } = useStrategies();
+  const strategies = useStrategies();
+  const betting = useBetting();
+  const drafts = [strategies.dirty && "strategy", betting.dirty && "betting"].filter(Boolean).join(" and ");
 
   const goHome = () => {
     if (loc.pathname === "/") return;
@@ -33,7 +35,7 @@ export function useNavActions() {
   const goStats = (section) => nav(section ? `/stats#${section}` : "/stats");
 
   const logOut = () => setAsking({
-    title: "Log out?", body: `Your balance stays on your account.${dirty ? " Unsaved strategy changes will be lost." : ""}`, safe: "Stay logged in", danger: "Log out",
+    title: "Log out?", body: `Your balance stays on your account.${drafts ? ` Unsaved ${drafts} changes will be lost.` : ""}`, safe: "Stay logged in", danger: "Log out",
     go: () => { resetGame(); logout(); nav("/"); },
   });
 

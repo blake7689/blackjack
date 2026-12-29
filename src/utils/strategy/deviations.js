@@ -31,6 +31,55 @@ export const DEVIATIONS = [
   { cell: "h15vA", index: 1, action: "surrender" },
 ];
 
+export const holds = ({ index, below }, tc) => (below ? tc < index : tc >= index);
+
+// ---- the player's own count rules (#252, strategy.countRules) ----
+// "<cell><g|b><index><action>" joined by ",": g = at the index or above, b = under it. null = the standard list above; "" = none. The API
+// takes the same pattern.
+export const MAX_RULES = 40;
+export const MAX_CELL_RULES = 3;
+const LETTERS = { H: "hit", S: "stand", D: "double", P: "split", R: "surrender", I: "insurance" };
+const INDEX = "0|-?(?:[1-9]|1[0-9]|20)";
+const RULE = new RegExp(`^(?:((?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A))([gb])(${INDEX})([HSDPR])|insg(${INDEX})I)$`);
+
+export function parseRule(text) {
+  const parts = RULE.exec(text);
+  if (!parts) return null;
+  const [, cell, way, index, letter, insurance] = parts;
+  if (!cell) return { cell: INSURANCE.cell, index: Number(insurance), action: INSURANCE.action };
+  return { cell, index: Number(index), action: LETTERS[letter], ...(way === "b" && { below: true }) };
+}
+
+export const ruleText = ({ cell, index, action, below }) =>
+  `${cell === INSURANCE.cell ? "ins" : cell}${below ? "b" : "g"}${index}${Object.keys(LETTERS).find((letter) => LETTERS[letter] === action)}`;
+
+export const STANDARD_RULES = DEVIATIONS.map(ruleText).join(",");
+
+export const validRules = (text) => typeof text === "string" && (text === "" || (text.split(",").length <= MAX_RULES && text.split(",").every((rule) => RULE.test(rule))));
+
+export const listRules = (countRules) => (countRules ?? STANDARD_RULES).split(",").map(parseRule).filter(Boolean);
+
+const STANDARD = { own: [], standard: DEVIATIONS };
+const parsed = new Map(); // text -> rules: each strategy's text is parsed once, not per decision
+
+// { own, standard }. `standard`: the standard rules kept, and the moved ones (a standard rule's cell, way and move at another index, `own`
+// too). `own`: every other rule of the player's, in the order it is tried: "at or above" from the highest index down, then "under" from the
+// lowest up.
+export function rulesFor(countRules) {
+  if (typeof countRules !== "string") return STANDARD;
+  let found = parsed.get(countRules);
+  if (found) return found;
+  found = { own: [], standard: [] };
+  for (const rule of listRules(countRules)) {
+    const like = DEVIATIONS.find((d) => d.cell === rule.cell && !d.below === !rule.below && d.action === rule.action);
+    if (!like) found.own.push({ ...rule, own: true });
+    else found.standard.push(like.index === rule.index ? like : { ...like, index: rule.index, own: true });
+  }
+  found.own.sort((a, b) => !!a.below - !!b.below || (a.below ? a.index - b.index : b.index - a.index));
+  parsed.set(countRules, found);
+  return found;
+}
+
 // Against an ace (and 12 vs 6) the index is for S17. Against a ten or an ace a surrender index is for late surrender, and a double or split
 // index needs a dealer blackjack that cannot take the added stake. Insurance has its own path and always holds.
 export function appliesTo({ cell, action }, settings) {

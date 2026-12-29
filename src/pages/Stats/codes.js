@@ -10,3 +10,6 @@ export const CODES = {
   r: { short: "Rs", name: "Surrender, else stand" },
   q: { short: "Rp", name: "Surrender, else split" },
 };
+
+// The five true counts a bet ramp or a betting strategy takes a figure for.
+export const COUNTS = ["1 or less", "2", "3", "4", "5 or more"];

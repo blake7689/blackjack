@@ -321,7 +321,7 @@ describe("the suggested bet and the balance", () => {
 
   it("says $0 where the ramp sits the count out", () => {
     expect(tip(between({ strategy: ramp(10), runningCount: 0 }), { credits: 0 }).text).toBe("Count 0");
-    expect(tip(between({ strategy: { ...ramp(10), betRamp: "10:0,0,1,1,1" } }), { credits: 0 }).text).toBe("Bet $0 · count 0");
+    expect(tip(between({ strategy: { ...ramp(10), betRamp: "10:0,0,1,1,1" } }), { credits: 0 }).text).toBe("Sit out · count 0");
   });
 
   it("never suggests more than the balance covers over the spots in play", () => {

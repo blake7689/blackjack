@@ -13,7 +13,7 @@ import { GamePhases } from "../utils/constants/gamePhases";
 import { renderUI } from "./testUtils";
 
 const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(() => Promise.resolve()) }));
-vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: () => Promise.resolve([]) }));
+vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: () => Promise.resolve([]), getBettingStrategies: () => Promise.resolve([]) }));
 vi.mock("../utils/api", () => ({ getToken: () => "token" }));
 
 const GUID = "0f8fad5b-d9cb-469f-a165-70867728950e";

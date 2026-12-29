@@ -192,7 +192,7 @@ export function GameProvider({ children }) {
   return (
     <GameActionsContext.Provider value={actions}>
       <GameStateContext.Provider value={shown}>
-        <StrategyProvider strategyId={state.settings.strategyId} active={state.strategy} dispatch={dispatch}>{children}</StrategyProvider>
+        <StrategyProvider strategyId={state.settings.strategyId} active={state.strategy} bettingId={state.settings.bettingId} betting={state.betting} dispatch={dispatch}>{children}</StrategyProvider>
       </GameStateContext.Provider>
     </GameActionsContext.Provider>
   );

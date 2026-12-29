@@ -20,6 +20,7 @@ import { parseChipValues, formatChipValues } from "../utils/chips";
 import { money, symbolOf } from "../utils/money";
 import { Chip } from "../components/Chip/Chip";
 import RulesSection from "../components/RulesSection/RulesSection";
+import BettingPicker from "../components/StrategyPicker/BettingPicker";
 import StrategyPicker from "../components/StrategyPicker/StrategyPicker";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
 import { HintLayer, PageHead, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
@@ -36,7 +37,7 @@ const PROFILE = ["userName", "email", "firstName", "lastName"];
 const IDENTITY = ["userName", "email"]; // changing one needs the current password
 const WRONG_PASSWORD = "Incorrect password."; // the API's words, for a wrong password and a lockout alike
 const PROFILE_FIELDS = { userName: ["Username", "username"], email: ["Email", "email"], firstName: ["First name", "given-name"], lastName: ["Last name", "family-name"] };
-const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "moveHint", "strategyId", "showOdds"];
+const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "moveHint", "strategyId", "bettingId", "showOdds"];
 const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
@@ -279,7 +280,8 @@ export default function Settings() {
               return <Radio key={value} checked={draft.moveHint === value} aria-disabled={off || undefined} data-pick-hint={value} onClick={() => !off && edit({ moveHint: value })}><span>{label}</span></Radio>;
             })}
           </Row>
-          <StrategyPicker value={draft.strategyId} onPick={(strategyId) => edit({ strategyId })} />
+          <StrategyPicker value={draft.strategyId} bettingId={draft.bettingId} onPick={(strategyId) => edit({ strategyId })} />
+          <BettingPicker value={draft.bettingId} strategyId={draft.strategyId} help={draft.strategyHelp} onPick={(bettingId) => edit({ bettingId })} />
           <Switch id="showOdds" label={text("showOdds").label} hint={text("showOdds").hint} note={oddsNote(draft.showOdds)} checked={draft.showOdds} onChange={(v) => edit({ showOdds: v })} />
           <div className="pc-only">{flag("showKeyHints")}</div>
         </>)}
