@@ -20,9 +20,12 @@ const RUNS = [['off', SIZES], ['coach', HELPED]];
 // them, help off and Coach; the three spots also with Check, for its miss line.
 const ODDS_RUNS = [['off', SIZES, true], ['coach', HELPED, true]];
 const title = (help, odds) => `${help === 'off' ? '' : `, ${help === 'coach' ? 'Coach' : 'Check'}`}${odds ? ', odds' : ''}`;
-// The longest words Check and Coach write with basic strategy, put into the line as it stands (strategy.spec.js has the words' own list).
-// Check names the hand (basic strategy surrenders 8,8 but never aces); Coach names only the move, with its label after the "i" (#252).
-const LONGEST = { check: 'Spot 3: Basic strategy: Surrender · pair of 8s vs 10', coach: 'Spot 3: Surrender' };
+// The longest words, put into the line as it stands (strategy.spec.js has the words' own list): Coach's on a turn names only the move, with
+// its label after the "i" (#252). Post Round Tips ("check") writes after a round only.
+const LONGEST = {
+  check: 'Paid off, but under count +10, stand on soft 19 against an ace if no surrender.',
+  coach: 'Spot 3: Surrender',
+};
 const LABEL = 'Close call'; // surrender is the move, so it can't also be one you can't make
 // Known, accepted findings. Each is matched by its kind, its sizes and the text of the offender; keep this list minimal, one line of reason each.
 // A waiver that matches nothing in a run is not an error (the finding may be fixed); delete it then.
@@ -471,8 +474,10 @@ for (const [w, h] of SIZES) {
       await hitReady(page);
       await btn(page, 'Stay').click();
       await nextReady(page);
-      await expect(page.locator('.tip-line .tip-text')).toHaveText(/^10 W{10}…: Hit · \d+ vs \d+$/);
-      await audit(page, size, 'E1 Check miss naming a long strategy');
+      await expect(page.locator('.tip-line .tip-text')).toContainText(/(next time|count [+-]?\d+)[:,]? hit /i, { timeout: 20_000 }); // the miss, by the long strategy's chart
+      await audit(page, size, 'E1 the line after a miss by a long strategy');
+      await page.locator('.tip-line .tip-text').evaluate((el, to) => { el.textContent = to; }, LONGEST.check);
+      await audit(page, size, 'E1b the longest line after a round');
 
       const step = async (name) => { await audit(page, size, name, 'settings'); await noSideways(page, size, name); };
       await btn(page, 'Settings').click();
@@ -484,8 +489,11 @@ for (const [w, h] of SIZES) {
       await btn(page, 'Table').click();
       await btn(page, 'Next hand').click();
       // the ramp asks for $99,899,001: the line suggests the balance instead (#250). Then the widest line it could write, put in as it stands.
-      await expect(page.locator('.tip-line .tip-text')).toContainText(/Suggested \$[45],\d{3} · TC/);
-      await page.locator('.tip-line .tip-text').evaluate((el) => { el.textContent = 'Session 100% · 0 misses · Suggested $99,899,001 per spot · TC +10'; });
+      await placeBet(page); // the next bet takes the round's line away
+      await expect(page.locator('.tip-line .tip-text')).toContainText(/Bet \$[45],\d{3} · count/);
+      await page.locator('.tip-line .tip-text').evaluate((el) => {
+        el.innerHTML = '<span class="tip-row">Session -$100,000 · 99 won, 99 lost · 100% correct<span class="tip-long"> moves</span></span><span class="tip-row">Bet $99,899,001 per spot · count +10</span>';
+      });
       helpOf.set(page, 'coach');
       await audit(page, size, 'E3 the largest suggested bet');
 
@@ -606,14 +614,14 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
       await hitReady(page);
       await figuresIn(page, odds);
       await audit(page, size, 'M4 three spots, your move');
-      if (odds && help !== 'off') { // the longest words beside all the figures
+      if (odds && help === 'coach') { // the longest words beside all the figures (Post Round Tips has none on a turn: M6 has them)
         const words = page.locator('.tip-line .tip-text');
         const was = await words.textContent();
         // Coach's label sits after the "i": the longest one is added there for the audit, then taken away
         await words.evaluate((el, { text, label }) => {
           el.textContent = text;
           if (label) el.parentElement.insertAdjacentHTML('beforeend', `<span class="tip-label blocked" data-audit>${label}</span>`);
-        }, { text: LONGEST[help], label: help === 'coach' ? LABEL : null });
+        }, { text: LONGEST[help], label: LABEL });
         await audit(page, size, 'M4 with the longest tip words');
         await words.evaluate((el, to) => { el.textContent = to; el.parentElement.querySelector('[data-audit]')?.remove(); }, was);
       }
@@ -622,21 +630,20 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
       await hitReady(page);
       await figuresIn(page, odds);
       await audit(page, size, 'M5 four hands');
-      let misses = 0;
       for (let i = 0; i < 8; i++) {
         await expect(btn(page, 'Stay').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
         if (await btn(page, 'Next hand').count()) break;
+        if (help === 'check') await expect(page.locator('.tip-line .tip-text')).toHaveText(''); // nothing during a hand
         await btn(page, 'Stay').click();
-        if (help !== 'check') continue;
-        await expect(btn(page, 'Stay').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
-        if (await btn(page, 'Next hand').count() || !/Basic strategy:/.test(await page.locator('.tip-line .tip-text').textContent())) continue;
-        misses += 1;
-        await figuresIn(page, odds);
-        await audit(page, size, `M5 Check miss ${misses}`);
       }
-      if (help === 'check') expect(misses, 'a Check miss was on show during a turn').toBeGreaterThan(0);
       await nextReady(page);
       await audit(page, size, 'M6 results');
+      if (help !== 'off') { // the round's own line, then the longest there is
+        const words = page.locator('.tip-line .tip-text');
+        await expect(words).not.toHaveText('');
+        await words.evaluate((el, to) => { el.textContent = to; }, LONGEST.check);
+        await audit(page, size, 'M6 results with the longest line');
+      }
     });
   });
 }

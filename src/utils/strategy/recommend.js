@@ -92,7 +92,7 @@ export function recommendOffer(offer, hand, upCard, legal, strategy, tc, setting
   return { offer, action: "decline", cell: INSURANCE.cell };
 }
 
-const card = (rank) => ({ rank, value: rank === "ace" ? 11 : Number(rank) || 10 });
+export const card = (rank) => ({ rank, value: rank === "ace" ? 11 : Number(rank) || 10 });
 
 // The same, for an entry of the reducer's decision log.
 export function recommendDecision({ phase, offer, ranks, up, tc, legal }, strategy, settings) {

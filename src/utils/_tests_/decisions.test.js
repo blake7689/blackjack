@@ -168,29 +168,31 @@ describe("session accuracy", () => {
   const miss = () => playToSettle(dealt(["10", "10", "6", "7"], { rules: { surrender: "none" } }));
 
   it("adds the round's graded choices at the settle, whatever the help mode", () => {
-    expect(initialGameState.session).toEqual({ decisions: 0, misses: 0 });
+    expect(initialGameState.session).toEqual({ decisions: 0, misses: 0, rounds: 0, net: 0, wins: 0, losses: 0 });
     const s = miss();
     expect(s.settings.strategyHelp).toBe("off");
-    expect(s.session).toEqual({ decisions: 1, misses: 1 });
+    expect(s.session).toMatchObject({ decisions: 1, misses: 1 });
   });
 
   it("keeps counting across rounds and table resets, and is cleared by sign-out", () => {
     const first = miss();
     const table = run(first, { type: "CONTINUE" }, { type: "END_ROUND" });
-    expect(table.session).toEqual({ decisions: 1, misses: 1 });
+    expect(table.session).toMatchObject({ decisions: 1, misses: 1 });
     const reset = run(table, { type: "RESET_GAME", shoe: stackedShoe(["10", "10", "9", "7"]), phase: GamePhases.PRE_DEAL });
-    expect(reset.session).toEqual({ decisions: 1, misses: 1 });
+    expect(reset.session).toMatchObject({ decisions: 1, misses: 1 });
     let again = run(reset, { type: "ADD_BET", amount: 10 }, { type: "DEAL" });
     again = again.pendingBets.reduce((acc, { seq }) => run(acc, { type: "BET_CONFIRMED", seq }), again);
     again = playToSettle(run(again, { type: "DEAL_DONE" }));
-    expect(again.session).toEqual({ decisions: 2, misses: 1 }); // standing on 19 is right
-    expect(run(again, { type: "SIGN_OUT" }).session).toEqual({ decisions: 0, misses: 0 });
+    expect(again.session).toMatchObject({ decisions: 2, misses: 1 }); // standing on 19 is right
+    expect(run(again, { type: "SIGN_OUT" }).session).toMatchObject({ decisions: 0, misses: 0 });
   });
 
   it("is not touched by a grading failure, and the settle still goes out", () => {
     const s = miss();
     const broken = gameReducer({ ...s, strategy: null }, { type: "FINISH_RESULTS" });
-    expect(broken.session).toBe(s.session);
+    const { decisions, misses, rounds, net, losses } = s.session;
+    // the graded counts stay as they were; the round's money is still counted
+    expect(broken.session).toMatchObject({ decisions, misses, rounds: rounds + 1, net: 2 * net, losses: losses + 1 });
     expect(broken.creditEvents.at(-1)).toMatchObject({ kind: "settle" });
   });
 });

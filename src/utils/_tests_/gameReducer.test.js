@@ -2130,9 +2130,10 @@ describe("a refused payout (#196)", () => {
   const refused = (s, payout = 20) => run(s, { type: "BET_REJECTED", seq: s.creditEvents.at(-1).seq, payout });
   afterEach(() => setCurrency("USD"));
 
-  it("sets a notice with the amount, and changes nothing else", () => {
+  it("sets a notice with the amount, takes the payout out of the session and the round's tip, and changes nothing else", () => {
     const s = won();
-    expect(refused(s)).toEqual({ ...s, payoutNotice: TEXT, refusedPayout: 20 });
+    expect(s.session).toMatchObject({ rounds: 1, net: 10, wins: 1, losses: 0 });
+    expect(refused(s)).toEqual({ ...s, payoutNotice: TEXT, refusedPayout: 20, lastRound: null, session: { ...s.session, net: -10, wins: 0, losses: 1 } });
   });
 
   it("names the amount in the player's currency, to the cent", () => {

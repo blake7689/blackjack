@@ -154,7 +154,7 @@ describe("the active strategy through GameProvider", () => {
     await ctx.signOut();
     expect(ctx.state.settings.strategyId).toBe("basic-dev"); // settings survive sign-out
     expect(ctx.state.strategy).toBe(STRATEGIES["basic-dev"]); // SIGN_OUT put basic back; the provider re-applied it
-    expect(ctx.state.session).toEqual({ decisions: 0, misses: 0 });
+    expect(ctx.state.session).toEqual(initialGameState.session);
     remote.getSettings.mockResolvedValue({ strategyId: "basic" });
     await ctx.signIn();
     expect(ctx.state.strategy).toBe(STRATEGIES.basic);

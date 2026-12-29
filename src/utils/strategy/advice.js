@@ -7,10 +7,11 @@ import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { SurrenderOptions } from "../constants/ruleOptions";
-import { money } from "../money";
+import { money, signed } from "../money";
 import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, PERCENT_NOTE, signedCount, winsMoreNote } from "./explain";
-import { blockedChoice, gradeDecision, recommend, recommendDecision, recommendOffer, STRATEGIES } from "./recommend";
+import { blockedChoice, recommend, recommendOffer, STRATEGIES } from "./recommend";
+import { roundTip } from "./roundTips";
 
 const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
 const OFFERS = { insurance: ["Take insurance", "No insurance"], evenMoney: ["Take even money", "No even money"], surrender: ["Surrender", "No surrender"] };
@@ -39,12 +40,6 @@ function affordable(bet, balance, { handSpots, chipValues }) {
   if (bet <= each) return bet;
   const [chip] = visibleChips(chipValues, balance);
   return chip <= each ? Math.floor(each / chip) * chip : null;
-}
-
-// The line is one row: a player's own strategy (the one with a chart) is named in at most 14 characters. Cut by code point, not mid-emoji.
-function shortName({ name, chart }) {
-  const chars = [...name];
-  return chart && chars.length > 14 ? `${chars.slice(0, 13).join("").trimEnd()}…` : name;
 }
 
 const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is a close call
@@ -93,12 +88,16 @@ function figureNotes(state, credits, answer, pick) {
   return notes;
 }
 
+// The phases a settled round's line stays over, until the player starts the next bet (which clears `lastRound`).
+const AFTER = new Set([GamePhases.POST_ROUND, GamePhases.END_ROUND, GamePhases.PRE_DEAL]);
+
 // null when the tip line has nothing of Strategy help's or the "i"'s to show (help off and no decision, or Show odds off). Else
 // { text, rec } (rec: "hit" | "stand" | "double" | "split" | "surrender" | "insurance" | "evenMoney" | "decline", the keys Coach marks),
 // with an "i" also { why, key, whyName }, Coach also { b: "same" | "differs" | undefined (basic strategy alone), label: { kind, text } |
-// null }, Check also { announce, announceKey } for the board's live region.
+// null }; before play also { lines: [[part]] } (the same words, one row per list), after a round { announce, announceKey } for the
+// board's live region. Check ("Post Round Tips") says nothing while a hand is played.
 export function tipFor(state, { credits, busy }) {
-  const { phase, hands, dealer, offers, selectedHandIndex, settings, strategy, decisions, session, shoe, runningCount } = state;
+  const { phase, hands, dealer, offers, selectedHandIndex, settings, strategy, session, shoe, runningCount, lastRound } = state;
   const hand = hands[selectedHandIndex];
   const turn = phase === GamePhases.PLAYER_TURN && hand?.status === HandStatus.PLAYING && !hand.awaitingCard;
   const acting = !busy && (turn || phase === GamePhases.OFFERS); // only when the player can act
@@ -113,45 +112,34 @@ export function tipFor(state, { credits, busy }) {
     : undefined;
   if (help === "off") return about ? { text: "", rec: [], ...about } : null;
 
-  const quiet = { text: "", rec: [], ...(!coach && { announce: "", ...about }) };
+  const quiet = { text: "", rec: [], ...(!coach && about) };
   const tc = () => shownTrueCount(runningCount, cardsRemaining(shoe));
   const several = severalSpots(settings, hands);
   const prefix = (spot) => (several ? `Spot ${spot + 1}: ` : "");
 
+  const line = lastRound && AFTER.has(phase) ? roundTip(lastRound, state.answers) : null;
+  // worded apart from the line on show, so it is not found twice
+  if (line) return { ...quiet, text: line, announce: `Round tip: ${line}`, announceKey: lastRound.n };
+
   if (phase === GamePhases.PRE_DEAL || phase === GamePhases.END_ROUND) {
-    const parts = [];
-    if (session.decisions > 0) {
-      const percent = Math.floor((100 * (session.decisions - session.misses)) / session.decisions);
-      parts.push(`Session ${percent}%`, `${session.misses} miss${session.misses === 1 ? "" : "es"}`);
+    const sofar = [];
+    if (session.rounds > 0) {
+      sofar.push(`Session ${signed(session.net)}`, `${session.wins} won, ${session.losses} lost`);
+      if (session.decisions > 0) sofar.push(`${Math.floor((100 * (session.decisions - session.misses)) / session.decisions)}% correct moves`);
     }
+    const next = [];
     if (coach && phase === GamePhases.PRE_DEAL && strategy.betRamp) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
       const bet = affordable(suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
-      if (bet !== null) parts.push(`Suggested ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}`);
-      parts.push(`TC ${signedCount(count)}`);
+      if (bet !== null) next.push(`Bet ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}`);
+      next.push(`${bet === null ? "Count" : "count"} ${signedCount(count)}`);
     }
-    return { ...quiet, text: parts.join(" · ") };
+    const lines = [sofar, next].filter((parts) => parts.length);
+    return { ...quiet, text: lines.flat().join(" · "), ...(lines.length && { lines }) };
   }
 
-  if (!coach) {
-    const last = decisions.at(-1);
-    if (!last) return quiet;
-    // "No thanks" logs one entry for each offer it closes: a miss in any of them is shown.
-    const batch = last.action === "decline" ? decisions.filter((d) => d.tag === last.tag && d.action === "decline") : [last];
-    const miss = batch.find((d) => !gradeDecision(d, strategy, settings).match);
-    if (!miss) return quiet;
-    const rec = recommendDecision(miss, strategy, settings);
-    const wanted = miss.phase === "offer" ? offerWords(miss.offer, rec.action) : MOVES[rec.action];
-    const row = rec.cell === "insurance" ? "" : describe(rec.cell, "");
-    return {
-      ...quiet,
-      text: `${prefix(miss.spot)}${shortName(strategy)}: ${wanted}${row && ` · ${row}`}`,
-      // Worded apart from the line on show, so it is not found twice.
-      announce: `Strategy miss${several ? ` on spot ${miss.spot + 1}` : ""}. ${strategy.name} says ${wanted.toLowerCase()}${row && ` for ${row.replace(" vs ", " against ")}`}.`,
-      announceKey: decisions.length,
-    };
-  }
+  if (!coach) return quiet;
 
   if (!acting) return quiet;
   const legal = handActions(hand, dealer, spotHands(hands, hand.spot), credits, settings);

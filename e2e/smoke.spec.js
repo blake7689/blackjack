@@ -341,7 +341,7 @@ test('a payout the server refuses is said in place of the verdict until the next
 function amountNotices() {
   const big = 1234567.5;
   const reduce = (state, action) => gameReducer({ ...initialGameState, ...state }, action);
-  const payout = reduce({}, { type: 'BET_REJECTED', payout: big });
+  const payout = reduce({}, { type: 'BET_REJECTED', seq: 1, payout: big }); // with the settle's seq, as GameProvider sends it
   const broke = {
     type: 'END_ROUND', credits: 0, state: { initialBet: big, settings: { ...initialGameState.settings, resetInitialBet: true, autoDeal: true } },
   };

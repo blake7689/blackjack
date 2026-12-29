@@ -7,7 +7,7 @@ import GameBoard from "../components/GameBoard/GameBoard";
 import { StrategyProvider } from "../providers/StrategyProvider";
 import { STRATEGIES } from "../utils/strategy/recommend";
 import { renderUI } from "./testUtils";
-import { gameReducer, initialGameState } from "../utils/gameReducer";
+import { gameReducer, initialGameState, nextAutoAction } from "../utils/gameReducer";
 import { RULE_PRESETS } from "../utils/rulePresets";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { stackedShoe, outOfCards, confirmBets } from "../utils/_tests_/stackedShoe";
@@ -17,6 +17,15 @@ const why = () => screen.getByRole("button", { name: "Why this move" });
 const bubble = () => screen.queryByRole("note");
 
 describe("TipLine", () => {
+  it("before play puts the session and the next bet on a row each, \"moves\" set apart so a narrow screen can drop it", () => {
+    const lines = [["Session +$75", "6 won, 4 lost", "92% correct moves"], ["Bet $50", "count +1"]];
+    const { container } = render(<TipLine tip={{ text: lines.flat().join(" · "), rec: [], lines }} />);
+    const rows = [...container.querySelectorAll(".tip-row")];
+    expect(rows.map((r) => r.textContent)).toEqual(["Session +$75 · 6 won, 4 lost · 92% correct moves", "Bet $50 · count +1"]);
+    expect(rows[0].querySelector(".tip-long").textContent).toBe(" moves");
+    expect(rows[1].querySelector(".tip-long")).toBeNull();
+  });
+
   it("is an empty slot with help off", () => {
     const { container } = render(<TipLine tip={null} />);
     expect(container.innerHTML).toBe('<div class="tip-line"></div>');
@@ -203,22 +212,44 @@ describe("the table with Strategy help", () => {
     expect(container.querySelectorAll("[aria-live]")).toHaveLength(1);
   });
 
-  it("Check: a miss shows on the line and is read, in other words, from the message line; the prompt is found once", () => {
+  it("Post Round Tips: nothing during the hand, then the line, read once in other words from the message line", () => {
     let s = dealt(["10", "10", "6", "7"], { help: "check", rules: { surrender: "none" } });
     const { container, gameState, rerender } = board(s);
     expect(tipText(container)).toBe("");
     expect(container.querySelector(".msg").textContent).toBe("Your move");
     s = run(s, { type: "STAND", handIdx: 0 });
-    Object.assign(gameState, s, { phase: GamePhases.PLAYER_TURN }); // still on screen while the next decision waits
+    Object.assign(gameState, s);
     rerender(<GameBoard />);
-    expect(tipText(container)).toBe("Basic strategy: Hit · 16 vs 10");
-    const heard = "Strategy miss. Basic strategy says hit for 16 against 10.";
-    expect(container.querySelector(".msg .sr-only").textContent).toBe(heard);
-    expect(screen.getByText(heard)).toBeTruthy();
-    expect(screen.getByText("Your move")).toBeTruthy();
-    expect(screen.getByText("Basic strategy: Hit · 16 vs 10")).toBeTruthy();
+    expect(tipText(container)).toBe(""); // not right after the move
+    while (s.phase !== GamePhases.POST_ROUND) s = run(s, { type: nextAutoAction(s) });
+    Object.assign(gameState, s);
+    rerender(<GameBoard />);
+    const line = "One to fix. Next time: hit 16 against a 10.";
+    expect(tipText(container)).toBe(line);
+    const heard = () => container.querySelector(".msg .sr-only:last-child").textContent;
+    expect(heard()).toBe(`Round tip: ${line}`);
+    expect(screen.getByText(`Round tip: ${line}`)).toBeTruthy();
+    expect(screen.getByText(line)).toBeTruthy(); // the line's exact words are found once
     expect(container.querySelectorAll("[aria-live], [role=status], [role=alert]")).toHaveLength(1);
     expect(container.querySelector(".rec")).toBeNull();
+
+    // an odds answer that arrives late rewords the line on show; it is not read a second time
+    const announcer = container.querySelector(".msg .sr-only span");
+    Object.assign(gameState, { lastRound: { ...s.lastRound, n: 1, decisions: [] } });
+    rerender(<GameBoard />);
+    expect(tipText(container)).not.toBe(line);
+    expect(heard()).toBe(`Round tip: ${line}`);
+    expect(container.querySelector(".msg .sr-only span")).toBe(announcer);
+
+    // the next round's is read
+    Object.assign(gameState, { lastRound: { ...s.lastRound, n: 2 } });
+    rerender(<GameBoard />);
+    expect(heard()).toBe(`Round tip: ${tipText(container)}`);
+
+    // the next bet takes it away
+    Object.assign(gameState, { lastRound: null });
+    rerender(<GameBoard />);
+    expect(heard()).toBe("");
   });
 });
 

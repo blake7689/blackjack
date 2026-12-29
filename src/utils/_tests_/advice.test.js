@@ -1,6 +1,6 @@
 // What the tip line says and which dock keys Coach rings (#3 phase 2; criteria 6-8). Rounds are dealt through the real reducer.
 import { describe, it, expect } from "vitest";
-import { gameReducer, initialGameState } from "../gameReducer";
+import { gameReducer, initialGameState, nextAutoAction } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
 import { STRATEGIES } from "../strategy/recommend";
 import { basicChart } from "../strategy/charts";
@@ -25,6 +25,17 @@ function dealt(codes, { help = "coach", strategy = "basic", rules = {}, bets = [
 }
 const act = (s, type, more) => run(s, { type, handIdx: s.selectedHandIndex, ...more });
 const tip = (s, { credits = 1000, busy = false } = {}) => tipFor(s, { credits, busy });
+// Stands every hand still to play and takes the automatic steps up to the settle.
+function finish(state) {
+  let s = state;
+  while (s.phase !== GamePhases.POST_ROUND) {
+    if (s.phase === GamePhases.PLAYER_TURN && !nextAutoAction(s)) s = act(s, "STAND");
+    else if (nextAutoAction(s)) s = run(s, { type: nextAutoAction(s) });
+    else s = run(s, { type: "BET_CONFIRMED", seq: s.pendingBets[0].seq });
+  }
+  return s;
+}
+const roundLine = (state) => tip(finish(state)).text;
 // A state between rounds, with help on. A one-card shoe is one deck left, so the true count is the running count.
 const between = (extra = {}, help = "coach") => ({ ...initialGameState, phase: GamePhases.PRE_DEAL, shoe: stackedShoe(["2"]), settings: { ...initialGameState.settings, strategyHelp: help }, ...extra });
 
@@ -142,75 +153,75 @@ describe("Coach at the offers", () => {
   });
 });
 
-describe("Check", () => {
+// "Post Round Tips" (stored "check"): nothing while the hand is played, one line once it is over (#252).
+describe("Post Round Tips", () => {
   const check = (codes, options) => dealt(codes, { help: "check", ...options });
 
-  it("says nothing before a move, or after a matching one", () => {
+  it("says nothing before or after a move", () => {
     const s = check(["10", "10", "6", "7"], { rules: { surrender: "none" } });
-    expect(tip(s)).toEqual({ text: "", rec: [], announce: "" });
-    expect(tip(act(s, "HIT", { refill: () => stackedShoe(["2"]) }))).toEqual({ text: "", rec: [], announce: "" });
+    expect(tip(s)).toEqual({ text: "", rec: [] });
+    expect(tip(act(s, "HIT", { refill: () => stackedShoe(["2"]) }))).toEqual({ text: "", rec: [] });
+    expect(tip(act(s, "STAND"))).toEqual({ text: "", rec: [] }); // a move that differs, the dealer still to play
   });
 
-  it("shows a move that differs, and words the announcement apart from the line", () => {
-    const s = act(check(["10", "10", "6", "7"], { rules: { surrender: "none" } }), "STAND");
-    expect(tip(s)).toEqual({
-      text: "Basic strategy: Hit · 16 vs 10", rec: [],
-      announce: "Strategy miss. Basic strategy says hit for 16 against 10.", announceKey: 1,
-    });
-    expect(tip({ ...s, phase: GamePhases.POST_ROUND }).text).toBe("Basic strategy: Hit · 16 vs 10"); // until the next decision
+  it("names a move that differs once the round is over, and words the announcement apart from the line", () => {
+    const s = finish(act(check(["10", "10", "6", "7"], { rules: { surrender: "none" } }), "STAND"));
+    const line = "One to fix. Next time: hit 16 against a 10.";
+    expect(tip(s)).toEqual({ text: line, rec: [], announce: `Round tip: ${line}`, announceKey: 1 });
   });
 
   it("never rings a key", () => {
     expect(tip(check(["6", "6", "5", "7"])).rec).toEqual([]);
   });
 
-  it("starts with the spot when there are several", () => {
-    const s = act(check(["10", "10", "10", "6", "6", "7"], { bets: [10, 10], rules: { surrender: "none" } }), "STAND");
-    expect(tip(s).text).toBe("Spot 1: Basic strategy: Hit · 16 vs 10");
-    expect(tip(s).announce).toBe("Strategy miss on spot 1. Basic strategy says hit for 16 against 10.");
-  });
-
-  it("an offer miss: taking insurance says No insurance, with no hand", () => {
+  it("an offer miss: insurance taken is named after the round", () => {
     const s = run(check(["10", "A", "7", "7"], { rules: { surrender: "none" } }), { type: "TAKE_INSURANCE" });
-    expect(tip(s)).toMatchObject({ text: "Basic strategy: No insurance", announce: "Strategy miss. Basic strategy says no insurance." });
+    expect(roundLine(run(s, { type: "PEEK" }))).toMatch(/say no to insurance\.$/);
   });
 
-  it("No thanks shows the miss among the offers it closed", () => {
+  it("No thanks: the miss among the offers it closed is the one named", () => {
     const s = run(check(["10", "A", "6", "7"], { rules: { surrender: "early" } }), { type: "DECLINE_OFFERS" });
-    expect(tip(s).text).toBe("Basic strategy: Surrender · 16 vs A"); // insurance matched, surrender did not
+    expect(roundLine(run(s, { type: "PEEK" }))).toMatch(/surrender 16 against an ace\.$/); // insurance matched, surrender did not
     const rich = check(["10", "A", "10", "7"], { strategy: "basic-dev", rules: { surrender: "early" } });
     const declined = run({ ...rich, runningCount: 9 }, { type: "DECLINE_OFFERS" });
-    expect(tip(declined).text).toBe("Basic + deviations: Take insurance"); // the first of the closed offers that differs
+    expect(roundLine(run(declined, { type: "PEEK" }))).toMatch(/take insurance\.$/); // the first of the closed offers that differs
   });
 });
 
 describe("between rounds", () => {
-  const session = (decisions, misses) => tip(between({ session: { decisions, misses } })).text;
+  const played = { rounds: 1, net: 0, wins: 0, losses: 0 };
+  const session = (decisions, misses) => tip(between({ session: { ...played, decisions, misses } })).text;
 
-  it("shows the session's accuracy, rounded down, once there is a decision", () => {
-    expect(session(0, 0)).toBe("");
-    expect(session(2, 0)).toBe("Session 100% · 0 misses");
-    expect(session(4, 1)).toBe("Session 75% · 1 miss");
-    expect(session(37, 3)).toBe("Session 91% · 3 misses");
-    expect(session(200, 1)).toBe("Session 99% · 1 miss");
-    expect(tip(between({ session: { decisions: 4, misses: 1 }, phase: GamePhases.END_ROUND })).text).toBe("Session 75% · 1 miss");
-    expect(tip(between({ session: { decisions: 4, misses: 1 } }, "check"))).toEqual({ text: "Session 75% · 1 miss", rec: [], announce: "" });
+  it("shows the session once a round has been settled, the correct moves rounded down", () => {
+    expect(tip(between({ session: { ...initialGameState.session, decisions: 4, misses: 1 } })).text).toBe(""); // no round yet
+    expect(session(0, 0)).toBe("Session $0 · 0 won, 0 lost");
+    expect(session(2, 0)).toBe("Session $0 · 0 won, 0 lost · 100% correct moves");
+    expect(session(4, 1)).toBe("Session $0 · 0 won, 0 lost · 75% correct moves");
+    expect(session(37, 3)).toBe("Session $0 · 0 won, 0 lost · 91% correct moves");
+    expect(session(200, 1)).toBe("Session $0 · 0 won, 0 lost · 99% correct moves");
+    const sofar = { rounds: 10, net: 75, wins: 6, losses: 4, decisions: 100, misses: 8 };
+    const text = "Session +$75 · 6 won, 4 lost · 92% correct moves";
+    expect(tip(between({ session: sofar, phase: GamePhases.END_ROUND })).text).toBe(text);
+    expect(tip(between({ session: sofar }, "check"))).toEqual({ text, rec: [], lines: [text.split(" · ")] });
+    expect(tip(between({ session: { ...sofar, net: -1234.5 } }, "check")).text).toMatch(/^Session -\$1,234\.50 · /);
   });
 
   const ramp = { ...STRATEGIES["basic-dev"], betRamp: "10:1,2,3,4,5" };
   it.each([[-3, "$10", "-3"], [0, "$10", "0"], [1, "$10", "+1"], [2, "$20", "+2"], [3, "$30", "+3"], [4, "$40", "+4"], [5, "$50", "+5"], [11, "$50", "+11"]])(
     "Coach with a ramp at TC %i suggests %s", (count, bet, shown) => {
-      expect(tip(between({ strategy: ramp, runningCount: count })).text).toBe(`Suggested ${bet} · TC ${shown}`);
+      expect(tip(between({ strategy: ramp, runningCount: count })).text).toBe(`Bet ${bet} · count ${shown}`);
     });
 
   it("the built-in deviations ramp is 25 x 1, 1, 2, 4, 8 units", () => {
     const at = (count) => tip(between({ strategy: STRATEGIES["basic-dev"], runningCount: count })).text.split(" · ")[0];
-    expect([1, 2, 3, 4, 5].map(at)).toEqual(["Suggested $25", "Suggested $25", "Suggested $50", "Suggested $100", "Suggested $200"]);
+    expect([1, 2, 3, 4, 5].map(at)).toEqual(["Bet $25", "Bet $25", "Bet $50", "Bet $100", "Bet $200"]);
   });
 
-  it("uses the true count, not the running one, and adds the suggestion after the accuracy", () => {
+  it("uses the true count, not the running one, and puts the suggestion on its own row under the session", () => {
     const shoe = stackedShoe(Array(104).fill("7")); // two decks left
-    expect(tip(between({ strategy: ramp, shoe, runningCount: 6, session: { decisions: 1, misses: 0 } })).text).toBe("Session 100% · 0 misses · Suggested $30 · TC +3");
+    const t = tip(between({ strategy: ramp, shoe, runningCount: 6, session: { ...played, decisions: 1, misses: 0 } }));
+    expect(t.lines).toEqual([["Session $0", "0 won, 0 lost", "100% correct moves"], ["Bet $30", "count +3"]]);
+    expect(t.text).toBe(t.lines.flat().join(" · "));
   });
 
   it("suggests nothing without a ramp, outside Coach, or once the round is being swept", () => {
@@ -260,24 +271,17 @@ describe("a custom strategy", () => {
     expect(t.why).toBe(why);
   });
 
-  it("grades a move against its own chart in Check, and names itself on a miss", () => {
+  it("grades a move against its own chart in the round's line", () => {
     const strategy = own(HARD_11, "6", "S", { name: "A very long strategy name" });
     const hit = act(play(HIT_11, strategy, { help: "check" }), "HIT");
-    expect(tip(hit).text).toBe("A very long s…: Stand · 11 vs 6");
-    expect(tip(hit).announce).toBe("Strategy miss. A very long strategy name says stand for 11 against 6.");
+    expect(roundLine(hit)).toMatch(/stand on 11 against a 6( if you can't double)?\.$/);
     const matched = act(play(HIT_11, strategy, { help: "check" }), "STAND");
-    expect(tip(matched).text).toBe("");
+    expect(roundLine(matched)).not.toContain("11 against");
   });
-
-  it.each([["Fourteen chars", "Fourteen chars"], ["Exactly fifteen", "Exactly fifte…"], ["Twelve chars and more", "Twelve chars…"], ["\u{1F0A1}".repeat(15), `${"\u{1F0A1}".repeat(13)}…`]])(
-    "shortens the name %s on the tip line by whole characters", (name, shown) => {
-      const s = act(play(HIT_11, own(HARD_11, "6", "S", { name }), { help: "check" }), "HIT");
-      expect(tip(s).text).toBe(`${shown}: Stand · 11 vs 6`);
-    });
 
   it("suggests the bet of its own ramp, and none without one", () => {
     const strategy = own(HARD_11, "6", "S", { betRamp: "10:1,2,3,4,5" });
-    expect(tip(between({ strategy, runningCount: 4 })).text).toBe("Suggested $40 · TC +4");
+    expect(tip(between({ strategy, runningCount: 4 })).text).toBe("Bet $40 · count +4");
     expect(tip(between({ strategy: { ...strategy, betRamp: null }, runningCount: 4 })).text).toBe("");
   });
 });
@@ -291,20 +295,20 @@ describe("the suggested bet and the balance", () => {
   };
 
   it.each([
-    ["is the ramp's own where it fits", { credits: 1000 }, "Suggested $100 · TC 0"],
-    ["is the ramp's own when it takes the whole balance", { credits: 100 }, "Suggested $100 · TC 0"],
-    ["is capped by the balance when that is below the unit", { credits: 40 }, "Suggested $40 · TC 0"],
-    ["drops the cents a chip cannot make", { credits: 40.5 }, "Suggested $40 · TC 0"],
-    ["is per spot above one, even uncapped", { credits: 1000, spots: 2 }, "Suggested $100 per spot · TC 0"],
-    ["is capped by the balance over the spots in play", { credits: 250, spots: 3 }, "Suggested $83 per spot · TC 0"],
-    ["counts chips already in the circles", { credits: 0, circle: 100 }, "Suggested $100 · TC 0"],
-    ["counts them with what is left, over the spots", { credits: 50, circle: 100, spots: 2 }, "Suggested $75 per spot · TC 0"],
-    ["holds while the whole balance is in the circle", { credits: 0, circle: 50 }, "Suggested $50 · TC 0"],
-    ["is made of the rack's chosen chips", { unit: 500, credits: 199, chips: "25,100" }, "Suggested $175 · TC 0"],
-    ["falls back to the largest chip that fits when none chosen does", { credits: 40, chips: "100" }, "Suggested $25 · TC 0"],
-    ["is left out with no balance", { credits: 0 }, "TC 0"],
-    ["is left out when a spot's share is under the smallest chip", { credits: 2, spots: 3 }, "TC 0"],
-    ["is left out when the smallest chip the rack shows is more than a spot's share", { credits: 60, spots: 3, chips: "25,100" }, "TC 0"],
+    ["is the ramp's own where it fits", { credits: 1000 }, "Bet $100 · count 0"],
+    ["is the ramp's own when it takes the whole balance", { credits: 100 }, "Bet $100 · count 0"],
+    ["is capped by the balance when that is below the unit", { credits: 40 }, "Bet $40 · count 0"],
+    ["drops the cents a chip cannot make", { credits: 40.5 }, "Bet $40 · count 0"],
+    ["is per spot above one, even uncapped", { credits: 1000, spots: 2 }, "Bet $100 per spot · count 0"],
+    ["is capped by the balance over the spots in play", { credits: 250, spots: 3 }, "Bet $83 per spot · count 0"],
+    ["counts chips already in the circles", { credits: 0, circle: 100 }, "Bet $100 · count 0"],
+    ["counts them with what is left, over the spots", { credits: 50, circle: 100, spots: 2 }, "Bet $75 per spot · count 0"],
+    ["holds while the whole balance is in the circle", { credits: 0, circle: 50 }, "Bet $50 · count 0"],
+    ["is made of the rack's chosen chips", { unit: 500, credits: 199, chips: "25,100" }, "Bet $175 · count 0"],
+    ["falls back to the largest chip that fits when none chosen does", { credits: 40, chips: "100" }, "Bet $25 · count 0"],
+    ["is left out with no balance", { credits: 0 }, "Count 0"],
+    ["is left out when a spot's share is under the smallest chip", { credits: 2, spots: 3 }, "Count 0"],
+    ["is left out when the smallest chip the rack shows is more than a spot's share", { credits: 60, spots: 3, chips: "25,100" }, "Count 0"],
   ])("%s", (_, args, text) => {
     expect(line(args)).toBe(text);
   });
@@ -316,26 +320,31 @@ describe("the suggested bet and the balance", () => {
     });
 
   it("says $0 where the ramp sits the count out", () => {
-    expect(tip(between({ strategy: ramp(10), runningCount: 0 }), { credits: 0 }).text).toBe("TC 0");
-    expect(tip(between({ strategy: { ...ramp(10), betRamp: "10:0,0,1,1,1" } }), { credits: 0 }).text).toBe("Suggested $0 · TC 0");
+    expect(tip(between({ strategy: ramp(10), runningCount: 0 }), { credits: 0 }).text).toBe("Count 0");
+    expect(tip(between({ strategy: { ...ramp(10), betRamp: "10:0,0,1,1,1" } }), { credits: 0 }).text).toBe("Bet $0 · count 0");
   });
 
   it("never suggests more than the balance covers over the spots in play", () => {
+    let suggested = 0;
     for (const spots of [1, 2, 3]) for (const chips of ["1,5,25", "25,100", "100"]) for (let credits = 0; credits <= 400; credits += 3.5) {
-      const shown = /Suggested \$([\d,.]+)/.exec(line({ unit: 1000, credits, spots, chips }));
+      const shown = /Bet \$([\d,.]+)/.exec(line({ unit: 1000, credits, spots, chips }));
+      suggested += shown ? 1 : 0;
       if (shown) expect(Number(shown[1].replace(/,/g, "")) * spots, `${spots} spots, chips ${chips}, balance ${credits}`).toBeLessThanOrEqual(credits);
     }
+    expect(suggested).toBeGreaterThan(500);
   });
 });
 
-// The Strategy help hint says "Coach shows the move first; Check flags misses" (#250): hold it to that.
-describe("what the Strategy help hint promises", () => {
-  it("Coach names the move before it is played; Check says nothing until a wrong one is", () => {
+// The Strategy help choices (#250, #252): hold them to what they say.
+describe("what the Strategy help choices promise", () => {
+  it("Coach names the move before it is played; Post Round Tips says nothing until the round is over", () => {
     const coach = dealt(["10", "10", "10", "9"]);
     expect(tip(coach)).toMatchObject({ text: "Stand", rec: ["stand"] });
     const check = dealt(["10", "10", "10", "9"], { help: "check" });
     expect(tip(check)).toMatchObject({ text: "", rec: [] });
-    expect(tip(act(check, "HIT", { refill: () => stackedShoe(["A"]) })).text).toBe("Basic strategy: Stand · pair of 10s vs 10");
+    const hit = act(check, "HIT", { refill: () => stackedShoe(["A"]) });
+    expect(tip(hit)).toMatchObject({ text: "", rec: [] });
+    expect(roundLine(hit)).toMatch(/next time,? stand on (10s|20) against a 10\.$/);
   });
 });
 

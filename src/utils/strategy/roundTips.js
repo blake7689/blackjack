@@ -1,0 +1,195 @@
+// The tip line after a round (#252): every line of every case, and which one a round gets. Pure: a round's snapshot (gameReducer's
+// `lastRound`) plus the odds answers of its decisions; no Math.random (the e2e seeds count the draws). Every line must be true in
+// every round that can reach its case.
+import { cents, roundNet } from "../blackjackLogic";
+import { BlackjackPayouts, SurrenderOptions } from "../constants/ruleOptions";
+import { HandResult } from "../constants/handResult";
+import { money } from "../money";
+import { appliesTo, DEVIATIONS } from "./deviations";
+import { signedCount } from "./explain";
+import { blockedChoice, card, isMatch, recommendDecision } from "./recommend";
+
+// ---- which choices were wrong (also what a per-round mistake cost is made from) ----
+
+// Playing the hand on instead of surrendering early, per $1: a dealer blackjack takes the bet, else the best other move.
+function playingOn({ legal }, answer, settings) {
+  const moves = ["stand", ...Object.keys(legal).filter((m) => legal[m] && m !== "surrender" && (m !== "triple" || settings.tripleDown))];
+  if (answer.natural === undefined || moves.some((m) => answer[m] === undefined)) return undefined;
+  return (1 - answer.natural) * Math.max(...moves.map((m) => answer[m])) - answer.natural;
+}
+
+// An action's average return per $1 of the hand's bet, from the decision's odds answer; undefined until the answer has it.
+function valueOf(action, decision, answer, settings) {
+  if (!answer) return undefined;
+  if (action === "decline") {
+    if (decision.offer === "insurance") return 0;
+    return decision.offer === "evenMoney" ? answer.declineEvenMoney : playingOn(decision, answer, settings);
+  }
+  return action === "surrender" && decision.phase === "offer" ? -0.5 : answer[action];
+}
+
+// The decisions that differ from the strategy: [{ decision, rec, cost }]. `rec` is recommend's answer (what was wanted), `cost` what the
+// choice gave up on average, in money at the stake of that moment; null while the odds answer can't price it.
+export function findMistakes(decisions, strategy, settings, answers = {}) {
+  return decisions.flatMap((decision) => {
+    const rec = recommendDecision(decision, strategy, settings);
+    if (isMatch(decision.action, rec.action)) return [];
+    const answer = answers[decision.request];
+    const made = valueOf(decision.action, decision, answer, settings);
+    const wanted = valueOf(rec.action, decision, answer, settings);
+    const cost = made === undefined || wanted === undefined ? null : Math.max(0, wanted - made) * decision.stake;
+    return [{ decision, rec, cost }];
+  });
+}
+
+export const mistakeCost = (mistakes) => cents(mistakes.reduce((sum, m) => sum + (m.cost ?? 0), 0));
+
+// ---- the words ----
+
+const VERBS = { hit: "hit", stand: "stand on", double: "double", split: "split", surrender: "surrender" };
+const OFFERED = { insurance: "insurance", evenMoney: "even money" };
+
+// A chart cell in words: "12 against a 3", "soft 18 against an ace", "8s against a 10" (the pair).
+function handWords(cell) {
+  const [, type, row, up] = /^([hsp])(\d+|A)v(\d+|A)$/.exec(cell);
+  const hand = type === "p" ? (row === "A" ? "aces" : `${row}s`) : type === "s" ? `soft ${row}` : row;
+  return `${hand} against ${up === "A" ? "an ace" : up === "8" ? "an 8" : `a ${up}`}`;
+}
+
+// The count deviations that can change the answer for this cell (a pair that is not split is also its hard total).
+function deviationsAt(cell, settings) {
+  const pair = /^p(\d+)v(.+)$/.exec(cell);
+  const cells = pair ? [cell, `h${pair[1] * 2}v${pair[2]}`] : [cell];
+  return DEVIATIONS.filter((d) => cells.includes(d.cell) && appliesTo(d, settings));
+}
+
+// { lead, move } for one mistake: `lead` says when the advice holds ("next time", or the count), `move` what to do.
+function advise({ decision, rec }, strategy, settings) {
+  const { phase, offer, ranks, up, tc, legal } = decision;
+  const { action, cell, deviation, sixToFive } = rec;
+  const rules = strategy.deviations && offer !== "surrender" && !sixToFive ? deviationsAt(cell, settings) : [];
+  let lead = "next time";
+  if (deviation) lead = `${deviation.below ? "under" : "from"} count ${signedCount(deviation.index)}`;
+  else if (rules.length) lead = `at count ${signedCount(tc)}`;
+
+  if (phase === "offer" && offer !== "surrender") return { lead, move: action === "decline" ? `say no to ${OFFERED[offer]}` : `take ${OFFERED[offer]}` };
+  if (action === "decline") return { lead, move: `don't surrender ${handWords(cell)}` };
+  // the advice for a fallback says so, or it would be wrong on the hand where the first choice can be made
+  let cant = null;
+  if (phase === "play") {
+    cant = blockedChoice({ cards: ranks.map(card) }, card(up), legal, strategy, settings)
+      ?? (action !== "surrender" && !legal.surrender && settings.surrender !== SurrenderOptions.NONE && rules.some((d) => d.action === "surrender") ? "surrender" : null)
+      ?? (!legal.double && rules.some((d) => d.action === "double" && tc >= d.index) ? "double" : null);
+    // the editor allows the split letters on any cell: a hand that is no pair was never going to split
+    if (cant === "split" && !(ranks.length === 2 && card(ranks[0]).value === card(ranks[1]).value)) cant = null;
+  }
+  // a pair that could not be split was read as its total, but the advice is about the pair: another 16 might be surrendered
+  const named = cant === "split" ? `p${card(ranks[0]).value === 11 ? "A" : card(ranks[0]).value}v${cell.split("v")[1]}` : cell;
+  return { lead, move: `${VERBS[action]} ${handWords(named)}${cant ? ` if no ${cant}` : ""}` };
+}
+
+const starts = ({ lead, move }) => `${lead[0].toUpperCase()}${lead.slice(1)}${lead === "next time" ? ":" : ","} ${move}.`;
+const goesOn = ({ lead, move }) => `${lead}${lead === "next time" ? "" : ","} ${move}.`;
+
+// Every line. Each takes its case's params; a case rotates through its own list by the round's number.
+export const LINES = {
+  mistake: [(p) => starts(p), (p) => `One to fix. ${starts(p)}`, (p) => `Worth knowing. ${starts(p)}`],
+  mistakeWon: [(p) => `Paid off, but ${goesOn(p)}`, (p) => `You won, but ${goesOn(p)}`, (p) => `A win, but ${goesOn(p)}`],
+  spots: [(p) => `${p.summary}. All played right.`, (p) => `${p.summary}. No mistakes.`, (p) => `${p.summary}. Every move correct.`],
+  spotsNoMoves: [(p) => `${p.summary}.`, (p) => `${p.summary}. Nothing to decide.`, (p) => `${p.summary}, off the deal.`],
+  splitUp: [(p) => `The split hands came out ${p.amount} ahead.`, (p) => `Your split made ${p.amount}.`, (p) => `Split and paid: ${p.amount} up.`],
+  splitDown: [(p) => `Split hands: ${p.amount} down. Still the right play.`, (p) => `Split hands lost ${p.amount}. Right call, though.`, (p) => `Right to split, but it finished ${p.amount} down.`],
+  splitEven: [() => "The split broke even.", () => "Split hands, all square.", () => "Split, played out, and level."],
+  insuranceWon: [() => "Insurance paid off: the dealer had blackjack.", () => "Dealer blackjack, but insurance paid 2 to 1.", (p) => `Good cover: insurance won ${p.amount}.`],
+  insuranceLostWon: [() => "Insurance lost, but your hand won.", () => "No dealer blackjack, but you won the hand.", () => "The insurance went; the hand came home."],
+  insuranceLostPush: [() => "Insurance lost; your hand pushed.", () => "No dealer blackjack. Insurance gone, hand level.", () => "A push on the hand, minus the insurance."],
+  insuranceLostLost: [() => "Insurance lost, and the hand too.", () => "No dealer blackjack, and no win on the hand.", () => "Two bets out, neither came back."],
+  insuranceLostSurrender: [() => "Insurance lost; surrender saved half the hand.", () => "No dealer blackjack. Half your hand bet came back.", () => "Insurance gone, but surrender kept half the bet."],
+  push: [(p) => `${p.total} each: a push.`, () => "Dead level. Nothing won, nothing lost.", () => "A push. Your stake comes home."],
+  pushBlackjack: [() => "Blackjack each: a push.", () => "Two naturals cancel out. Stake back.", () => "You both had blackjack. Nobody pays."],
+  surrendered: [(p) => `Surrendered: ${p.amount} saved.`, () => "Half saved. A tidy retreat.", (p) => `Folding kept ${p.amount} yours.`],
+  surrenderLost: [() => "Dealer blackjack: surrender couldn't save any of it.", () => "The dealer's blackjack took the whole bet.", () => "Right to surrender, but blackjack takes it all."],
+  evenMoney: [(p) => `Even money taken: ${p.amount}, guaranteed.`, (p) => `Even money: ${p.amount} banked, no sweat.`, (p) => `You took the sure thing: ${p.amount}.`],
+  blackjack: [(p) => `Blackjack! ${p.odds} turns ${p.bet} into ${p.amount} profit.`, (p) => `A natural, paid ${p.odds}: ${p.amount} won.`, (p) => `Blackjack pays ${p.odds} here: you win ${p.amount}.`],
+  dealerBust: [() => "Dealer busts. Money in.", () => "The dealer went over. You get paid.", () => "Dealer bust: staying alive paid."],
+  won: [() => "Nicely done.", () => "Well played, well paid.", () => "Clean win. Nice work."],
+  dealerBlackjack: [() => "Dealer blackjack. No answer to that one.", () => "The dealer had blackjack. Shake it off.", () => "Dealer blackjack. On to the next one."],
+  unlucky: [(p) => `Unlucky. You win that one ${p.percent} of the time.`, (p) => `Tough one: you usually win it, ${p.percent} of the time.`, (p) => `${p.percent} in your favour, and it still slipped.`],
+  bust: [() => "Right play, wrong card.", () => "Good decision, bad card. It happens.", () => "The card didn't help. The move was right."],
+  bustNoDealer: [() => "A bust, so the dealer didn't need a second card.", () => "Wrong card, right call. The dealer just watched.", () => "Right play, wrong card. The dealer never drew."],
+  outdrawn: [() => "Right play. The dealer just had more.", () => "Correct call; the dealer's hand was better.", () => "Played right, beaten anyway."],
+};
+
+// ---- which case a round is ----
+
+const COUNTS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const OUTCOMES = [[HandResult.WIN, "won"], [HandResult.LOSE, "lost"], [HandResult.SURRENDER, "surrendered"], [HandResult.PUSH, "pushed"]];
+
+// "Two won, one lost", "Both hands lost", "All three hands won".
+function summarise(hands) {
+  const parts = OUTCOMES.map(([result, word]) => [hands.filter((h) => h.result === result).length, word]).filter(([n]) => n > 0);
+  const [[first, word], ...rest] = parts;
+  const say = (n) => COUNTS[n] ?? String(n);
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+  if (!rest.length) return first === 2 ? `Both hands ${word}` : `All ${say(first)} hands ${word}`;
+  return [`${cap(say(first))} ${word}`, ...rest.map(([n, w]) => `${say(n)} ${w}`)].join(", ");
+}
+
+// A lost hand with every choice right.
+function lost(hand, dealer, decisions, answers) {
+  if (hand.surrendered) return { key: "surrenderLost" };
+  if (dealer.isBlackjack && !hand.isBusted) return { key: "dealerBlackjack" };
+  const last = decisions.filter((d) => d.tag === hand.tag && d.phase === "play").at(-1);
+  const win = last && answers[last.request]?.win?.[last.action];
+  if (win >= 0.6) return { key: "unlucky", params: { percent: `${Math.round(win * 100)}%` } };
+  if (hand.isBusted) return { key: dealer.cards.length < 2 ? "bustNoDealer" : "bust" };
+  return { key: "outdrawn" };
+}
+
+// { key, params } into LINES for a settled round, or null when nothing was played. A hand whose stake was refused (bet 0) is not counted.
+export function roundCase({ decisions, hands, dealer, strategy, settings }, answers = {}) {
+  const played = hands.filter((h) => h.bet > 0);
+  if (!played.length) return null;
+  const net = roundNet(played);
+
+  const mistakes = findMistakes(decisions, strategy, settings, answers);
+  if (mistakes.length) {
+    // a surrender turned down at the deal is the mistake to name for that spot: how its hands were played after is beside the point
+    const gaveUp = mistakes.filter((m) => m.decision.offer === "surrender" && m.rec.action === "surrender").map((m) => m.decision.spot);
+    const worst = mistakes.filter((m) => m.decision.phase !== "play" || !gaveUp.includes(m.decision.spot))
+      .reduce((top, m) => ((m.cost ?? 0) > (top.cost ?? 0) ? m : top)); // the first when none costs more
+    return { key: net > 0 ? "mistakeWon" : "mistake", params: advise(worst, strategy, settings) };
+  }
+  if (new Set(played.map((h) => h.spot)).size > 1) return { key: decisions.length ? "spots" : "spotsNoMoves", params: { summary: summarise(played) } };
+  if (played.some((h) => h.isSplit)) {
+    const made = cents(played.reduce((sum, h) => sum + h.payout - (h.insurancePayout ?? 0) - h.bet, 0)); // the hands alone, no insurance
+    return { key: made > 0 ? "splitUp" : made < 0 ? "splitDown" : "splitEven", params: { amount: money(made) } };
+  }
+
+  const [hand] = played;
+  if (hand.insurance > 0) {
+    if (hand.insurancePayout > 0) return { key: "insuranceWon", params: { amount: money(cents(hand.insurancePayout - hand.insurance)) } };
+    const after = { [HandResult.WIN]: "Won", [HandResult.PUSH]: "Push", [HandResult.SURRENDER]: "Surrender", [HandResult.LOSE]: "Lost" };
+    return { key: `insuranceLost${after[hand.result]}` };
+  }
+  if (hand.result === HandResult.LOSE) return lost(hand, dealer, decisions, answers);
+  if (hand.result === HandResult.PUSH) {
+    return hand.isBlackjack && dealer.isBlackjack ? { key: "pushBlackjack" } : { key: "push", params: { total: hand.total } };
+  }
+  if (hand.result === HandResult.SURRENDER) return { key: "surrendered", params: { amount: money(hand.payout) } };
+  const won = money(cents(hand.payout - hand.bet));
+  if (hand.evenMoney) return { key: "evenMoney", params: { amount: won } };
+  if (hand.isBlackjack) {
+    const odds = settings.blackjackPayout === BlackjackPayouts.SIX_FIVE ? "6 to 5" : "3 to 2";
+    return { key: "blackjack", params: { amount: won, bet: money(hand.bet), odds } };
+  }
+  return { key: dealer.isBusted ? "dealerBust" : "won" };
+}
+
+// The line, or null. `n` is the round's number, so a case that comes up twice running says it another way.
+export function roundTip(round, answers) {
+  const found = roundCase(round, answers);
+  if (!found) return null;
+  const lines = LINES[found.key];
+  return lines[round.n % lines.length](found.params);
+}

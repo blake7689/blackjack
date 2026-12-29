@@ -56,13 +56,19 @@ function useIdle(key, active) {
   return active && idleFor === key;
 }
 
+// Keeps the words it arrived with: an odds answer that comes late may reword the tip line, which must not be read a second time.
+function Once({ text }) {
+  const [first] = useState(text);
+  return <span>{first}</span>;
+}
+
 // The one message line (fixed 48 px, CenterMessage.css): a reconnecting or refused-bet notice takes the place of the phase's words. Then, in turn (#83):
 // the shuffle ("Shuffling", also when the shoe runs out mid-round), the peek ("Dealer checks for blackjack", "No blackjack": `peek` is "checking" or
 // "clear") and, once the hands are settled, the verdict: one word, never over a card (`verdict`: { kind, word, amt, extra }, see utils/verdict.js).
 // This line is the board's ONE polite live region (#85): `heard` (utils/verdict.js `resultsLine`) rides in it, hidden from the eye, with the verdict.
 // `messages` (L2-1, the tableMessages setting): "all" shows every line; "hints" (default) leaves a status line out and a prompt out until the player has been idle
 // 5 s (it fades in); "results" shows no prompt or status. Results and notices (reconnecting, a refused bet, Out of credits, the last hand) show in every mode.
-// `announce` (#3): the Check miss to read out; the tip line shows it in other words. undefined unless Strategy help is Check.
+// `announce` (#3, #252): the round's tip to read out after a round, in other words than the tip line's; a new `announceKey` reads once. undefined with Strategy help off.
 // `hand` (the selected hand) is part of the wait's key: the turn moving to another split hand starts it again. A line that is not shown is not rendered at all, so screen readers do not hear it either; the .msg element and its height stay. //
 function CenterMessage({ gamePhase, waiting, reconnecting, notice, offers, bet = 0, broke = false, autoDealing = false, lastHand = false, verdict = null, shuffling = false, peek = null, heard = null, messages = "all", hand = 0, askSpot = 0, announce, announceKey }) {
   const [text, kind] = waiting ? ["Waiting for the server...", STATUS] : shuffling ? ["Shuffling", STATUS]
@@ -87,8 +93,8 @@ function CenterMessage({ gamePhase, waiting, reconnecting, notice, offers, bet =
           </>
         )
         : announce !== undefined && line ? <span>{line}</span> : line /* its own element beside the announcer, so the line is still found by its exact words */}
-      {/* Check's miss (#3), heard only: mounted whatever else the line says; a new key reads the same words again */}
-      {announce !== undefined && <span className="sr-only"><span key={announceKey}>{announce}</span></span>}
+      {/* The round's tip (#252), heard only: mounted whatever else the line says */}
+      {announce !== undefined && <span className="sr-only"><Once key={announceKey} text={announce} /></span>}
     </div>
   );
 }

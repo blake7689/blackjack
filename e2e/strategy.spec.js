@@ -1,7 +1,7 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, VEGAS } from './fixtures';
 import { expectNoSeriousA11y } from './a11y';
 
-// Strategy help (#3, #252): the tip line, Coach's underline and Check's miss, in a real browser. Seeds as in smoke.spec.js (Vegas, 6 decks, H17, US peek):
+// Strategy help (#3, #252): the tip line, Coach's underline and the line after a round ("check" = Post Round Tips), in a real browser. Seeds as in smoke.spec.js (Vegas, 6 decks, H17, US peek):
 //   183: king of diamonds + 4 of clubs (14) against a 6; Hit draws the 5 of hearts (19); the dealer makes 19 (a push).
 //   207: 10 of clubs + 6 of diamonds (16) against an ace, a dealer blackjack: insurance is offered.
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
@@ -45,7 +45,7 @@ test('Strategy help is off until picked in Settings; saved, it brings the line t
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyHelp: 'coach', strategyId: 'basic-dev' });
   await btn(page, 'Table').click();
 
-  await expect(line(page)).toHaveText('Suggested $25 · TC 0'); // the deviations ramp, before the deal
+  await expect(line(page)).toHaveText('Bet $25 · count 0'); // the deviations ramp, before the deal
   expect(await height(page.locator('.tip-line'))).toBe(page.viewportSize().height <= 520 ? 24 : 28);
 });
 
@@ -89,10 +89,12 @@ test('Coach: the line, the underline on the key and the why; the line keeps its 
 
   await stay.click();
   await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
-  await expect(line(page)).toHaveText(''); // nothing new at the results
+  await expect(line(page)).toHaveText(/^[A-Z].+\.$/); // the round's line (roundtips.spec.js has its words)
+  await expect(line(page)).not.toContainText(/next time/i);
   expect(await height(page.locator('.tip-line'))).toBe(tall);
   await nextHand(page);
-  await expect(line(page)).toHaveText('Session 100% · 0 misses');
+  await placeBet(page); // the next bet takes the line away
+  await expect(line(page)).toHaveText(/^Session [+-]?\$\d+ · \d won, \d lost · 100% correct moves$/);
   expect(await height(page.locator('.tip-line'))).toBe(tall);
   expect(await dock.boundingBox()).toEqual(dockAt);
 });
@@ -109,7 +111,7 @@ test('Coach at the offers says the answer and underlines No thanks (#3, #252)', 
   await expectNoSeriousA11y(page, 'Coach at the offers');
 });
 
-test('Check: quiet until a move differs, then the line says what the strategy wanted, read in other words (#3)', async ({ page }) => {
+test('Post Round Tips: quiet during the hand, then what the strategy wanted, read once in other words (#3, #252)', async ({ page }) => {
   await sit(page, 'check');
   await deal(page);
   await expect(btn(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
@@ -117,15 +119,17 @@ test('Check: quiet until a move differs, then the line says what the strategy wa
   await expect(page.locator('.key.rec')).toHaveCount(0);
 
   await btn(page, 'Hit').click(); // 14 against a 6: the chart stands
-  await expect(line(page)).toHaveText('Basic strategy: Stand · 14 vs 6');
-  await expect(page.locator('.msg[aria-live="polite"] .sr-only')).toHaveText('Strategy miss. Basic strategy says stand for 14 against 6.');
+  await expect(btn(page, 'Stay')).toBeEnabled({ timeout: 15_000 });
+  await expect(line(page)).toHaveText(''); // not right after the move
+  await btn(page, 'Stay').click(); // 19: right
+  await expect(line(page)).toHaveText('One to fix. Next time: stand on 14 against a 6.', { timeout: 30_000 });
+  await expect(page.locator('.msg[aria-live="polite"] .sr-only').last()).toHaveText('Round tip: One to fix. Next time: stand on 14 against a 6.');
   await expect(page.locator('[aria-live]')).toHaveCount(1);
-  await expectNoSeriousA11y(page, 'Check after a miss');
+  await expectNoSeriousA11y(page, 'Post Round Tips after a move that differs');
 
-  await btn(page, 'Stay').click({ timeout: 15_000 }); // 19: right
-  await expect(line(page)).toHaveText('');
   await nextHand(page);
-  await expect(line(page)).toHaveText('Session 50% · 1 miss');
+  await placeBet(page);
+  await expect(line(page)).toHaveText('Session $0 · 0 won, 0 lost · 50% correct moves');
 });
 
 test('the open table menu lies over the tip line, and the "i" keeps a 44 px hit area over the dock (#3, #252)', async ({ page }) => {
@@ -149,24 +153,15 @@ test('the open table menu lies over the tip line, and the "i" keeps a 44 px hit 
   expect(inMenu, 'the menu, not the tip line, takes a tap at the line\'s height').toBe(true);
 });
 
-// The longest wordings each kind of help can write (spot, strategy name, move, hand, a big ramp and count) must show whole on the narrowest
-// screen. Check names the hand, and a player's own strategy by 13 of its letters; Coach names only the moves (#252).
-const LONGEST = {
-  check: [
-    'Spot 3: Basic + deviations: Surrender · pair of 8s vs 10',
-    'Spot 3: Basic + deviations: Split · pair of aces vs 10',
-    'Spot 3: Basic + deviations: Take even money',
-    'Spot 3: Basic strategy: Double · soft 18 vs 6',
-    'Spot 3: WWWWWWWWWWWWW…: Surrender · pair of aces vs 10',
-    'Session 92% · 13 misses',
-  ],
-  coach: [
-    'Spot 3: No insurance · No surrender',
-    'Spot 3: No even money · No surrender',
-    'Session 92% · 13 misses · Suggested $200 · TC +10',
-    'Session 100% · 0 misses · Suggested $99,899,001 per spot · TC +10',
-  ],
-};
+// The longest wordings each kind of help can write must show whole on the narrowest screen. Coach names only the moves during a turn
+// (#252); Post Round Tips writes after a round only, as Coach does too. roundtips.spec.js has the session and next-bet rows.
+const AFTER = [
+  'Paid off, but under count +10, stand on soft 19 against an ace if no surrender.',
+  'Worth knowing. From count +10, stand on soft 19 against an ace if no surrender.',
+  'Three won, three lost, three surrendered, three pushed. Every move correct.',
+  'Right to split, but it finished $99,899,999.50 down.',
+];
+const LONGEST = { check: AFTER, coach: ['Spot 3: No insurance · No surrender', 'Spot 3: No even money · No surrender', ...AFTER] };
 for (const help of ['check', 'coach']) test(`the longest ${help} tip lines are not cut at 320 px (#3)`, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await sit(page, help);
@@ -209,7 +204,7 @@ test('a new strategy, saved and picked, is what Coach plays; it survives a reloa
   await strategyRadio(page, 'My e2e strategy').click();
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyId: id });
   await btn(page, 'Table').click();
-  await expect(line(page)).toHaveText('Suggested $10 · TC 0'); // its own ramp
+  await expect(line(page)).toHaveText('Bet $10 · count 0'); // its own ramp
   await deal(page);
   await expect(line(page)).toHaveText('Hit', { timeout: 15_000 });
   await expect(btn(page, 'Hit')).toHaveClass(/\brec\b/);
@@ -241,17 +236,18 @@ test('a new strategy, saved and picked, is what Coach plays; it survives a reloa
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyId: 'basic' });
 });
 
-test('Check grades against a saved strategy of the player\'s own and names it, cut short on the line (#3)', async ({ page }) => {
+test('Post Round Tips grades against a saved strategy of the player\'s own (#3, #252)', async ({ page }) => {
   const mine = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'My e2e strategy', chart: 'H'.repeat(340), deviations: false, betRamp: null };
   await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, strategyHelp: 'check', strategyId: mine.id }, strategies: [mine] });
   await seedRandom(page, 183);
   await login(page);
   await deal(page);
   await btn(page, 'Stay').click({ timeout: 15_000 }); // right by basic strategy, a miss by this one
-  await expect(line(page)).toHaveText('My e2e strate…: Hit · 14 vs 6');
-  await expect(page.locator('.msg[aria-live="polite"] .sr-only')).toContainText('Strategy miss. My e2e strategy says hit for 14 against 6.');
+  await expect(line(page)).toContainText(/next time[:,]? hit 14 against a 6( if no \w+)?\.$/i, { timeout: 30_000 });
+  await expect(page.locator('.msg[aria-live="polite"] .sr-only').last()).toContainText('Round tip: ');
   await nextHand(page);
-  await expect(line(page)).toHaveText('Session 0% · 1 miss');
+  await placeBet(page);
+  await expect(line(page)).toContainText(/ · 0% correct moves$/);
 });
 
 test('a slow save reads Saving... and the editor\'s buttons still fit 320 px (#238)', async ({ page }) => {

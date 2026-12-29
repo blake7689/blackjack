@@ -34,6 +34,21 @@ function Why({ text, name }) {
 // The "b" beside a Coach tip, only where the strategy is not basic strategy alone: blue and grey, and said in words.
 const B_WORDS = { same: "Same as basic strategy", differs: "Not what basic strategy says" };
 
+// One row of the before-play line (#252). Each figure is its own box, so one that does not fit drops out whole, never cut (TipLine.css).
+// On the narrowest screens "correct moves" is said as "correct".
+function Row({ parts }) {
+  return (
+    <span className="tip-row">
+      {parts.map((part, i) => (
+        <span key={i} className="tip-part">
+          {i > 0 && " · "}
+          {part.endsWith(" moves") ? <>{part.slice(0, -6)}<span className="tip-long"> moves</span></> : part}
+        </span>
+      ))}
+    </span>
+  );
+}
+
 // The tip slot above the dock (#3, #252): `tip` is utils/strategy/advice.js `tipFor`, or empty words with only Show odds on. null (both off) is
 // 0 px with nothing in it; else it keeps one height for the whole session, so nothing moves between hands. Left to right: the "b", the tip,
 // the "i", its one label; the dealer's bust chance at the far right.
@@ -46,7 +61,7 @@ export default function TipLine({ tip, odds }) {
       <span className="tip-words">
         <span className="tip-tip" data-coach={tip.label !== undefined || undefined}>
           {tip.b && <span className={`tip-b ${tip.b}`}><span aria-hidden="true">b</span><span className="sr-only">{B_WORDS[tip.b]}</span></span>}
-          <span className="tip-text">{tip.text}</span>
+          <span className="tip-text">{tip.lines ? tip.lines.map((parts, i) => <Row key={i} parts={parts} />) : tip.text}</span>
           {tip.why && <Why key={tip.key} text={tip.why} name={tip.whyName} />}
           {tip.label && <span className={`tip-label ${tip.label.kind}`}>{tip.label.text}</span>}
         </span>

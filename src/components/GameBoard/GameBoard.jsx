@@ -206,7 +206,7 @@ export default function GameBoard() {
               messages={settings.tableMessages}
               hand={selectedHandIndex}
               askSpot={several && phase === GamePhases.OFFERS ? hands[selectedHandIndex].spot + 1 : 0}
-              announce={tip?.announce}
+              announce={settings.strategyHelp === "off" ? undefined : tip?.announce ?? ""}
               announceKey={tip?.announceKey}
             />
           </div>
