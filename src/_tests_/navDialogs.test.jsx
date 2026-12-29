@@ -120,6 +120,17 @@ describe("Log out?", () => {
     expect(danger.className).toContain("danger-o");
   });
 
+  it.each([
+    [GamePhases.PRE_DEAL, ""],
+    [GamePhases.RESULTS, " This hand ends and any bets on it are lost."],
+    [GamePhases.POST_ROUND, ""],
+  ])("in %s names the stake only while a hand is unsettled", (phase, words) => {
+    renderUI(<NavButtons />, { path: "/game", game: { phase } });
+    fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
+    const dialog = screen.getByRole("dialog");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe(`Your balance stays on your account.${words}`);
+  });
+
   it("Escape keeps the session; Log out resets the game, signs out and goes Home", () => {
     const { playerCtx, gameActions } = ask();
     fireEvent.keyDown(document, { key: "Escape" });

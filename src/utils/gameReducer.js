@@ -109,6 +109,7 @@ export const initialGameState = {
   betting: null,
   betStep: 0,
   betStreak: 0,
+  stepBefore: null, // the step the latest settle moved from, in case its payout is refused; null once the plan changes
   betTc: 0, // the shown true count the round was bet at
   betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
   // Since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it): graded choices, and settled rounds with their net money,
@@ -477,7 +478,7 @@ export function gameReducer(state, action) {
       return { ...state, strategy: action.strategy };
 
     case "SET_BETTING": // the step belongs to the way of betting: another one starts at its first
-      return { ...state, betting: action.plan, ...(!samePlan(state.betting, action.plan) && { betStep: 0 }) };
+      return { ...state, betting: action.plan, ...(!samePlan(state.betting, action.plan) && { betStep: 0, stepBefore: null }) };
 
     case "SIGN_OUT": // no credit event: the chips on the table leave with the player (#195); both counters are remembered outside this state, so they never restart
       return { ...initialGameState, settings: state.settings, creditSeq: state.creditSeq, shoeSeq: state.shoeSeq };
@@ -639,7 +640,9 @@ export function gameReducer(state, action) {
         const unpaid = !!last && last.seq === action.seq; // before any round both sides can be undefined
         return { ...state, payoutNotice: `The server refused your ${money(action.payout)} payout; it was not paid.`, refusedPayout: action.payout, payoutNoticeOld: false,
           notice: state.autoDealBroke ? refusedAndBroke(action.payout, state.brokeRebet) : null, // the newest message wins the line, but never loses why auto deal paused
-          ...(unpaid && { session: tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), lastRound: null }) };
+          ...(unpaid && { session: tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), lastRound: null }),
+          // The round netted -staked, so the plan's step moves as for that.
+          ...(unpaid && state.stepBefore !== null && { betStep: nextStep(state.betting, state.stepBefore, -last.staked) }) };
       }
       const bet = state.pendingBets.find((b) => b.seq === action.seq);
       if (!bet) return state; // answered already, or the table was reset
@@ -685,7 +688,7 @@ export function gameReducer(state, action) {
       const staked = stakedOn(hands);
       const net = roundNet(hands);
       const session = { ...tallied(addToSession(state.session, state), net), rounds: n, last: { seq: state.creditSeq + 1, staked } };
-      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), betStreak: nextStreak(state.betStreak, net),
+      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), stepBefore: state.betStep, betStreak: nextStreak(state.betStreak, net),
         lastRound: { n, decisions, hands, dealer, strategy, settings } },
         { kind: "settle", amount: payout, ...(round && { round }) });
     }

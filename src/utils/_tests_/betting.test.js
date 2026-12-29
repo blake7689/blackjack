@@ -273,6 +273,15 @@ describe("the step in the reducer", () => {
     expect(start(s, WIN).betStreak).toBe(0);
   });
 
+  it("a refused payout moves the step as the lost round it was, unless the plan changed since", () => {
+    const mine = plan({ onWin: "first", onLoss: "next" });
+    const s = settle(start({ ...table(mine), betStep: 1 }, WIN));
+    const refused = { type: "BET_REJECTED", seq: s.creditEvents.at(-1).seq, payout: 20 };
+    expect([s.betStep, run(s, refused).betStep]).toEqual([0, 2]);
+    expect(run(s, { ...refused, seq: refused.seq - 1 }).betStep).toBe(0); // an earlier round's: this step stays
+    expect(run(s, { type: "SET_BETTING", plan: { ...mine, unit: 20 } }, refused).betStep).toBe(0);
+  });
+
   it("starts again when the plan changes how it bets, not when it is reloaded or renamed", () => {
     const mine = plan({ onLoss: "next" });
     const s = play(table(mine), LOSS);

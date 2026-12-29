@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
 import { useNavActions } from "../hooks/useNavActions";
+import LeaveWords from "../components/SettingsControls/LeaveWords";
 import { useTheme } from "../hooks/useTheme";
 import { useSections } from "../hooks/useSections";
 import { SignedOut } from "../components/PageScreens/PageScreens";
@@ -412,7 +413,7 @@ export default function Settings() {
           onSafe={() => setAsking(null)} onDanger={() => { discard(); setAsking(null); asking.go(); }} />
       )}
       {asking?.kind === "reset" && (
-        <ConfirmDialog title="Start a new shoe?" body="New table rules start with a fresh shoe. The hand in play ends and any bets on it are lost." safe="Cancel" danger="Save and reset"
+        <ConfirmDialog title="Start a new shoe?" body={<>New table rules start with a fresh shoe. <LeaveWords /></>} safe="Cancel" danger="Save and reset"
           onSafe={() => setAsking(null)} onDanger={save} />
       )}
       {asking?.kind === "delete" && <DeleteDialog onKeep={() => setAsking(null)} onDelete={remove} />}

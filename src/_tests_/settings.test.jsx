@@ -629,8 +629,15 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     expect(screen.queryByRole("dialog")).toBeNull(); // not at the click: at Save
     fireEvent.click(saveButton());
     const dialog = screen.getByRole("dialog", { name: "Start a new shoe?" });
-    expect(dialog.textContent).toMatch(/The hand in play ends and any bets on it are lost/);
+    expect(dialog.textContent).toMatch(/This hand ends and any bets on it are lost/);
     expect(gameActions.changeSettings).not.toHaveBeenCalled();
+  });
+
+  it("on a settled round says nothing is lost", () => {
+    open({ phase: GamePhases.POST_ROUND });
+    changeDeck();
+    fireEvent.click(saveButton());
+    expect(screen.getByRole("dialog").textContent).toContain("New table rules start with a fresh shoe. This round is already settled.");
   });
 
   it("Cancel saves nothing and keeps the draft; the safe button comes first and has the focus", () => {

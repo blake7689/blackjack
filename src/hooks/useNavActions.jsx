@@ -36,7 +36,7 @@ export function useNavActions() {
   const goStats = (section) => nav(section ? `/stats#${section}` : "/stats");
 
   const logOut = () => setAsking({
-    title: "Log out?", body: `Your balance stays on your account.${drafts ? ` Unsaved ${drafts} changes will be lost.` : ""}`, safe: "Stay logged in", danger: "Log out",
+    title: "Log out?", body: <>Your balance stays on your account.<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
     go: () => { resetGame(); logout(); nav("/"); },
   });
 
