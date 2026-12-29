@@ -426,6 +426,19 @@ describe("tips, the why, grading and the post-round line follow the player's rul
   });
 
   it.each([
+    ["surrenders", "h13v10g2S,h13v10g6R", ["5", "4", "4"], "13 against a 10"],
+    ["doubles", "h8v10g2S,h8v10g6D", ["2", "3", "3"], "8 against a 10"],
+  ])("names only this count when a rule of the player's %s further up, on a hand that could not", (_, rule, ranks, words) => {
+    const mine = own(rule);
+    const legal = { hit: true, stand: true, double: false, split: false, surrender: false }; // three cards
+    const round = {
+      n: 0, strategy: mine, settings: table(), hands: [{ tag: 1, spot: 0, cards: ranks.map(card), bet: 10, payout: 0, result: "Lose" }],
+      dealer: { cards: ["10", "9"].map(card), total: 19 }, decisions: [{ tag: 1, spot: 0, phase: "play", action: "hit", ranks, up: "10", tc: 3, legal, stake: 10 }],
+    };
+    expect(roundTip(round, {})).toBe(`At count +3, stand on ${words}.`);
+  });
+
+  it.each([
     ["double", "h10v10g2S", ["2", "3", "5"], "stand", "hit", /no double|can't double/],
     ["surrender", "h15v10g-20H", ["2", "3", "10"], "hit", "stand", /surrender/],
   ])("adds no 'if you can't %s' to advice that comes from the player's own rule", (_, rule, ranks, wanted, made, qualifier) => {

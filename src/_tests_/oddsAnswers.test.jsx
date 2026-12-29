@@ -142,7 +142,7 @@ describe("GameProvider asks at every decision", () => {
     if (workers[0]) act(() => workers[0].onerror(new Event("error")));
     const small = [...container.querySelectorAll(".key.odds small")];
     expect(small.length).toBeGreaterThan(0);
-    expect(small.every((s) => s.textContent === "·")).toBe(true);
+    expect(small.every((s) => s.textContent === "\u00a0")).toBe(true);
     act(() => { finishAnimations(); });
     tick();
     fireEvent.click(screen.getByRole("button", { name: "Hit" }));

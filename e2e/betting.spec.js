@@ -132,7 +132,7 @@ test('a round with a mistake is settled with its dealer card and cost, and Overv
   await placeBet(page);
   await btn(page, 'Deal').click();
   // the figures on the keys are this decision's answer: with them in, the mistake can be priced
-  const figures = page.locator('.dock .key.odds:not([aria-disabled]) small', { hasText: '·' });
+  const figures = page.locator('.dock .key.odds:not([aria-disabled]) small', { hasNotText: /\S/ }); // a blank line until its figure arrives
   const hit = page.getByRole('button', { name: /^Hit/ });
   await expect(hit).toBeEnabled({ timeout: 20_000 });
   await expect(figures).toHaveCount(0);

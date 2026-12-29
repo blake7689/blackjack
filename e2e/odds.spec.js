@@ -68,7 +68,7 @@ test('on your turn each legal move shows its figure within 150 ms, the best bold
   for (const name of ['Double', 'Stay', 'Hit']) await expect(figure(page, name)).toHaveText(FIGURE);
   await expect(figure(page, 'Surrender')).toHaveText('$5 back'); // the money kept, not a chance
   await noCents(page);
-  await expect(figure(page, 'Split')).toHaveText('·'); // no pair: the place is kept
+  await expect(figure(page, 'Split')).toHaveText(/^\s*$/); // no pair: the place is kept
   await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/);
   await expect(page.locator('.dock .key small.best')).toHaveCount(1);
   await expect(figure(page, 'Stay')).toHaveClass(/\bbest\b/);
@@ -91,7 +91,7 @@ test('on your turn each legal move shows its figure within 150 ms, the best bold
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
   await expect(figure(page, 'Hit')).toHaveText(FIGURE);
-  await expect(figure(page, 'Double')).toHaveText('·'); // three cards
+  await expect(figure(page, 'Double')).toHaveText(/^\s*$/); // three cards
   expect(await boxes()).toEqual(at);
   const turns = await page.evaluate(() => window.turns);
   test.info().annotations.push({ type: 'figures after the turn started (ms)', description: turns.map((t) => t.toFixed(1)).join(', ') });
@@ -129,7 +129,7 @@ test('at the offers, insurance says the chance the dealer has blackjack; refusin
   await expect(insurance).toBeEnabled({ timeout: 15_000 });
   await expect(insurance.locator('small')).toHaveText(/^\d+% chance of dealer blackjack$/);
   await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/);
-  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance \d+% chance of dealer blackjack$/);
+  if (compact(page)) await expect(tip(page).locator('.tip-figs')).toHaveText(/^Dealer blackjack \d+%$/);
   await expect(page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks', exact: true }).locator('small')).toHaveCount(0);
   await noCents(page);
   await btn(page, 'About these figures').click();
@@ -172,7 +172,7 @@ for (const size of [null, [320, 568], [360, 640], [375, 667], [568, 320]]) {
       await expect(noThanks(page).locator('small')).not.toHaveClass(/\bbest\b/);
       if (compact(page)) {
         await expect(noThanks(page).locator('small')).toBeHidden();
-        await expect(tip(page).locator('.tip-figs')).toHaveText(/^Insurance \d+% chance of dealer blackjack · Surrender \$5 back · Play on \d+% to win$/);
+        await expect(tip(page).locator('.tip-figs')).toHaveText(/^Dealer blackjack \d+% · Surrender \$5 back · Play on \d+% to win$/);
         if (help === 'off') await expect(tip(page).locator('.tip-figs .best')).toHaveText('Surrender $5 back');
         else await expect(tip(page).locator('.tip-figs .best')).toHaveCount(0);
       } else {
@@ -311,7 +311,7 @@ test('with no Worker the game plays on, with places and no figures (#15)', async
   await sit(page);
   await deal(page);
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
-  await expect(figure(page, 'Hit')).toHaveText('·');
+  await expect(figure(page, 'Hit')).toHaveText(/^\s*$/);
   await move(page, 'Stay').click();
   await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
 });

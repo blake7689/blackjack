@@ -89,7 +89,7 @@ function figureNotes(state, credits, answer, pick) {
   return notes;
 }
 
-// The phases a settled round's line stays over, until the player starts the next bet (which clears `lastRound`).
+// The phases a settled round's line stays over, until the next bet is started, by the player or by a rebet (both clear `lastRound`).
 const AFTER = new Set([GamePhases.POST_ROUND, GamePhases.END_ROUND, GamePhases.PRE_DEAL]);
 
 // null when the tip line has nothing of Strategy help's or the "i"'s to show (help off and no decision, or Show odds off). Else

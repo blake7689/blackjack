@@ -515,6 +515,8 @@ test('the builder at 320 px: pick a move, tap cells, reset one and the chart, wi
   expect(await at(page, 'h16v10').evaluate((el) => [getComputedStyle(el, '::after').content, el.scrollHeight <= el.clientHeight, el.scrollWidth <= el.clientWidth]))
     .toEqual([expect.stringMatching(/Rh.*\+1/s), true, true]);
 
+  const part = (name) => page.getByRole('radiogroup', { name: 'Chart' }).getByRole('radio', { name });
+  await press(part(/^Pairs/)); // the only part with every tool (#252)
   const palette = page.locator('.ed-pal button');
   await expect(palette).toHaveCount(11);
   expect(await palette.evaluateAll((list) => list.filter((el) => el.getBoundingClientRect().height < 44 || el.scrollWidth > el.clientWidth).map((el) => el.getAttribute('aria-label')))).toEqual([]);
@@ -528,6 +530,7 @@ test('the builder at 320 px: pick a move, tap cells, reset one and the chart, wi
   }
   expect.soft(cut, 'the line over the tools is not cut').toEqual([]);
 
+  await press(part(/^Hard/));
   await press(tool(page, 'Stand'));
   await press(at(page, 'h11v6'));
   await press(at(page, 'h11v7'));
@@ -602,10 +605,11 @@ test('the chart is one keyboard grid: no cell the arrows reach lies under the pa
 test('every move\'s letters, the outline and the picked tool keep their contrast in all felts, dark and light (#252)', async ({ page }) => {
   await builder(page);
   await page.locator('label.sw', { hasText: 'Deviations' }).click();
+  await page.getByRole('radiogroup', { name: 'Chart' }).getByRole('radio', { name: /^Pairs/ }).click(); // the only part with every tool (#252)
   for (const [i, name] of ['Hit', 'Stand', 'Double, else hit', 'Double, else stand', 'Split', 'Split if you can double after, else hit', 'Surrender, else hit', 'Surrender, else stand', 'Surrender, else split'].entries()) {
     await tool(page, name).click();
-    await at(page, `h${5 + i}v2`).click();
-    await at(page, `h${5 + i}v3`).click();
+    await at(page, `p${2 + i}v2`).click();
+    await at(page, `p${2 + i}v3`).click();
   }
   await expect.poll(() => page.locator('.cc[data-differs]').count()).toBeGreaterThan(9);
   const bad = [];

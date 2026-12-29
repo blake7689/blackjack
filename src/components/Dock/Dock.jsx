@@ -37,7 +37,7 @@ function Key({ label, name, sub, best, figure, kind = "", off = false, focus = f
       {icon && <Icon id={icon} />}
       <span>{label}</span>
       {sub && <small className={best ? "best" : undefined}>{sub}</small>}
-      {figure === null && <small aria-hidden="true">·</small>}
+      {figure === null && <small aria-hidden="true">{"\u00a0"}</small>}
       {figure && <small className={figure.best ? "best" : undefined}>{figure.label === "Play on" && "Play on "}<FigureText {...figure} /></small>}
       {hotkey && <kbd aria-hidden="true" data-text={hotkey} />}
       {bar && <span className="bar" aria-hidden="true"><i key={bar.at} style={{ animationDuration: `${bar.ms}ms` }} /></span>}

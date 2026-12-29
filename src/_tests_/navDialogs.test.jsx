@@ -16,12 +16,25 @@ describe("Leave game and return Home?", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nav Home" }));
     const dialog = screen.getByRole("dialog", { name: "Leave game and return Home?" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("Any bet in the circle will be lost.");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("This hand ends and any bets on it are lost.");
     const [safe, danger] = within(dialog).getAllByRole("button");
     expect([safe.textContent, danger.textContent]).toEqual(["Keep playing", "Leave"]);
     expect(document.activeElement).toBe(safe);
     expect(danger.className).toContain("danger-o");
     expect(safe.className).not.toContain("danger");
+  });
+
+  // the words follow the round, which plays on behind the dialog
+  it.each([
+    [GamePhases.PRE_DEAL, "Any bet in the circle is returned to you."],
+    [GamePhases.DEALING, "This hand ends and any bets on it are lost."],
+    [GamePhases.RESULTS, "This hand ends and any bets on it are lost."], // shown, but not paid yet
+    [GamePhases.POST_ROUND, "This round is already settled."],
+    [GamePhases.END_ROUND, "This round is already settled."],
+  ])("in %s says what really happens to the stake", (phase, words) => {
+    renderUI(<NavButtons />, { ...inRound, game: { phase } });
+    fireEvent.click(screen.getByRole("button", { name: "Nav Home" }));
+    expect(within(screen.getByRole("dialog")).getByText(words)).toBeTruthy();
   });
 
   it("Escape means Keep playing: it closes, resets nothing and returns focus to the Home button", () => {

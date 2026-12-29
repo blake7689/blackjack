@@ -13,7 +13,12 @@ import { percent } from "../../utils/stats";
 // A simulated expected value never shows without its 95% range; under two rounds there is neither.
 export function Ev({ figures }) {
   if (figures?.ev == null || figures.ci == null) return "—";
-  return <><Net value={figures.ev} /> per 100 hands ± {money(figures.ci)}</>;
+  return (
+    <>
+      <Net value={figures.ev} /> per 100 hands ± {money(figures.ci)}
+      {Math.abs(figures.ev) <= figures.ci && <small className="ev-close">Too close to tell if this wins or loses.</small>}
+    </>
+  );
 }
 
 const count = (n) => n.toLocaleString("en-US");

@@ -93,11 +93,11 @@ describe("ruleCatalog (#91, #84)", () => {
     }
   });
 
-  it("Gameplay keeps its settings: names, the Show hand totals subtitle, and the Auto deal 'Needs Rebet' subtitle", () => {
+  it("Gameplay keeps its settings: names, the Auto deal 'Needs Rebet automatically' subtitle", () => {
     expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "bettingId", "showOdds", "moveHint"]);
     expect(APP_SETTINGS.playTimeout.label).toBe("Game speed");
-    expect(APP_SETTINGS.showTotals).toMatchObject({ label: "Show hand totals", sub: "Yours and the dealer's" });
-    expect(APP_SETTINGS.autoDeal).toMatchObject({ label: "Auto deal", sub: "Needs Rebet" });
+    expect(APP_SETTINGS.showTotals).toMatchObject({ label: "Show hand totals", });
+    expect(APP_SETTINGS.autoDeal).toMatchObject({ label: "Auto deal", sub: "Needs Rebet automatically" });
     expect(initialGameState.settings.showTotals).toBe(true);
   });
 
@@ -162,10 +162,9 @@ describe("ruleCatalog (#91, #84)", () => {
   });
 
   it("the note is Blake's wording exactly (L2-7), and the section titles", () => {
-    expect(EDGE_NOTE).toBe("House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.");
+    expect(EDGE_NOTE).toBe("House edge is an estimate for a player who uses basic strategy and declines insurance. A plus sign is worse for you. Insurance, House variations and Advanced options are not counted.");
     expect(EDGE_NOTE).toMatch(/estimate/);
-    expect(EDGE_NOTE).toMatch(/approximate/);
-    expect(EDGE_NOTE).toMatch(/plus sign means a worse deal/);
+    expect(EDGE_NOTE).toMatch(/plus sign is worse for you/);
     expect(EDGE_NOTE).toMatch(/Insurance, House variations and Advanced options are not counted/);
     expect([RULES_TITLE, VARIATIONS_TITLE, ADVANCED_TITLE]).toEqual(["Table rules", "House variations", "Advanced"]);
   });

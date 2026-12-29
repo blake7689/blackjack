@@ -68,7 +68,7 @@ export default function TipLine({ tip, odds }) {
         {odds?.bust && <span className="tip-bust">{odds.bust}</span>}
         {figures.length > 0 && (
           <span className="tip-figs">
-            {figures.map((f, i) => <Fragment key={f.move}>{i > 0 && " · "}<span className={f.best ? "best" : undefined}>{f.label} <FigureText {...f} /></span></Fragment>)}
+            {figures.map((f, i) => <Fragment key={f.move}>{i > 0 && " · "}<span className={f.best ? "best" : undefined}>{f.move === "insurance" ? `Dealer blackjack ${f.text}` : <>{f.label} <FigureText {...f} /></>}</span></Fragment>)}
           </span>
         )}
       </span>

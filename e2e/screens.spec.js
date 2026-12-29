@@ -95,7 +95,7 @@ test.describe('the Table rules sheet', () => {
     await stubApi(page);
     await page.goto('/');
     await expect(page.getByText('Please log in to start playing.')).toBeVisible();
-    const rules = page.getByRole('button', { name: 'Rules' });
+    const rules = page.getByRole('button', { name: 'Table rules' });
     await rules.click();
     await expect(sheet(page)).toBeVisible();
     await expect(sheet(page).getByRole('button', { name: 'Close' })).toBeFocused();
@@ -112,7 +112,7 @@ test.describe('the Table rules sheet', () => {
     await expect(page).toHaveURL(/\/game$/);
     await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Home' }).click();
-    await page.getByRole('button', { name: 'Rules' }).click();
+    await page.getByRole('button', { name: 'Table rules' }).click();
     await sheet(page).getByRole('link', { name: 'Change rules' }).click();
     await expect(page).toHaveURL(/\/settings#rules$/);
     await expect(page.getByRole('button', { name: /^Table rules/ })).toHaveAttribute('aria-expanded', 'true');
@@ -233,7 +233,7 @@ test.describe('leaving the table and logging out ask in a dialog', () => {
     await home().click();
     const dialog = page.getByRole('dialog', { name: 'Leave game and return Home?' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('Any bet in the circle will be lost.')).toBeVisible();
+    await expect(dialog.getByText('This hand ends and any bets on it are lost.')).toBeVisible();
     await expect(dialog.getByRole('button')).toHaveText(['Keep playing', 'Leave']);
     await expect(dialog.getByRole('button', { name: 'Keep playing' })).toBeFocused();
     expect(await tooSmall(dialog.getByRole('button')), 'the dialog\'s buttons').toEqual([]);

@@ -95,7 +95,7 @@ export default function Overview({ scope, byRound }) {
             <StatTile label="Hands">{stats.hands.toLocaleString("en-US")}</StatTile>
             <StatTile label="Accuracy">{stats.decisions ? `${percent(stats.decisions - stats.misses, stats.decisions)}%` : "—"}</StatTile>
           </dl>
-          <p className="note">Net counts rounds. Rates count hands: a split counts twice.</p>
+          <p className="note">Win and loss rates count each hand, so a split counts twice.</p>
           <LineChart title={recent ? `Net by round${recent.more ? " (last 1,000 rounds)" : ""}` : "Net by day"} money format={signed}
             points={recent ? netByRound(recent.items) : netByDay(stats.daily)} head={[recent ? "Round" : "Day", "Net so far"]} />
           <More stats={stats} />

@@ -4,6 +4,7 @@ import { usePlayer } from "./usePlayer";
 import { useGameActions } from "./useGame";
 import { useBetting, useStrategies } from "./useStrategies";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
+import LeaveWords from "../components/SettingsControls/LeaveWords";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { leaveGuard } from "../utils/leaveGuard";
 
@@ -24,9 +25,9 @@ export function useNavActions() {
     if (loc.pathname === "/") return;
     const leave = () => { resetGame(); nav("/"); };
     const phase = getPhase();
-    // A bet still in the circle is refunded by the reset; one already dealt is lost.
+    // Nothing is dealt before the deal, and the reset refunds the circle: no need to ask.
     if (phase !== GamePhases.NONE && phase !== GamePhases.PRE_DEAL) {
-      setAsking({ title: "Leave game and return Home?", body: "Any bet in the circle will be lost.", safe: "Keep playing", danger: "Leave", go: leave });
+      setAsking({ title: "Leave game and return Home?", body: <LeaveWords />, safe: "Keep playing", danger: "Leave", go: leave });
     } else leave();
   };
 

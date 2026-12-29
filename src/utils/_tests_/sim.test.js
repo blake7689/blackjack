@@ -540,7 +540,7 @@ describe("words", () => {
   });
 
   it("describe a difference, with a cost only when there is one", () => {
-    expect(differenceText(["h16v10", "stand", "hit", 4120, 0.031])).toBe("Hard 16 vs 10 · Stand instead of Hit · 4,120× · ≈ −3¢ each");
+    expect(differenceText(["h16v10", "stand", "hit", 4120, 0.031])).toBe("Hard 16 vs 10 · Stand instead of Hit · 4,120× · ≈ −3% of the bet each");
     for (const cost of [0, -0.2, 0.004, null]) expect(differenceText(["h16v10", "surrender", "decline", 1, cost])).toBe("Hard 16 vs 10 · Surrender instead of Decline · 1×");
   });
 });

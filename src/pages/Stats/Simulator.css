@@ -30,5 +30,6 @@
 .runs > li { padding: 12px 0; border-top: 1px solid var(--line); }
 .run-name { margin: 0; font-weight: 600; overflow-wrap: anywhere; } /* 60 characters with no space */
 .run-sum { margin: 2px 0 0; font-size: 13px; color: var(--tx-2); }
+.ev-close { display: block; font-size: 12px; font-weight: 400; color: var(--tx-2); }
 .runs .sim-act { margin-top: 8px; }
 .run-open { margin-top: 8px; }

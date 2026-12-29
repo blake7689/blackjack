@@ -3,11 +3,11 @@ import { createPortal } from "react-dom";
 import { Radio } from "../../components/SettingsControls/Controls";
 import "../../components/SettingsControls/Dialog.css";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
-import { CODES } from "./codes";
+import { CODES, PAIR_ONLY } from "./codes";
 import CountRules from "./CountRules";
 import { radioArrows } from "./radioArrows";
 
-// One cell (#3): the nine chart letters (the current one is checked and focused; picking closes) and the cell's count rules (#252), which
+// One cell (#3): the chart letters this hand can take (the current one is checked and focused; picking closes) and the cell's count rules (#252), which
 // apply as they are saved. `line` says in words what the count does here. With no `code` it is the insurance rule alone.
 export default function CellPicker({ title, cell, code, basic, line, deviations, countRules, settings, onRules, onPick, onClose }) {
   const ref = useRef(null);
@@ -26,7 +26,7 @@ export default function CellPicker({ title, cell, code, basic, line, deviations,
         {line && <p id={rulesId}>{line}.</p>}
         {code && (
           <div className="seg moves" role="radiogroup" aria-labelledby={titleId} onKeyDown={radioArrows}>
-            {Object.entries(CODES).map(([value, { short, name }]) => (
+            {Object.entries(CODES).filter(([value]) => cell[0] === "p" || value === code || !PAIR_ONLY.includes(value)).map(([value, { short, name }]) => (
               <Radio key={value} checked={value === code} data-code={value} onClick={() => onPick(value)}><b aria-hidden="true" data-short={short} /><span>{name}</span></Radio>
             ))}
           </div>

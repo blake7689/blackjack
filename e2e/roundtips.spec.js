@@ -42,7 +42,7 @@ const cut = (page) => line(page).evaluate((el) => {
 });
 
 for (const [help, name] of [['coach', 'Coach'], ['check', 'Post Round Tips']]) {
-  test(`${name}: after a move that differs, one line, read once, up until the next bet; nothing moves (#252)`, async ({ page }) => {
+  test(`${name}: after a move that differs, one line, read once, up over the results until the rebet; nothing moves (#252)`, async ({ page }) => {
     await sit(page, help, { resetInitialBet: true });
     await page.evaluate(() => {
       window.said = [];
@@ -68,14 +68,10 @@ for (const [help, name] of [['coach', 'Coach'], ['check', 'Post Round Tips']]) {
     expect(await place(page)).toEqual(before);
     await expectNoSeriousA11y(page, `${name}, the line at the results`);
 
-    await btn(page, 'Next hand').click(); // the bet comes back by itself: the line stays
+    await btn(page, 'Next hand').click(); // the bet comes back by itself: that is the next bet, so the session takes the line's place
     await expect(btn(page, 'Undo')).toBeEnabled({ timeout: 15_000 });
-    await expect(line(page)).toHaveText(tip);
-    expect(await place(page)).toEqual(before);
-    expect(await page.evaluate(() => window.said)).toEqual([`Round tip: ${tip}`]);
-
-    await btn(page, 'Undo').click();
     await expect(line(page)).toHaveText('Session $0 · 0 won, 0 lost · 50% correct moves');
+    expect(await page.evaluate(() => window.said)).toEqual([`Round tip: ${tip}`]);
     expect(await cut(page)).toEqual([]);
     expect(await place(page)).toEqual(before);
     await expect(page.locator('.msg')).not.toContainText('Round tip');

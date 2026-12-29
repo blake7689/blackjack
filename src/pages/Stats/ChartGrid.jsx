@@ -6,7 +6,7 @@ import { INSURANCE, rulesFor } from "../../utils/strategy/deviations";
 import { countRulesAt } from "../../utils/strategy/draft";
 import { signedCount } from "../../utils/strategy/explain";
 import CellPicker from "./CellPicker";
-import { CODES } from "./codes";
+import { CODES, PAIR_ONLY } from "./codes";
 import { radioArrows } from "./radioArrows";
 
 // The 340-letter chart (charts.js) as three grids against the dealer's 2-10 and ace (#3). `index` is the row's place in the string.
@@ -71,7 +71,7 @@ export default function ChartGrid({ chart, basic, deviations, countRules, settin
     <>
       <Row id="st-part" label="Chart">
         {PARTS.map((p) => (
-          <Radio key={p.id} checked={shown === p.id} data-part={p.id} onClick={() => { setShown(p.id); setAt([0, 0]); }}>
+          <Radio key={p.id} checked={shown === p.id} data-part={p.id} onClick={() => { setShown(p.id); setAt([0, 0]); if (p.id !== "pairs" && PAIR_ONLY.includes(tool)) setTool("open"); }}>
             <span>{p.name}</span> <small>{differing(p)} differ</small>
           </Radio>
         ))}
@@ -116,7 +116,7 @@ export default function ChartGrid({ chart, basic, deviations, countRules, settin
         <div className="ed-tools">
           <p>{tool === "open" ? "Tap a cell to open it" : tool === "reset" ? "Tap cells to reset them" : `Tap cells: ${CODES[tool].name}`}</p>
           <div className="ed-pal" role="radiogroup" aria-label="Tapping a cell" onKeyDown={(e) => { if (radioArrows(e)) document.activeElement.click(); }}>
-            {TOOLS.map(([value, name, text]) => (
+            {TOOLS.filter(([value]) => shown === "pairs" || !PAIR_ONLY.includes(value)).map(([value, name, text]) => (
               <Radio key={value} checked={tool === value} tabIndex={tool === value ? 0 : -1} data-tool={value} data-code={CODES[value] ? value : undefined} aria-label={name}
                 onClick={(e) => { e.currentTarget.focus(); setTool(value); }}>
                 {text ?? <b data-short={CODES[value].short} aria-hidden="true" />}

@@ -218,7 +218,7 @@ test('Home has no felt hero: the wordmark, the actions and room (L2-5)', async (
   const viewport = page.viewportSize();
   expect(Math.abs(wordmark.x + wordmark.width / 2 - viewport.width / 2), 'centred').toBeLessThan(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  for (const name of ['Log in', 'Create an account', 'Rules']) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  for (const name of ['Log in', 'Create an account', 'Table rules']) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 });
 
 test('Settings: the "i" mark is 12 px with a 44 px tap area, and the explainer under the preset is Blake\'s wording (L2-6, L2-7)', async ({ page }) => {
@@ -233,7 +233,7 @@ test('Settings: the "i" mark is 12 px with a 44 px tap area, and the explainer u
   expect(area).toEqual([44, 44]);
   expect(await mark.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12); // the glyph stays readable
   await page.getByRole('button', { name: /^Table rules/ }).click();
-  await expect(page.getByText('House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.', { exact: true })).toBeVisible();
+  await expect(page.getByText('House edge is an estimate for a player who uses basic strategy and declines insurance. A plus sign is worse for you. Insurance, House variations and Advanced options are not counted.', { exact: true })).toBeVisible();
 });
 
 // #252: Auto currency goes by the device's time zone before its language (the other specs run in UTC, a zone that says nothing).

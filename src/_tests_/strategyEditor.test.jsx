@@ -233,7 +233,7 @@ describe("the chart", () => {
     const open9 = dialog("Hard 11 vs 6");
     expect(open9.textContent).toContain("Basic strategy: Double, else hit");
     const options = within(open9).getAllByRole("radio");
-    expect(options.map((o) => o.dataset.code)).toEqual(["H", "S", "D", "d", "P", "p", "R", "r", "q"]);
+    expect(options.map((o) => o.dataset.code)).toEqual(["H", "S", "D", "d", "R", "r"]); // no split on a hand that is no pair
     expect(document.activeElement).toBe(within(open9).getByRole("radio", { name: "Double, else hit" }));
     expect(document.activeElement.getAttribute("aria-checked")).toBe("true");
     fireEvent.click(within(open9).getByRole("radio", { name: "Stand" }));
@@ -256,7 +256,7 @@ describe("the chart", () => {
     const on = () => document.activeElement.textContent;
     expect(on()).toBe("Hit");
     fireEvent.keyDown(document.activeElement, { key: "ArrowUp" });
-    expect(on()).toBe("Surrender, else split"); // wraps
+    expect(on()).toBe("Surrender, else stand"); // wraps
     fireEvent.keyDown(document.activeElement, { key: "ArrowRight" });
     expect(on()).toBe("Hit");
     fireEvent.keyDown(document.activeElement, { key: "ArrowDown" });
@@ -319,6 +319,7 @@ describe("the builder (#252)", () => {
   it("offers each tool by name, one tab stop, the arrows picking the next one and wrapping", async () => {
     await open();
     const radios = () => within(tools()).getAllByRole("radio");
+    fireEvent.click(radio(/^Pairs/)); // the split tools are on the pairs part only
     expect(radios().map((r) => r.getAttribute("aria-label"))).toEqual(["Open cell", "Hit", "Stand", "Double, else hit", "Double, else stand", "Split",
       "Split if you can double after, else hit", "Surrender, else hit", "Surrender, else stand", "Surrender, else split", "Reset cell"]);
     const on = () => radios().filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.getAttribute("aria-label"));
@@ -338,6 +339,25 @@ describe("the builder (#252)", () => {
     expect(on()).toEqual(["Hit"]);
     // the cell codes are on the move keys, so colour is not the only sign
     expect(radios().slice(1, -1).map((r) => r.querySelector("b").dataset.short)).toEqual(["H", "S", "D", "Ds", "P", "Ph", "Rh", "Rs", "Rp"]);
+  });
+
+  it("offers the split moves on pairs only, but keeps one a hard cell already holds", async () => {
+    server.list = ok([{ id: "22222222-2222-4222-8222-222222222222", name: "Odd", definition: { chart: `P${CHART.slice(1)}`, deviations: false, betRamp: null } }]);
+    await mount();
+    await press("New strategy");
+    const labels = () => within(tools()).getAllByRole("radio").map((r) => r.getAttribute("aria-label"));
+    const codes = () => within(dialog()).getAllByRole("radio").map((o) => o.dataset.code);
+    fireEvent.click(radio(/^Pairs/));
+    use("Split");
+    fireEvent.click(radio(/^Hard/));
+    expect(labels()).not.toContain("Split");
+    expect(tool("Open cell").getAttribute("aria-checked")).toBe("true"); // a tool that went is not left picked
+    fireEvent.click(cell("h11v6"));
+    expect(codes()).toEqual(["H", "S", "D", "d", "R", "r"]);
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    fireEvent.click(radio(/^Pairs/));
+    fireEvent.click(cell("p8v6"));
+    expect(codes()).toEqual(["H", "S", "D", "d", "P", "p", "R", "r", "q"]);
   });
 
   it("paints the picked move on each cell tapped, says so, keeps the focus there and saves it", async () => {

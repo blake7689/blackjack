@@ -85,6 +85,10 @@ function advise({ decision, rec }, strategy, settings) {
       ?? (earlyOffer(card(up), settings) && recommendOffer("surrender", { cards: ranks.map(card) }, card(up), legal, strategy, tc, settings).action === "surrender" ? "surrender" : null);
     // the editor allows the split letters on any cell: a hand that is no pair was never going to split
     if (cant === "split" && !(ranks.length === 2 && card(ranks[0]).value === card(ranks[1]).value)) cant = null;
+    // "from count N" must also hold on a hand with every move open: a player's own rule may surrender or double further along, which
+    // this hand (say three cards) could not do
+    const open = { hit: true, stand: true, double: true, split: true, surrender: settings.surrender !== SurrenderOptions.NONE && !earlyOffer(card(up), settings), ...(cant && { [cant]: false }) };
+    if (lead.includes("count") && !lead.startsWith("at ") && !steady(rec, (count) => recommendDecision({ ...decision, legal: open, tc: count }, strategy, settings))) lead = `at count ${signedCount(tc)}`;
   }
   // a pair that could not be split was read as its total, but the advice is about the pair: another 16 might be surrendered
   const named = cant === "split" ? `p${card(ranks[0]).value === 11 ? "A" : card(ranks[0]).value}v${cell.split("v")[1]}` : cell;

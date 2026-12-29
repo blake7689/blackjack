@@ -873,17 +873,17 @@ describe("Settings: the unsaved-changes guard", () => {
 });
 
 describe("Settings: Gameplay", () => {
-  it("has Game speed, Rebet automatically, Show hand totals and Show the count, with their subtitles", () => {
+  it("has Game speed, Rebet automatically, Show hand totals and Show the count, the last two with no subtitle that only repeats the hint", () => {
     open();
     show("Gameplay");
     expect(screen.getByRole("slider", { name: "Game speed" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: /^Rebet automatically/ }).checked).toBe(false);
     const totals = screen.getByRole("switch", { name: /^Show hand totals/ });
     expect(totals.checked).toBe(true);
-    expect(totals.closest("label").textContent).toContain("Yours and the dealer's");
+    expect(totals.closest("label").querySelector("small")).toBeNull();
     const count = screen.getByRole("switch", { name: /^Show the count/ });
     expect(count.checked).toBe(true);
-    expect(count.closest("label").textContent).toContain("Running and true count");
+    expect(count.closest("label").querySelector("small")).toBeNull();
     expect(screen.queryByRole("switch", { name: /^Auto deal/ })).toBeNull();
   });
 
@@ -934,7 +934,7 @@ describe("Settings: Gameplay", () => {
     expect(screen.queryByRole("switch", { name: /^Auto deal/ })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: /^Rebet automatically/ }));
     expect(screen.getByRole("switch", { name: /^Auto deal/ }).checked).toBe(false);
-    expect(screen.getByRole("switch", { name: /^Auto deal/ }).closest("label").textContent).toContain("Needs Rebet");
+    expect(screen.getByRole("switch", { name: /^Auto deal/ }).closest("label").textContent).toContain("Needs Rebet automatically");
     expect(screen.queryByRole("slider", { name: "Auto deal delay" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: /^Auto deal/ }));
     expect(screen.getByRole("slider", { name: "Auto deal delay" })).toBeTruthy();
@@ -1599,6 +1599,7 @@ describe("Settings: Sound & haptics (#86)", () => {
     expect(volume().getAttribute("aria-disabled")).toBe("true");
     expect(volume().disabled).toBe(false);
     expect(volume().closest(".slider").classList.contains("off")).toBe(true);
+    expect(volume().closest(".slider").querySelector(".top-l small").textContent).toBe("Coming soon");
     volume().focus();
     expect(document.activeElement).toBe(volume());
     fireEvent.change(volume(), { target: { value: "20" } });

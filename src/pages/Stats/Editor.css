@@ -3,6 +3,7 @@
 .ed-list li { display: flex; align-items: center; gap: 12px; min-height: 52px; border-bottom: 1px solid var(--line); }
 .ed-list span { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 15px; font-weight: 500; }
 .ed-new { margin-top: 12px; }
+.ed .seg small { font-size: 12px; } /* the browser's `smaller` is under the 12 px floor */
 .ed h3:focus { outline: none; }
 .ed h3:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ed-units { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; min-width: 0; margin: 0 0 16px; padding: 0; border: 0; }

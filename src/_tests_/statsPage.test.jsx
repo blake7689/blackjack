@@ -239,7 +239,7 @@ describe("Overview", () => {
   it("shows net, rounds, hands, accuracy and the rates of hands, labelled as such", async () => {
     const section = await show();
     expect([tile("Net"), tile("Rounds"), tile("Hands"), tile("Accuracy")]).toEqual(["+$125", "1,234", "10", "92%"]);
-    expect(section.getByText("Net counts rounds. Rates count hands: a split counts twice.")).toBeTruthy();
+    expect(section.getByText("Win and loss rates count each hand, so a split counts twice.")).toBeTruthy();
     expect(section.getByText("A blackjack also counts as won or pushed.")).toBeTruthy();
     expect([...body("overview").querySelectorAll(".bars li")].map((li) => [li.firstChild.textContent, li.querySelector("b").textContent, li.querySelector(".viz-tip").textContent])).toEqual([
       ["Won", "40%", "4 of 10 hands"], ["Pushed", "10%", "1 of 10 hands"], ["Lost", "50%", "5 of 10 hands"], ["Blackjacks", "20%", "2 of 10 hands"],

@@ -65,7 +65,7 @@ test('the Table rules sheet has no serious accessibility violations, over the ta
 
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Home' }).click();
-  await page.getByRole('button', { name: 'Rules' }).click();
+  await page.getByRole('button', { name: 'Table rules' }).click();
   await expect(sheet).toBeVisible();
   await expectNoSeriousA11y(page, 'rules sheet, over Home');
 });
@@ -175,7 +175,7 @@ test.describe('settings', () => {
     await page.getByRole('button', { name: /^Sound & haptics/ }).click();
     await page.locator('label.sw', { hasText: 'Vibration' }).click(); // the checkbox sits under its track: tap the row
     await expect(page.getByRole('switch', { name: /^Vibration/ })).toBeChecked();
-    await expect(page.getByText('Coming soon', { exact: true })).toBeVisible();
+    await expect(page.getByText('Coming soon', { exact: true })).toHaveCount(2); // under Sound and under Volume
     await expect(page.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-disabled', 'true');
     await expectNoSeriousA11y(page, 'settings, Sound & haptics open, coming soon');
   });

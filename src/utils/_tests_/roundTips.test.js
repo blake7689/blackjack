@@ -491,18 +491,25 @@ describe("a round's line", () => {
 // ---- how long the line stays, and the line before play ----
 
 describe("the line's life (#252)", () => {
-  const settled = () => play(["10", "10", "9", "7"], ["STAND"], { rules: { resetInitialBet: true } });
+  const settled = (rules) => play(["10", "10", "9", "7"], ["STAND"], { rules: { resetInitialBet: true, ...rules } });
   const tip = (s) => tipFor(s, { credits: 1000, busy: false });
-  const betting = () => run(run(settled(), { type: "CONTINUE" }), { type: "END_ROUND", shoe: stackedShoe(["2"]) });
+  const betting = (rules) => run(run(settled(rules), { type: "CONTINUE" }), { type: "END_ROUND", shoe: stackedShoe(["2"]) });
+  const armed = () => betting({ autoDeal: true }); // auto deal has the rebet down and is about to deal it
 
-  it("is up over the results, the sweep and the next betting, through an automatic rebet", () => {
+  it("is up over the results and the sweep, and over the next betting while auto deal is about to deal", () => {
     const s = settled();
     const line = tip(s).text;
     expect(tip(s)).toMatchObject({ announce: `Round tip: ${line}`, announceKey: 1 });
     expect(tip(run(s, { type: "CONTINUE" })).text).toBe(line);
-    const next = betting();
-    expect(next.betCircle).toBe(10); // rebet by itself
+    const next = armed();
+    expect([next.betCircle, next.autoDealPending]).toEqual([10, true]);
     expect(tip(next).text).toBe(line);
+  });
+
+  it("gives way to the before-play line once an automatic rebet is down with no auto deal", () => {
+    const next = betting();
+    expect([next.betCircle, next.lastRound]).toEqual([10, null]);
+    expect(tip(next).lines[0]).toEqual([`Session +${SYMBOL}10`, "1 won, 0 lost", "100% correct moves"]);
   });
 
   it.each([
@@ -513,7 +520,7 @@ describe("the line's life (#252)", () => {
     ["a table reset", { type: "RESET_GAME", phase: GamePhases.PRE_DEAL, shoe: stackedShoe(["2", "3", "4", "5"]) }],
     ["sign-out", { type: "SIGN_OUT" }],
   ])("goes on %s", (_, action) => {
-    const next = run(betting(), { refill: () => stackedShoe(["2", "3", "4", "5"]), ...action });
+    const next = run(armed(), { refill: () => stackedShoe(["2", "3", "4", "5"]), ...action });
     expect(next.lastRound).toBeNull();
   });
 

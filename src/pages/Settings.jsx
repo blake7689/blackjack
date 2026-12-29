@@ -327,7 +327,7 @@ export default function Settings() {
         {section("sound", <>
           {/* sound is coming soon (#252): both controls are off and cannot be changed; Vibration works */}
           <Switch id="soundOn" label={text("soundOn").label} sub={text("soundOn").sub} hint={text("soundOn").hint} checked={false} disabled />
-          <Slider id="soundVolume" label={text("soundVolume").label} hint={text("soundVolume").hint} min={SETTING_RANGES.soundVolume[0]} max={SETTING_RANGES.soundVolume[1]}
+          <Slider id="soundVolume" label={text("soundVolume").label} sub={text("soundVolume").sub} hint={text("soundVolume").hint} min={SETTING_RANGES.soundVolume[0]} max={SETTING_RANGES.soundVolume[1]}
             step={5} value={draft.soundVolume} text={`${draft.soundVolume}%`} disabled />
           {flag("hapticsOn")}
         </>)}

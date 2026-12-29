@@ -328,7 +328,7 @@ describe("results", () => {
     expect(ev.slice(1)).toEqual([expect.stringMatching(/± \$\d/), expect.stringMatching(/± \$\d/)]);
     expect(figs().find((row) => row[0] === "Net")).toHaveLength(3);
     expect(results().querySelectorAll(".misses li")).toHaveLength(10);
-    expect(results().querySelector(".misses li").textContent).toMatch(/instead of .+ · [\d,]+× · ≈ −\d+¢ each/);
+    expect(results().querySelector(".misses li").textContent).toMatch(/instead of .+ · [\d,]+× · ≈ −\d+% of the bet each/);
     expect(results().querySelector(".note").textContent).toMatch(/^2 spots, /);
   });
 
@@ -340,6 +340,10 @@ describe("results", () => {
     ["says so too when it was broke from the start", { brokeAt: 0, rounds: 0, evRounds: 800, cells: [["h16v10", "stand", "hit", 1, 0.01]] },
       () => expect(screen.getByText("This run went broke before the first round. Its expected value, SD and differences from basic cover the whole run; its other figures stop there.")).toBeTruthy()],
     ["keeps it at 9,999", { evRounds: 9999 }, () => expect(screen.getByText("Too short to tell strategies apart")).toBeTruthy()],
+    ["says a range that spans zero is too close to tell", { ev: 306.25, ci: 359.79 }, () => {
+      expect(results().querySelectorAll(".sim-tiles dd")[1].textContent).toBe("+$306.25 per 100 hands ± $359.79Too close to tell if this wins or loses.");
+    }],
+    ["says nothing of the kind when the range is clear of zero", { ev: -306.25, ci: 100, basic: null }, () => expect(screen.queryByText(/Too close to tell/)).toBeNull()],
     ["shows no expected value without a range", { ev: 3, ci: null, sd: null, hands: 0 }, () => {
       expect(results().querySelectorAll(".sim-tiles dd")[1].textContent).toBe("—");
       expect(figs().find((row) => row[0] === "SD per 100 hands")[1]).toBe("—");

@@ -210,7 +210,7 @@ async function start(page, seed, help, settings = {}, stub = {}) {
 }
 const hitReady = (page) => expect(btn(page, 'Hit')).toBeEnabled({ timeout: 20_000 });
 // Every key the player may press on this turn has its figure (Split's comes last).
-const figuresIn = (page, odds) => (odds ? expect(page.locator('.dock .key.odds:not([aria-disabled]) small', { hasText: '·' })).toHaveCount(0) : null);
+const figuresIn = (page, odds) => (odds ? expect(page.locator('.dock .key.odds:not([aria-disabled]) small', { hasNotText: /\S/ })).toHaveCount(0) : null);
 const nextReady = (page) => expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 25_000 });
 
 for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, false, true]]) for (const [w, h] of sizes) {
@@ -514,9 +514,11 @@ for (const [w, h] of SIZES) {
       await expect(page.locator('[data-cell="h16v10"]')).toHaveAttribute('data-count', /\+1/);
       expect.soft(await wide(), `${size}: cells cutting their letter or mark`).toEqual([]);
       const tool = (name) => page.getByRole('radiogroup', { name: 'Tapping a cell' }).getByRole('radio', { name, exact: true });
+      const part = (name) => page.getByRole('radiogroup', { name: 'Chart' }).getByRole('radio', { name });
+      await part(/^Pairs/).click(); // the split tools, the longest names, are on this part only
       await tool('Split if you can double after, else hit').click();
       expect.soft(await page.locator('.ed-tools p').evaluate((el) => el.scrollWidth - el.clientWidth), `${size}: the line over the tools is cut`).toBeLessThanOrEqual(0);
-      await page.locator('[data-cell="h16v10"]').click();
+      await page.locator('[data-cell="p8v10"]').click();
       await step('E5b painting a move');
       await tool('Open cell').click();
       await btn(page, 'Reset chart').click();
@@ -524,7 +526,6 @@ for (const [w, h] of SIZES) {
       expect.soft(reset.x >= 0 && reset.y >= 0 && reset.x + reset.width <= w && reset.y + reset.height <= h, `${size}, reset question: ${JSON.stringify(reset)}`).toBe(true);
       await step('E5c the reset question');
       await btn(page, 'Keep my changes').click();
-      const part = (name) => page.getByRole('radiogroup', { name: 'Chart' }).getByRole('radio', { name });
       await part(/^Soft/).click();
       await step('E6 soft hands');
       await part(/^Pairs/).click();

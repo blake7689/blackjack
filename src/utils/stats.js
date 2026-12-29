@@ -16,7 +16,11 @@ export function rangeStart(range, now = Date.now()) {
 // With unlimited splits a round can pass the 12 hands the history stores: it settles, but has no row here (the client cannot tell which).
 export const NOT_KEPT = "History is kept for 365 days. A single round split into more than 12 hands is not recorded.";
 export const netOf = (round) => cents(round.payout - round.stake);
-export const percent = (part, whole) => Math.floor((100 * part) / whole);
+// To the nearest whole, but never 0% or 100% unless it is exactly that (1 miss in 500 is not 100% accuracy).
+export const percent = (part, whole) => {
+  const n = Math.round((100 * part) / whole);
+  return part > 0 && part < whole ? Math.min(99, Math.max(1, n)) : n;
+};
 
 export const timeLabel = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 // A day of `daily` is a UTC date: shown as that date wherever the player is.

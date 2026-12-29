@@ -24,7 +24,7 @@ export const ADVANCED_TITLE = "Advanced";
 // A signed-in change made before the saved settings have loaded (#196): the retry will replace it.
 export const UNLOADED_SAVE = "Your saved settings haven't loaded, so this wasn't saved. It applies here until they load.";
 
-export const EDGE_NOTE = "House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.";
+export const EDGE_NOTE = "House edge is an estimate for a player who uses basic strategy and declines insurance. A plus sign is worse for you. Insurance, House variations and Advanced options are not counted.";
 
 // A change of dealer mode also moves blackjackPaysImmediately to the new mode's preset pairing (true with a peek, false without a hole
 // card or with no peek), but only while it still holds the pairing of the current mode: a value the player set on purpose stays.
@@ -112,12 +112,12 @@ export const APP_SETTINGS = {
   playTimeout: { label: "Game speed", hint: "How fast cards are dealt and turns move" },
   handSpots: { label: "Hands per round", hint: "How many hands you can bet on each round" },
   resetInitialBet: { label: "Rebet automatically", hint: "Puts your last bet down again each round" },
-  showTotals: { label: "Show hand totals", sub: "Yours and the dealer's", hint: "Your and the dealer's hand totals" },
-  showCardCount: { label: "Show the count", sub: "Running and true count", hint: "Running and true Hi-Lo count, in the top bar" },
-  autoDeal: { label: "Auto deal", sub: "Needs Rebet", hint: "Deals each round for you" },
+  showTotals: { label: "Show hand totals", hint: "Your and the dealer's hand totals" },
+  showCardCount: { label: "Show the count", hint: "Running and true Hi-Lo count, in the top bar" },
+  autoDeal: { label: "Auto deal", sub: "Needs Rebet automatically", hint: "Deals each round for you" },
   autoDealDelay: { label: "Auto deal delay", hint: "Wait before each automatic deal" },
   soundOn: { label: "Sound", sub: "Coming soon", hint: "Table sounds are coming soon" },
-  soundVolume: { label: "Volume", hint: "Table sounds are coming soon" },
+  soundVolume: { label: "Volume", sub: "Coming soon", hint: "Table sounds are coming soon" },
   hapticsOn: { label: "Vibration", hint: "Buzz when a round is won or lost" },
   chipValues: { label: "Chips to show", hint: "Which chips are in your rack" },
   feltTheme: { label: "Felt", hint: "Colour of the table cloth" },

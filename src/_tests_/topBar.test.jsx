@@ -226,7 +226,7 @@ describe("the menu", () => {
     fireEvent.click(menuButton());
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
     const dialog = screen.getByRole("dialog", { name: "Leave game and return Home?" });
-    expect(within(dialog).getByText("Any bet in the circle will be lost.")).toBeTruthy();
+    expect(within(dialog).getByText("This hand ends and any bets on it are lost.")).toBeTruthy();
     expect(gameActions.resetGame).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep playing" }));
     expect(screen.queryByRole("dialog")).toBeNull();

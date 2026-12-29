@@ -22,8 +22,8 @@ function Misses({ misses, rules }) {
   return (
     <ol className="misses">
       {misses.map(({ cell, text }) => {
-        const cents = Math.round((answer?.costs[cell] ?? 0) * 100);
-        return <li key={cell}>{text}{cents > 0 && ` · ≈ −${cents}¢ each`}</li>;
+        const share = Math.round((answer?.costs[cell] ?? 0) * 100);
+        return <li key={cell}>{text}{share > 0 && ` · ≈ −${share}% of the bet each`}</li>;
       })}
     </ol>
   );

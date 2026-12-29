@@ -388,6 +388,15 @@ test('Settings links to Analytics, Strategy and the Simulator, each opening its 
   expect(api.saves).toEqual([]);
 });
 
+test('at 320 px the save bar keeps its count on one line (#252)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await stubApi(page);
+  await openSettings(page);
+  await option(page, 'Blackjack pays', '6:5').click();
+  const count = unsaved(page).getByText('1 unsaved change');
+  expect((await count.boundingBox()).height).toBeLessThan(30);
+});
+
 test('on a phone the page does not scroll sideways and every control is at least 44px high (#84)', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 812 });
   await stubApi(page);

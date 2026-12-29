@@ -82,12 +82,12 @@ describe("Show odds off and on (criterion 5)", () => {
 });
 
 describe("figures on your turn (criterion 16)", () => {
-  it("keeps the place with a hidden dot until the answer, then shows each legal move's chance of winning, the best average bold, and the dealer's bust chance", async () => {
+  it("keeps the place with a hidden blank line until the answer, then shows each legal move's chance of winning, the best average bold, and the dealer's bust chance", async () => {
     const state = dealt(["10", "6", "4", "9"]);
     const view = board(state);
     const { container } = view;
     const dots = [...container.querySelectorAll(".key.odds small")];
-    expect(dots.map((d) => [d.textContent, d.getAttribute("aria-hidden")])).toEqual(dots.map(() => ["·", "true"]));
+    expect(dots.map((d) => [d.textContent, d.getAttribute("aria-hidden")])).toEqual(dots.map(() => ["\u00a0", "true"]));
     expect(dots).toHaveLength(5); // Double, Split, Surrender, Stay, Hit
     expect(screen.getByRole("button", { name: "Hit" })).toBeTruthy();
     expect(tip(container).querySelector(".tip-bust")).toBeNull();
@@ -96,7 +96,7 @@ describe("figures on your turn (criterion 16)", () => {
     await put(view, answered(state));
     for (const [label, move] of [["Double", "double"], ["Stay", "stand"], ["Hit", "hit"]]) expect(figure(container, label)).toBe(expected(state, move));
     expect(figure(container, "Surrender")).toBe("$5 back"); // the money kept, not a chance
-    expect(figure(container, "Split")).toBe("·"); // not a pair: the place only
+    expect(figure(container, "Split")).toBe("\u00a0"); // not a pair: the place only
     expect(container.querySelector(".key.odds small.best").closest(".key").querySelector("span").textContent).toBe("Stay");
     expect(container.querySelectorAll(".key.odds small.best")).toHaveLength(1);
     expect(screen.getByRole("button", { name: new RegExp(`^Stay ?${expected(state, "stand").replace(" to", " ?to")}$`) })).toBeTruthy(); // part of the key's name
@@ -112,7 +112,7 @@ describe("figures on your turn (criterion 16)", () => {
     const state = dealt(["8", "6", "8", "9"]);
     const view = await shown(state, answered(state, 1));
     const { container } = view;
-    expect(figure(container, "Split")).toBe("·");
+    expect(figure(container, "Split")).toBe("\u00a0");
     expect(container.querySelector(".key.odds small.best")).toBeNull();
     await put(view, answered(state));
     expect(figure(container, "Split")).toBe(`≈about ${expected(state, "split")}`); // approximate (#250): "≈" on show, "about" read out
@@ -125,7 +125,7 @@ describe("figures on your turn (criterion 16)", () => {
     const next = dealt(["10", "6", "9", "7"]);
     const stale = answered(first);
     const view = await shown(next, { ...next, answers: stale.answers });
-    expect(figure(view.container, "Stay")).toBe("·");
+    expect(figure(view.container, "Stay")).toBe("\u00a0");
     await put(view, { ...answered(next), answers: { ...stale.answers, ...answered(next).answers } });
     expect(figure(view.container, "Stay")).toBe(expected(next, "stand"));
   });
@@ -135,14 +135,14 @@ describe("figures on your turn (criterion 16)", () => {
     const view = renderUI(<GameBoard />, { game: state, player: { player: null } });
     await put(view, answered(state));
     const { container } = view;
-    expect(figure(container, "Double")).toBe("·");
-    expect(figure(container, "Stay")).not.toBe("·");
+    expect(figure(container, "Double")).toBe("\u00a0");
+    expect(figure(container, "Stay")).not.toBe("\u00a0");
   });
 
   it("shows nothing but the places while the dealer plays, and no place without Show odds", () => {
     const state = answered(dealt(["10", "6", "4", "9"]));
     const { container } = board({ ...state, phase: GamePhases.DEALER_TURN });
-    expect([...container.querySelectorAll(".key.odds small")].every((s) => s.textContent === "·")).toBe(true);
+    expect([...container.querySelectorAll(".key.odds small")].every((s) => s.textContent === "\u00a0")).toBe(true);
     expect(tip(container).textContent).toBe("");
   });
 
@@ -150,7 +150,7 @@ describe("figures on your turn (criterion 16)", () => {
     const state = dealt(["10", "6", "4", "9"]);
     expect(oddsView(state, { credits: 1000, busy: true }, { dealerBust: 0.4, stand: 0 })).toBeNull();
     const { container } = renderUI(<Dock busy figures={undefined} />, { game: state, player: { player: me } });
-    expect([...container.querySelectorAll(".key.odds small")].map((s) => s.textContent)).toEqual(["·", "·", "·", "·", "·"]);
+    expect([...container.querySelectorAll(".key.odds small")].map((s) => s.textContent)).toEqual(["\u00a0", "\u00a0", "\u00a0", "\u00a0", "\u00a0"]);
   });
 
   it("with several spots shows the hand whose turn it is, and after a split each half", async () => {
@@ -165,7 +165,7 @@ describe("figures on your turn (criterion 16)", () => {
     state = confirmBets(run(state, { type: "STAND", handIdx: 0 }));
     await put(view, state);
     expect(oddsRequest(state)).toBeNull(); // the split-off hand waits for its card
-    expect(figure(view.container, "Hit")).toBe("·");
+    expect(figure(view.container, "Hit")).toBe("\u00a0");
     await show(run(state, { type: "DEAL_SPLIT_CARD" }));
     expect(JSON.parse(oddsRequest(state)).hand).toMatchObject({ isSplit: true, baseStake: 0 });
     expect(figure(view.container, "Hit")).toBe(expected(state, "hit"));
@@ -187,7 +187,7 @@ describe("figures at the offers (criterion 16)", () => {
     expect(offers(container, "Insurance").querySelector("small").textContent).toBe("31% chance of dealer blackjack"); // 95 tens of 309
     expect(no()).toBeNull();
     expect(tip(container).querySelector(".tip-bust").textContent).toBe("Dealer busts 14%"); // ace up, the dealer hits soft 17, before the peek
-    expect(tip(container).querySelector(".tip-figs").textContent).toBe("Insurance 31% chance of dealer blackjack");
+    expect(tip(container).querySelector(".tip-figs").textContent).toBe("Dealer blackjack 31%"); // never under "No insurance" as "Insurance 31%"
   });
 
   it("even money: 100% to win, not marked, as playing on is worth more", async () => {
@@ -289,7 +289,7 @@ describe("the missed cells' cost on /stats (criterion 12)", () => {
   const cost = (cell, rules) => {
     const made = rows.filter((r) => r.cell === cell).map(({ a, want }) => ({ a, want }));
     const cents = Math.round((missCost(cell, made, rules) ?? 0) * 100);
-    return cents > 0 ? ` · ≈ −${cents}¢ each` : "";
+    return cents > 0 ? ` · ≈ −${cents}% of the bet each` : "";
   };
   const lines = (rules) => [
     `Hard 11 vs A · stood 2× · wanted Hit${cost("h11vA", rules)}`,
@@ -308,7 +308,7 @@ describe("the missed cells' cost on /stats (criterion 12)", () => {
     expect(job).toMatchObject({ type: "costs", rules: { dealerHoleBehaviour: current.dealerHoleBehaviour } });
     await reply(job);
     expect(list()).toEqual(lines(current));
-    expect(list()[0]).toMatch(/≈ −\d+¢ each$/);
+    expect(list()[0]).toMatch(/≈ −\d+% of the bet each$/);
     expect(list()[1]).not.toContain("≈"); // hitting 16 vs 10 is better on a full shoe: nothing lost
     expect(list()[3]).not.toContain("≈"); // a hard 12 is no pair to split
 

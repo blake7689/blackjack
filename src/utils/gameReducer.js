@@ -701,7 +701,8 @@ export function gameReducer(state, action) {
       const broke = on && stake > 0 && !rebet; // auto deal cannot rebet: nothing is dealt and it pauses
       let next = { ...state, ...emptyRound, phase: GamePhases.PRE_DEAL, ...(rebet && { betSpots: spots }), betCircle: rebet ? stake : 0, betHistory: rebet ? [spots] : [],
         autoDealPending: rebet && on, autoDealPaused: state.autoDealPaused || broke, autoDealBroke: broke, brokeRebet: stake,
-        notice: !broke ? null : state.payoutNotice ? refusedAndBroke(state.refusedPayout, stake) : `Not enough credits to rebet ${money(stake)}: auto deal paused` };
+        notice: !broke ? null : state.payoutNotice ? refusedAndBroke(state.refusedPayout, stake) : `Not enough credits to rebet ${money(stake)}: auto deal paused`,
+        ...(rebet && !on && { lastRound: null }) }; // a rebet is the next bet (#252); auto deal keeps the round's line up until it deals
       if (rebet) next = credit(next, local(-stake));
       if (state.cutCardFound) next = countSeen({ ...next, shoe: action.shoe, cutCardFound: false }, true);
       return next;
