@@ -62,6 +62,9 @@ export const listRules = (countRules) => (countRules ?? STANDARD_RULES).split(",
 const STANDARD = { own: [], standard: DEVIATIONS };
 const parsed = new Map(); // text -> rules: each strategy's text is parsed once, not per decision
 
+// The standard rules in the order recommend's byCount tries them: surrenders first (DEVIATIONS itself keeps its order for STANDARD_RULES).
+export const surrendersFirst = (rules) => [...rules].sort((a, b) => (b.action === "surrender") - (a.action === "surrender"));
+
 // { own, standard }. `standard`: the standard rules kept, and the moved ones (a standard rule's cell, way and move at another index, `own`
 // too). `own`: every other rule of the player's, in the order it is tried: "at or above" from the highest index down, then "under" from the
 // lowest up.

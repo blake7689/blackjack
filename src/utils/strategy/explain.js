@@ -79,7 +79,7 @@ export const closeNote = (move, offer, asGood) => `Close call: ${offer ? NEARLY_
 const share = ({ win, approx }) => `${approx ? "about " : ""}${Math.round(win * 100)}%`;
 export function winsMoreNote(other, mine) {
   const figures = `${other.name} wins more often (${share(other)} vs ${share(mine)})`;
-  return mine.ev >= other.ev ? `${figures}, but ${mine.name} earns more on average.` : `${figures} and, with these cards, earns more too.`;
+  return mine.ev >= other.ev ? `${figures}, but ${mine.name} earns more on average.` : `With the cards seen, though, ${figures} and earns more.`;
 }
 
 export const PERCENT_NOTE = "Percentages are your chance to win; ties aren't counted.";

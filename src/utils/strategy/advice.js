@@ -8,6 +8,7 @@ import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { SurrenderOptions } from "../constants/ruleOptions";
 import { money, signed } from "../money";
+import { percent } from "../stats";
 import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
 import { countBand, planBet } from "./betting";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, PERCENT_NOTE, signedCount, winsMoreNote } from "./explain";
@@ -126,7 +127,7 @@ export function tipFor(state, { credits, busy }) {
     const sofar = [];
     if (session.rounds > 0) {
       sofar.push(`Session ${signed(session.net)}`, `${session.wins} won, ${session.losses} lost`);
-      if (session.decisions > 0) sofar.push(`${Math.floor((100 * (session.decisions - session.misses)) / session.decisions)}% correct moves`);
+      if (session.decisions > 0) sofar.push(`${percent(session.decisions - session.misses, session.decisions)}% correct moves`);
     }
     const next = [];
     // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp

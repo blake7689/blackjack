@@ -60,7 +60,7 @@ export const initialGameState = {
     tableMessages: "hints", // the message line (L2-1, CenterMessage): "all", "hints" (prompts after 5 s idle, results and notices) or "results" (results and notices only)
     currency: "auto", // the symbol on every amount (L2-2, utils/money.js): "auto" follows the device's time zone, then its language; play money, so only the symbol changes
     showKeyHints: false, // the keyboard shortcut hints on the dock keys and the rack (L2-3, 900 px and wider; the keys work either way)
-    strategyHelp: "off", // the tip line (#3): "coach" says the move and rings its key, "check" speaks up only after a move that differs
+    strategyHelp: "off", // the tip line (#3): "coach" says the move and marks it, "check" (Post Round Tips) is quiet during play and gives a line after the round
     strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
     bettingId: "strategy", // the suggested bet (#252, strategy/betting.js): "strategy" = the playing strategy's ramp, a preset's id or a saved plan's GUID
     showOdds: false, // each move's chance of winning under its key and the dealer's bust chance on the tip line (#15, utils/odds)

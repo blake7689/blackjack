@@ -78,13 +78,15 @@ function advise({ decision, rec }, strategy, settings) {
   if (action === "decline") return { lead, move: `don't surrender ${handWords(cell)}` };
   // the advice for a fallback says so, or it would be wrong on the hand where the first choice can be made
   let cant = null;
+  let early = false;
   if (phase === "play") {
     // blockedChoice is the first choice at this count with every move open (chart, standard figure or the player's own rule)
-    cant = blockedChoice({ cards: ranks.map(card) }, card(up), legal, strategy, settings, tc)
-      // early surrender is offered at the deal only, so a three-card or split hand is never surrendered, but a fresh one with these cells is
-      ?? (earlyOffer(card(up), settings) && recommendOffer("surrender", { cards: ranks.map(card) }, card(up), legal, strategy, tc, settings).action === "surrender" ? "surrender" : null);
+    cant = blockedChoice({ cards: ranks.map(card) }, card(up), legal, strategy, settings, tc);
     // the editor allows the split letters on any cell: a hand that is no pair was never going to split
     if (cant === "split" && !(ranks.length === 2 && card(ranks[0]).value === card(ranks[1]).value)) cant = null;
+    // early surrender is offered at the deal only, so a three-card or split hand is never surrendered, but a fresh one with these cells is
+    early = !!earlyOffer(card(up), settings)
+      && recommendOffer("surrender", { cards: ranks.map(card) }, card(up), { ...legal, split: cant === "split" || legal.split }, strategy, tc, settings).action === "surrender";
     // "from count N" must also hold on a hand with every move open: a player's own rule may surrender or double further along, which
     // this hand (say three cards) could not do
     const open = { hit: true, stand: true, double: true, split: true, surrender: settings.surrender !== SurrenderOptions.NONE && !earlyOffer(card(up), settings), ...(cant && { [cant]: false }) };
@@ -92,16 +94,20 @@ function advise({ decision, rec }, strategy, settings) {
   }
   // a pair that could not be split was read as its total, but the advice is about the pair: another 16 might be surrendered
   const named = cant === "split" ? `p${card(ranks[0]).value === 11 ? "A" : card(ranks[0]).value}v${cell.split("v")[1]}` : cell;
-  return { lead, move: `${VERBS[action]} ${handWords(named)}${cant ? ` if no ${cant}` : ""}` };
+  const without = [cant, early && "surrender"].filter(Boolean).join(" or ");
+  return { lead, move: `${VERBS[action]} ${handWords(named)}${without ? ` if no ${without}` : ""}` };
 }
 
 const starts = ({ lead, move }) => `${lead[0].toUpperCase()}${lead.slice(1)}${lead === "next time" ? ":" : ","} ${move}.`;
 const goesOn = ({ lead, move }) => `${lead}${lead === "next time" ? "" : ","} ${move}.`;
 
+// The opening words give way (to `bare`) where they would take a line past 80 characters.
+const titled = (title, line, bare = line) => (title.length + line.length > 80 ? bare : `${title}${line}`);
+
 // Every line. Each takes its case's params; a case rotates through its own list by the round's number.
 export const LINES = {
-  mistake: [(p) => starts(p), (p) => `One to fix. ${starts(p)}`, (p) => `Worth knowing. ${starts(p)}`],
-  mistakeWon: [(p) => `Paid off, but ${goesOn(p)}`, (p) => `You won, but ${goesOn(p)}`, (p) => `A win, but ${goesOn(p)}`],
+  mistake: [(p) => starts(p), (p) => titled("One to fix. ", starts(p)), (p) => titled("Worth knowing. ", starts(p))],
+  mistakeWon: ["Paid off, but ", "You won, but ", "A win, but "].map((title) => (p) => titled(title, goesOn(p), starts(p))),
   spots: [(p) => `${p.summary}. All played right.`, (p) => `${p.summary}. No mistakes.`, (p) => `${p.summary}. Every move correct.`],
   spotsNoMoves: [(p) => `${p.summary}.`, (p) => `${p.summary}. Nothing to decide.`, (p) => `${p.summary}, off the deal.`],
   splitUp: [(p) => `The split hands came out ${p.amount} ahead.`, (p) => `Your split made ${p.amount}.`, (p) => `Split and paid: ${p.amount} up.`],
@@ -158,8 +164,11 @@ export function roundCase({ decisions, hands, dealer, strategy, settings }, answ
   const played = hands.filter((h) => h.bet > 0);
   if (!played.length) return null;
   const net = roundNet(played);
+  // nor are the choices made on it
+  const unstaked = hands.filter((h) => !(h.bet > 0)).map((h) => h.tag);
+  const choices = decisions.filter((d) => !unstaked.includes(d.tag));
 
-  const mistakes = findMistakes(decisions, strategy, settings, answers);
+  const mistakes = findMistakes(choices, strategy, settings, answers);
   if (mistakes.length) {
     // a surrender turned down at the deal is the mistake to name for that spot: how its hands were played after is beside the point
     const gaveUp = mistakes.filter((m) => m.decision.offer === "surrender" && m.rec.action === "surrender").map((m) => m.decision.spot);
@@ -167,7 +176,7 @@ export function roundCase({ decisions, hands, dealer, strategy, settings }, answ
       .reduce((top, m) => ((m.cost ?? 0) > (top.cost ?? 0) ? m : top)); // the first when none costs more
     return { key: net > 0 ? "mistakeWon" : "mistake", params: advise(worst, strategy, settings) };
   }
-  if (new Set(played.map((h) => h.spot)).size > 1) return { key: decisions.length ? "spots" : "spotsNoMoves", params: { summary: summarise(played) } };
+  if (new Set(played.map((h) => h.spot)).size > 1) return { key: choices.length ? "spots" : "spotsNoMoves", params: { summary: summarise(played) } };
   if (played.some((h) => h.isSplit)) {
     const made = cents(played.reduce((sum, h) => sum + h.payout - (h.insurancePayout ?? 0) - h.bet, 0)); // the hands alone, no insurance
     return { key: made > 0 ? "splitUp" : made < 0 ? "splitDown" : "splitEven", params: { amount: money(made) } };
@@ -179,7 +188,7 @@ export function roundCase({ decisions, hands, dealer, strategy, settings }, answ
     const after = { [HandResult.WIN]: "Won", [HandResult.PUSH]: "Push", [HandResult.SURRENDER]: "Surrender", [HandResult.LOSE]: "Lost" };
     return { key: `insuranceLost${after[hand.result]}` };
   }
-  if (hand.result === HandResult.LOSE) return lost(hand, dealer, decisions, answers);
+  if (hand.result === HandResult.LOSE) return lost(hand, dealer, choices, answers);
   if (hand.result === HandResult.PUSH) {
     return hand.isBlackjack && dealer.isBlackjack ? { key: "pushBlackjack" } : { key: "push", params: { total: hand.total } };
   }

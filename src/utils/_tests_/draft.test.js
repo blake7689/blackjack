@@ -79,8 +79,8 @@ describe("countRulesAt (#252): the count marks of a chart cell", () => {
   });
 
   it("follows the surrender rule", () => {
-    expect(marks("h15v10", "H", rules())).toEqual(["+4 at count +4 or more, stand when you can't surrender", "+0 at count 0 or more, surrender"]);
-    expect(marks("h15v10", "R", rules())).toEqual(["+4 at count +4 or more, stand when you can't surrender", "<0 under count 0, hit"]);
+    expect(marks("h15v10", "H", rules())).toEqual(["+0 at count 0 or more, surrender", "+4 at count +4 or more, stand when you can't surrender"]);
+    expect(marks("h15v10", "R", rules())).toEqual(["<0 under count 0, hit", "+4 at count +4 or more, stand when you can't surrender"]);
     expect(marks("h15v10", "H", rules({ surrender: SurrenderOptions.NONE }))).toEqual(["+4 at count +4 or more, stand"]);
     expect(marks("h16v10", "R", rules())).toEqual(["+1 at count +1 or more, stand when you can't surrender"]);
     expect(marks("h14v10", "R", rules())).toEqual([]); // the chart surrenders anyway

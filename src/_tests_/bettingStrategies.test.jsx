@@ -540,6 +540,13 @@ describe("count rules in the cell picker", () => {
     expect(rows()).toHaveLength(3);
   });
 
+  it("lists the standard surrender before the other standard moves, as they are played", async () => {
+    await editing({});
+    openCell("h15v10");
+    expect(rows()).toEqual(["At 0 or more, surrender", "At +4 or more, stand"]);
+    expect(cell("h15v10").getAttribute("aria-label")).toMatch(/under count 0.*at count \+4 or more/);
+  });
+
   it("says a pair not split also follows its hard total, and why a rule is not used", async () => {
     await editing({ countRules: "h16v10g3S,p8v10g1R" }, { surrender: "none" });
     openCell("p8v10");

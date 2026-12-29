@@ -192,12 +192,13 @@ describe("between rounds", () => {
   const played = { rounds: 1, net: 0, wins: 0, losses: 0 };
   const session = (decisions, misses) => tip(between({ session: { ...played, decisions, misses } })).text;
 
-  it("shows the session once a round has been settled, the correct moves rounded down", () => {
+  it("shows the session once a round has been settled, the correct moves rounded as Analytics does", () => {
     expect(tip(between({ session: { ...initialGameState.session, decisions: 4, misses: 1 } })).text).toBe(""); // no round yet
     expect(session(0, 0)).toBe("Session $0 · 0 won, 0 lost");
     expect(session(2, 0)).toBe("Session $0 · 0 won, 0 lost · 100% correct moves");
     expect(session(4, 1)).toBe("Session $0 · 0 won, 0 lost · 75% correct moves");
-    expect(session(37, 3)).toBe("Session $0 · 0 won, 0 lost · 91% correct moves");
+    expect(session(3, 1)).toBe("Session $0 · 0 won, 0 lost · 67% correct moves");
+    expect(session(37, 3)).toBe("Session $0 · 0 won, 0 lost · 92% correct moves");
     expect(session(200, 1)).toBe("Session $0 · 0 won, 0 lost · 99% correct moves");
     const sofar = { rounds: 10, net: 75, wins: 6, losses: 4, decisions: 100, misses: 8 };
     const text = "Session +$75 · 6 won, 4 lost · 92% correct moves";
@@ -523,7 +524,7 @@ describe("the \"i\"'s sentences about the figures (#252)", () => {
   it("says so too where the chart's move is not the best one for these cards", () => {
     const s = run(odds(["10", "6", "10", "7"]), { type: "SET_STRATEGY", strategy: allOf("H") });
     const { win } = stored(s);
-    expect(tip(s).why).toContain(`Stay wins more often (${pct(win.stand)} vs ${pct(win.hit)}) and, with these cards, earns more too.`);
+    expect(tip(s).why).toContain(`With the cards seen, though, Stay wins more often (${pct(win.stand)} vs ${pct(win.hit)}) and earns more.`);
   });
 
   it("says nothing of the kind where the suggested move wins as often as any", () => {

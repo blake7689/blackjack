@@ -170,9 +170,9 @@ function checkAdvice(line, { strategy, settings }, tc) {
     return;
   }
 
-  const move = /^(don't surrender|hit|stand on|double|split|surrender) (soft (\d+)|(?:a pair of )?(aces|\d+s)|(\d+)) against an? (ace|\d+)( if no (\w+))?$/.exec(said);
+  const move = /^(don't surrender|hit|stand on|double|split|surrender) (soft (\d+)|(?:a pair of )?(aces|\d+s)|(\d+)) against an? (ace|\d+)( if no (\w+)( or surrender)?)?$/.exec(said);
   expect(move, line).not.toBeNull();
-  const [, verb, , soft, pairWord, hard, upWord, , cant] = move;
+  const [, verb, , soft, pairWord, hard, upWord, , cant, orSurrender] = move;
   const up = fresh(upWord === "ace" ? 11 : Number(upWord));
   let cards;
   if (pairWord) {
@@ -193,11 +193,11 @@ function checkAdvice(line, { strategy, settings }, tc) {
     hit: true,
     double: cant !== "double" && canDouble({ cards }, settings),
     split: cant !== "split" && !!pairWord,
-    surrender: cant !== "surrender" && settings.surrender !== SurrenderOptions.NONE && !earlyOffer(up, settings)
+    surrender: cant !== "surrender" && !orSurrender && settings.surrender !== SurrenderOptions.NONE && !earlyOffer(up, settings)
       && !(settings.surrender === SurrenderOptions.EARLY_NO_ACE && up.value === 11),
   };
   // surrendered at the deal comes before anything on the turn
-  const says = early && cant !== "surrender" ? "surrender" : recommend({ cards }, up, legal, strategy, count, settings).action;
+  const says = early && cant !== "surrender" && !orSurrender ? "surrender" : recommend({ cards }, up, legal, strategy, count, settings).action;
   expect(VERB[verb], `${line} (strategy says ${says} at count ${count}, rules surrender=${settings.surrender})`).toBe(says);
 }
 
@@ -206,11 +206,14 @@ const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 const bjDealer = (dealer) => dealer.cards.length === 2 && getHandTotals(dealer.cards).total === 21;
 
 function checkClaims(key, line, s, round, moved) {
-  const { decisions, hands, dealer, settings } = round;
+  const { hands, dealer, settings } = round;
   const played = hands.filter((h) => h.bet > 0);
+  // a spot whose bet was refused played for nothing: its choices are no part of the round
+  const unstaked = hands.filter((h) => !(h.bet > 0)).map((h) => h.tag);
+  const decisions = round.decisions.filter((d) => !unstaked.includes(d.tag));
   const [hand] = played;
   const dealerTotal = getHandTotals(dealer.cards).total;
-  const wrong = mismatched(round, round);
+  const wrong = mismatched({ decisions }, round);
   const insurancePaid = (h) => h.insurancePayout ?? 0;
   const amounts = [...line.matchAll(/[$£€]\d+(,\d{3})*(\.\d\d)?/g)].map((m) => m[0]);
   const note = `${key}: "${line}" (moved ${moved}, hands ${JSON.stringify(hands.map((h) => [h.cards.map((c) => c.rank).join(" "), h.bet, h.payout, h.result]))}, dealer ${dealer.cards.map((c) => c.rank).join(" ")})`;
@@ -436,6 +439,11 @@ describe("LINES", () => {
 });
 
 describe("a round's line", () => {
+  it("drops the opening words rather than run past 80 characters", () => {
+    const p = { lead: "from count +10", move: "stand on soft 20 against an ace if no double or surrender" };
+    for (const line of [...LINES.mistake, ...LINES.mistakeWon]) expect(line(p)).toBe("From count +10, stand on soft 20 against an ace if no double or surrender.");
+  });
+
   it("names a move that differs and what to do next time", () => {
     const s = play(["10", "10", "6", "7"], ["STAND"], { rules: { surrender: "none" } });
     expect(lineOf(s)).toBe("One to fix. Next time: hit 16 against a 10."); // round 1 takes the second wording
@@ -471,6 +479,13 @@ describe("a round's line", () => {
 
   it("says nothing at all when every stake was refused", () => {
     expect(roundTip({ n: 1, hands: [{ bet: 0 }], decisions: [] })).toBeNull();
+  });
+
+  it("does not name a mistake made on a spot whose bet was refused", () => {
+    const s = play(["10", "10", "10", "9", "6", "7"], ["STAND", "STAND"], { bets: [10, 10], rules: { surrender: "none" } });
+    expect(roundCase(s.lastRound, {}).key).toContain("mistake"); // spot 2 stood on 16
+    const hands = s.lastRound.hands.map((h) => (h.spot === 1 ? { ...h, bet: 0 } : h));
+    expect(roundCase({ ...s.lastRound, hands }, {}).key).not.toContain("mistake");
   });
 
   it("shows the winning chance only where the hand was likely to win", () => {
@@ -535,7 +550,7 @@ describe("the line's life (#252)", () => {
     const level = { ...cleared, session: { ...cleared.session, net: 0, decisions: 0 } };
     expect(tip(level).lines[0]).toEqual([`Session ${SYMBOL}0`, "1 won, 0 lost"]);
     const down = { ...cleared, session: { ...cleared.session, net: -12.5, wins: 2, losses: 3, decisions: 9, misses: 1 } };
-    expect(tip(down).text).toBe(`Session -${SYMBOL}12.50 · 2 won, 3 lost · 88% correct moves`);
+    expect(tip(down).text).toBe(`Session -${SYMBOL}12.50 · 2 won, 3 lost · 89% correct moves`);
   });
 
   it("is cleared with the session by sign-out, and kept by a table reset", () => {
@@ -587,6 +602,15 @@ describe("advice is what the strategy says (#252)", () => {
     const s = play(["2", "10", "3", "8", "5"], ["HIT", "STAND"], { strategy: STRATEGIES["basic-dev"], runningCount: 8, rules: { surrender: "none" } });
     const last = s.lastRound.decisions.at(-1);
     checkAdvice(lineOf(s), s.lastRound, last.tc); // "At count +8, hit 10 against a 10": on two cards the strategy doubles
+  });
+
+  // Early surrender and a blocked double: a fresh 12 is surrendered at the deal, so the line must rule out both.
+  it("a blocked double still leaves the early surrender to be said", () => {
+    const strategy = { id: "11111111-2222-3333-4444-555555555555", name: "Mine", chart: null, deviations: true, betRamp: null, countRules: "h12vAg3D" };
+    const s = play(["5", "A", "3", "7", "4"], ["DECLINE_OFFERS", "HIT", "STAND"], { strategy, runningCount: 30, rules: { surrender: "early" } });
+    expect(lineOf(s)).toContain("hit 12 against an ace if no double or surrender.");
+    checkAdvice(lineOf(s), s.lastRound, s.lastRound.decisions.at(-1).tc);
+    for (const n of [0, 1, 2]) expect(roundTip({ ...s.lastRound, n }, {}).length).toBeLessThanOrEqual(80);
   });
 
   // The editor allows the split letters on any cell. 3 + 9 with "Surrender, else split" and no surrender is then advised as a pair of 3s.

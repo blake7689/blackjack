@@ -1,7 +1,7 @@
 // The strategy editor's working copy (#3): a record's fields, with the bet ramp split into what its inputs hold.
 import { canDouble, earlyOffer } from "../blackjackLogic";
 import { SurrenderOptions } from "../constants/ruleOptions";
-import { appliesTo, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText } from "./deviations";
+import { appliesTo, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, surrendersFirst } from "./deviations";
 import { signedCount } from "./explain";
 import { card } from "./recommend";
 
@@ -97,7 +97,7 @@ export function countRulesAt(cell, code, deviations, settings, countRules) {
     const { mark, when } = r.below ? under(r.index) : from(r.index);
     return { mark, text: `${when}, ${r.action}${cells.includes(r.cell) ? "" : " when you can surrender"}` };
   });
-  const rules = standard.filter((d) => cells.includes(d.cell) && usable(d));
+  const rules = surrendersFirst(standard).filter((d) => cells.includes(d.cell) && usable(d));
   const behindSurrender = surrenders || rules.some((d) => d.action === "surrender");
   return mine.concat(rules.flatMap(({ action, index, below, noneBelow, own: moved }) => {
     if (action === "surrender") {

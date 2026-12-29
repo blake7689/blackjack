@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { INSURANCE, rulesFor, ruleText } from "../../utils/strategy/deviations";
+import { INSURANCE, rulesFor, ruleText, surrendersFirst } from "../../utils/strategy/deviations";
 import { changeRules, noRoom, ruleProblem, unusedRule } from "../../utils/strategy/draft";
 import { signedCount } from "../../utils/strategy/explain";
 
@@ -25,7 +25,7 @@ export default function CountRules({ cell, countRules, settings, onChange }) {
   });
 
   const { own, standard } = rulesFor(countRules);
-  const rules = [...own, ...standard].filter((r) => r.cell === cell); // the order they are tried in
+  const rules = [...own, ...surrendersFirst(standard)].filter((r) => r.cell === cell); // the order they are tried in
   // a pair that is not split also follows its hard total's
   const total = cell[0] === "p" && cell[1] !== "A" ? cell.replace(/^p(\d+)/, (_, n) => `h${n * 2}`) : null;
   const inherits = !!total && [...own, ...standard].some((r) => r.cell === total);

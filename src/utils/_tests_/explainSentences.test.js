@@ -151,7 +151,7 @@ describe("every sentence explain() can say (#252)", () => {
       "Close call: taking insurance is just as good.", "Close call: saying no is just as good.", "Close call: taking even money is just as good.",
       "Close call: keeping your blackjack is just as good.", "Close call: surrendering is just as good.", "Close call: playing on is just as good.",
       "Split wins more often (about 40% vs 30%), but Stay earns more on average.",
-      "Stay wins more often (40% vs 30%) and, with these cards, earns more too.",
+      "With the cards seen, though, Stay wins more often (40% vs 30%) and earns more.",
       "Percentages are your chance to win; ties aren't counted.", "Insurance shows the chance the dealer has blackjack.", "If the dealer has blackjack, surrender loses the whole bet.",
     ]);
     // blockedChoice only ever names a move blockedNote has words for
