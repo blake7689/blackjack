@@ -51,8 +51,8 @@ function Row({ parts }) {
 }
 
 // The tip slot above the dock (#3, #252): `tip` is utils/strategy/advice.js `tipFor`, or empty words with only Show odds on. null (both off) is
-// 0 px with nothing in it; else it keeps one height for the whole session, so nothing moves between hands. Left to right: the "b", the tip,
-// the "i", its one label; the dealer's bust chance at the far right.
+// 0 px with nothing in it; else it keeps one height for the whole session, so nothing moves between hands. Left to right during a hand: the
+// "b" and the "i", the tip in the middle, then the dealer's bust chance and the tip's one label at the far right (TipLine.css).
 // `odds` (#15, utils/odds/view.js): the bust chance, and each move's figure for the screens whose keys have no room for it (TipLine.css).
 export default function TipLine({ tip, odds }) {
   if (!tip) return <div className="tip-line" />;
@@ -60,11 +60,15 @@ export default function TipLine({ tip, odds }) {
   return (
     <div className={`tip-line on${odds ? " odds" : ""}${figures.length ? " figs" : ""}${tip.why || odds ? " play" : ""}`}>
       <span className="tip-words">
-        {/* only short words sit mid-bar, at a fixed place (TipLine.css): no words may move when the label wraps in */}
-        <span className="tip-tip" data-coach={tip.label !== undefined || undefined} data-short={tip.text?.length <= 14 || undefined}>
-          {tip.b && <span className={`tip-b ${tip.b}`}><span aria-hidden="true">b</span><span className="sr-only">{B_WORDS[tip.b]}</span></span>}
+        {/* short words sit in the middle of the whole bar, longer ones between the icons and the far right (TipLine.css) */}
+        <span className="tip-tip" data-short={tip.text?.length <= 14 || undefined}>
+          {(tip.b || tip.why) && (
+            <span className="tip-icons">
+              {tip.b && <span className={`tip-b ${tip.b}`}><span aria-hidden="true">b</span><span className="sr-only">{B_WORDS[tip.b]}</span></span>}
+              {tip.why && <Why key={tip.key} text={tip.why} name={tip.whyName} />}
+            </span>
+          )}
           <span className="tip-text">{tip.lines ? tip.lines.map((parts, i) => <Row key={i} parts={parts} />) : tip.text}</span>
-          {tip.why && <Why key={tip.key} text={tip.why} name={tip.whyName} />}
           {tip.label && <span className={`tip-label ${tip.label.kind}`}>{tip.label.text}</span>}
         </span>
         {odds?.bust && <span className="tip-bust">{odds.bust}</span>}

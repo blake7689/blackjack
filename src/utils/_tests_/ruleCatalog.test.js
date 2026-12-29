@@ -94,7 +94,7 @@ describe("ruleCatalog (#91, #84)", () => {
   });
 
   it("Gameplay keeps its settings: names, the Auto deal 'Needs Rebet automatically' subtitle", () => {
-    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "bettingId", "showOdds", "moveHint"]);
+    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "bettingId", "suggestBets", "showOdds", "moveHint"]);
     expect(APP_SETTINGS.playTimeout.label).toBe("Game speed");
     expect(APP_SETTINGS.showTotals).toMatchObject({ label: "Show hand totals", });
     expect(APP_SETTINGS.autoDeal).toMatchObject({ label: "Auto deal", sub: "Needs Rebet automatically" });
@@ -448,7 +448,7 @@ describe("the Show odds, Strategy help and Strategy words", () => {
     expect(strategyNote(STRATEGIES.basic)).toBe("Always plays the same hand the same way.");
     expect(strategyNote(STRATEGIES["basic-dev"])).toBe("Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more. With Coach on, it also suggests bigger bets as the count rises.");
     expect(strategyNote({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", deviations: false })).toBe("Your own chart.");
-    expect(strategyNote({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", deviations: true })).toBe("Your own chart. It also makes the count plays.");
+    expect(strategyNote({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", deviations: true })).toBe("Your own chart. It also makes the count plays, but squares you changed keep your move.");
   });
 
   // The note states facts about the deviations table: they are checked against it.

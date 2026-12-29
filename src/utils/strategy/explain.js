@@ -69,10 +69,15 @@ export const basicNote = (action, offer) => `Basic strategy says ${action === "d
 const BLOCKED = { double: "Doubling", split: "Splitting", surrender: "Surrender" };
 export const blockedNote = (move) => `${BLOCKED[move]} is best here, but not possible now.`;
 
-// The next best move is within 2% of the bet. `offer` and its `action` for an offer; else `move`. `asGood`: it averages at least as much.
+// The next best move (`other`) is within 2% of the bet of the suggested one (`pick`); for an `offer` each is its name or "decline". True whichever
+// averages more, and not to be read as advice to make the other move.
 const NEARLY = { hit: "hitting", stand: "standing", double: "doubling", split: "splitting", surrender: "surrendering", triple: "tripling" };
 const NEARLY_OFFER = { insurance: ["taking insurance", "saying no"], evenMoney: ["taking even money", "keeping your blackjack"], surrender: ["surrendering", "playing on"] };
-export const closeNote = (move, offer, asGood) => `Close call: ${offer ? NEARLY_OFFER[offer][move === "decline" ? 1 : 0] : NEARLY[move]} is ${asGood ? "just" : "almost"} as good.`;
+export function closeNote(other, pick, offer) {
+  const doing = (move) => (offer ? NEARLY_OFFER[offer][move === "decline" ? 1 : 0] : NEARLY[move]);
+  const kept = doing(pick);
+  return `Nearly even: ${doing(other)} does about as well on average. ${kept[0].toUpperCase()}${kept.slice(1)} is still the suggestion.`;
+}
 
 // Another move wins more often than `mine`. Each is { name, win, ev, approx? }: `ev` its average return, which settles the ending.
 const share = ({ win, approx }) => `${approx ? "about " : ""}${Math.round(win * 100)}%`;

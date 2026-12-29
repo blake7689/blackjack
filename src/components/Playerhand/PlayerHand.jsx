@@ -7,7 +7,7 @@ import { useLanded } from "../../hooks/useLanded";
 import { useSmoothRow } from "../../hooks/useSmoothRow";
 import { reducedMotion, reserve } from "../../utils/cardAnimation";
 import { PAYOUT_MS, chipsToSpot, payoutFx, payoutKind, stackBack, stackToSide } from "../../utils/chipFlight";
-import { handLabel } from "../../utils/handDisplay";
+import { handLabel, handName } from "../../utils/handDisplay";
 import { cents } from "../../utils/blackjackLogic";
 import { money } from "../../utils/money";
 import { tagOf } from "../../utils/verdict";
@@ -70,7 +70,7 @@ function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chi
   // hand (baseStake 0: its whole stake was an added one) have no such split: one stack of the whole bet, its exact amount on the label.
   const dbl = hand.isDouble && hand.baseStake > 0 && hand.bet === hand.baseStake * 2 ? hand.baseStake : 0;
   const ins = hand.insurance > 0 ? hand.insurance : 0;
-  const handName = spotNo ? `Spot ${spotNo}, hand ${index + 1}` : `Hand ${index + 1}`;
+  const name = handName(index, spotNo);
   const spotName = betting ? `Bet spot ${index + 1}, ${money(hand.bet)}${canBet && chip ? `. Adds a ${money(chip)} chip` : ""}` : `Bet ${money(hand.bet)}`;
 
   // Chips arriving and leaving. The flights are state-driven: whoever changed the bet (a tap, a key, Rebet, 2x, the automatic rebet, a double, insurance) gets the
@@ -123,7 +123,7 @@ function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chi
 
   return (
     <div ref={seatRef} className={`seat${active ? " active" : ""}${empty ? " nocards" : ""}${dbl || ins ? " sides" : ""}${paid ? " paid" : ""}`}>
-      <div className="hand player-hand" role="group" aria-label={empty ? `${handName}: no cards` : handLabel(handName, hand.cards, hand.hiddenCards.length, shown, shown.totals, { showTotals, natural })}>
+      <div className="hand player-hand" role="group" aria-label={empty ? `${name}: no cards` : handLabel(name, hand.cards, hand.hiddenCards.length, shown, shown.totals, { showTotals, natural })}>
         {spotNo > 0 && first && !empty && <span className="spot-name" aria-hidden="true">Spot {spotNo}</span>}
         <div className="fan-row cards" ref={rowRef}>
           {/* One list, so a double's card keeps its element from face down to face up (no second flight).

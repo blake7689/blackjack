@@ -223,7 +223,7 @@ describe("the tip line's figures", () => {
   it("lists them after the words and the bust chance, the best marked", () => {
     const { container } = render(<TipLine tip={{ text: "Hit", why: "Because.", whyName: "Why this move", key: "1", rec: [] }} odds={{ bust: "Dealer busts 35%", list }} />);
     expect(container.querySelector(".tip-line").className).toBe("tip-line on odds figs play");
-    expect(container.querySelector(".tip-words").textContent).toBe("HitiDealer busts 35%Stand 16% to win · Hit 52% to win");
+    expect(container.querySelector(".tip-words").textContent).toBe("iHitDealer busts 35%Stand 16% to win · Hit 52% to win");
     expect(container.querySelector(".tip-figs .best").textContent).toBe("Hit 52% to win");
   });
 

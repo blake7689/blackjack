@@ -64,7 +64,8 @@ describe("TipLine", () => {
 
   it("is in order: the \"b\", the tip, the \"i\", the label, then the dealer's bust chance", () => {
     const { container } = render(<TipLine tip={{ ...TIP, b: "differs", label: { kind: "rule", text: "Your rule" } }} odds={{ bust: "Dealer busts 23%", list: [] }} />);
-    expect([...container.querySelector(".tip-tip").children].map((e) => e.className)).toEqual(["tip-b differs", "tip-text", "why", "tip-label rule"]);
+    expect([...container.querySelector(".tip-tip").children].map((e) => e.className)).toEqual(["tip-icons", "tip-text", "tip-label rule"]);
+    expect([...container.querySelector(".tip-icons").children].map((e) => e.className)).toEqual(["tip-b differs", "why"]);
     expect([...container.querySelector(".tip-words").children].map((e) => e.className)).toEqual(["tip-tip", "tip-bust"]);
     expect(container.querySelector(".tip-bust").textContent).toBe("Dealer busts 23%");
   });

@@ -400,7 +400,7 @@ const moved = (before, after) => after.flatMap((now, i) => {
   return same ? [] : [`${before[i]} -> ${now}`];
 });
 const SIZES = [[320, 568], [360, 640], [390, 844], [568, 320], [1280, 800]];
-// `close`: the "Close call" label is made from the figures, so it arrives with them.
+// `close`: the "Nearly even" label is made from the figures, so it arrives with them.
 const ROUNDS = [
   { name: 'a turn, help off', settings: {} },
   { name: 'a turn, Coach', settings: { strategyHelp: 'coach' } },
@@ -429,15 +429,15 @@ for (const [w, h] of SIZES) for (const { name, seed, settings, close, offers } o
     const before = await places(page);
     letGo();
     await expect(figures.first()).toBeAttached({ timeout: 15_000 });
-    if (close) await expect(page.locator('.tip-label')).toHaveText('Close call');
+    if (close) await expect(page.locator('.tip-label')).toHaveText('Nearly even');
     const after = await places(page);
     expect(after).toHaveLength(before.length);
     expect(moved(before, after)).toEqual([]);
   });
 }
 
-// A larger system font wraps "Close call" under short words: they keep their place, so nothing jumps when the label arrives (#252).
-test('at 320x568 with large text, short words do not move when the label wraps in (#252)', async ({ page }) => {
+// The label has its place at the far right, so even with a much larger font the words keep theirs when it arrives (#252).
+test('at 320x568 with large text, short words do not move when the label arrives (#252)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   let letGo;
   const held = new Promise((resolve) => { letGo = resolve; });
@@ -452,10 +452,8 @@ test('at 320x568 with large text, short words do not move when the label wraps i
   const wordsY = async () => (await tip(page).locator('.tip-text').boundingBox()).y;
   const before = await wordsY();
   letGo();
-  await expect(tip(page).locator('.tip-label')).toHaveText('Close call', { timeout: 15_000 });
-  const words = await tip(page).locator('.tip-text').boundingBox();
-  expect((await tip(page).locator('.tip-label').boundingBox()).y, 'the label is on a second line').toBeGreaterThan(words.y + words.height / 2);
-  expect(Math.abs(words.y - before)).toBeLessThanOrEqual(1);
+  await expect(tip(page).locator('.tip-label')).toHaveText('Nearly even', { timeout: 15_000 });
+  expect(Math.abs((await wordsY()) - before)).toBeLessThanOrEqual(1);
 });
 
 // At phone widths the words on the left sit level with the bust chance at the far right (#252 round 2).
@@ -469,9 +467,62 @@ for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
     const off = await tip(page).evaluate((line) => {
       const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
       const bust = mid(line.querySelector('.tip-bust'));
-      return [...line.querySelectorAll('.tip-tip > *')].filter((el) => el.getClientRects().length).map((el) => [el.className, Math.round((mid(el) - bust) * 10) / 10]);
+      return [...line.querySelectorAll('.tip-b, .why, .tip-text')].filter((el) => el.getClientRects().length).map((el) => [el.className, Math.round((mid(el) - bust) * 10) / 10]);
     });
     expect(off.length, 'the "b", the words and the "i"').toBeGreaterThanOrEqual(3);
     expect(off.filter(([, d]) => Math.abs(d) > 1.5)).toEqual([]);
   });
+}
+
+// The tip bar during a hand (#252): the "b" and the "i" at the left, the words in the middle, the label under the bust chance (beside it on a
+// short screen), and the words exactly where they were once the figures arrive. `long` words sit between the icons and the far column.
+for (const [w, h] of [[320, 568], [375, 667], [430, 932], [1280, 800], [568, 320]]) {
+  for (const { name, seed, spots, long } of [{ name: 'short words', seed: 1 }, { name: 'long words', seed: 333, long: true }]) {
+    test(`at ${w}x${h}, ${name}: icons left, words centred, and not a pixel moves when the figures arrive (#252)`, async ({ page }) => {
+      await page.setViewportSize({ width: w, height: h });
+      let letGo;
+      const held = new Promise((resolve) => { letGo = resolve; });
+      await page.context().route('**/analysis.worker*', async (route) => { await held; await route.continue(); });
+      await sit(page, { seed, strategyHelp: 'coach', strategyId: 'basic-dev', ...(long && { surrender: 'early' }), ...(spots && { handSpots: spots }) });
+      await deal(page);
+      await expect(move(page, long ? 'No thanks' : 'Hit')).toBeEnabled({ timeout: 15_000 });
+      await page.evaluate(() => document.fonts.ready);
+      await expect(tip(page).locator('.tip-label'), 'the worker is still held').toHaveCount(0);
+      await expect(tip(page).locator('.tip-tip[data-short]')).toHaveCount(long ? 0 : 1);
+      const where = () => tip(page).evaluate((line) => {
+        const box = (el) => { const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height, right: r.right, bottom: r.bottom }; };
+        const words = document.createRange();
+        words.selectNodeContents(line.querySelector('.tip-text'));
+        const parts = Object.fromEntries(['.tip-b', '.why', '.tip-text', '.tip-icons', '.tip-label', '.tip-bust'].map((s) => [s, line.querySelector(s) && box(line.querySelector(s))]));
+        const said = words.getBoundingClientRect();
+        return { ...parts, line: box(line), pad: parseFloat(getComputedStyle(line).paddingRight), said: { x: said.x, y: said.y, w: said.width, h: said.height, right: said.right } };
+      });
+      const before = await where();
+      letGo();
+      await expect(tip(page).locator('.tip-bust')).toHaveText(/\d+%$/, { timeout: 15_000 });
+      await expect(tip(page).locator('.tip-label')).toBeVisible();
+      const after = await where();
+      for (const piece of ['.tip-b', '.why', '.tip-text', 'said', 'line']) expect(after[piece], `${piece} moved`).toEqual(before[piece]);
+
+      const { line, said } = after;
+      const [b, why, label, bust] = [after['.tip-b'], after['.why'], after['.tip-label'], after['.tip-bust']];
+      expect(b.x - line.x, 'the "b" at the left edge').toBeLessThanOrEqual(16);
+      expect(why.x - b.right, 'the "i" right beside it').toBeLessThanOrEqual(8);
+      expect(why.right, 'both left of the words').toBeLessThanOrEqual(said.x);
+      // short words (any words from 700 px) are centred in the whole bar, longer ones between the icons and the far column
+      const short = h > 520 && (!long || w >= 700);
+      if (short) expect(Math.abs((said.x + said.right) / 2 - (line.x + line.right) / 2), 'centred in the bar').toBeLessThanOrEqual(1.5);
+      else if (h > 520) expect(Math.abs((said.x + said.right) / 2 - (after['.tip-icons'].right + 4 + line.right - after.pad) / 2), 'centred between the icons and the far column').toBeLessThanOrEqual(1.5);
+      expect(said.right, 'clear of the label and the bust chance').toBeLessThanOrEqual(Math.min(label.x, bust.x));
+      for (const [what, r] of Object.entries({ label, bust, said })) {
+        expect(r.x, what).toBeGreaterThanOrEqual(line.x);
+        expect(r.x + r.w, what).toBeLessThanOrEqual(line.right + 0.5);
+      }
+      if (h > 520) {
+        expect(label.y, 'the label under the bust chance').toBeGreaterThanOrEqual(bust.bottom - 1);
+        expect(Math.abs(label.right - bust.right), 'both at the far right').toBeLessThanOrEqual(1);
+      } else expect(label.right, 'beside it on a short screen').toBeLessThanOrEqual(bust.x + 1);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
+    });
+  }
 }

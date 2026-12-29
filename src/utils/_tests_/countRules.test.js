@@ -7,7 +7,7 @@ import { SurrenderOptions, BlackjackPayouts } from "../constants/ruleOptions";
 import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { card, gradeDecision, recommend, recommendOffer, STRATEGIES } from "../strategy/recommend";
-import { DEVIATIONS, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, STANDARD_RULES, surrendersFirst, validRules } from "../strategy/deviations";
+import { chartBeats, DEVIATIONS, inForce, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, STANDARD_RULES, surrendersFirst, validRules } from "../strategy/deviations";
 import { afterSurrender, changeRules, countRulesAt, draftOf, isCovered, isDirty, noRoom, recordOf, ruleProblem, unusedRule } from "../strategy/draft";
 import { keepDraft, takeDraft } from "../strategy/savedDraft";
 import { basicChart } from "../strategy/charts";
@@ -391,7 +391,7 @@ describe("the editor's working copy", () => {
   });
 
   it("says in the strategy's note whether count rules are followed", () => {
-    expect(strategyNote(own(null))).toBe("Your own chart. It also makes the count plays.");
+    expect(strategyNote(own(null))).toBe("Your own chart. It also makes the count plays, but squares you changed keep your move.");
     expect(strategyNote(own("h9v3g1D"))).toBe("Your own chart. It also follows your count rules.");
     expect(strategyNote(own(""))).toBe("Your own chart.");
     expect(strategyNote(own("h9v3g1D", { deviations: false }))).toBe("Your own chart.");
@@ -550,5 +550,95 @@ describe("the simulator follows the player's rules", () => {
     ));
     expect(params).not.toBeNull();
     expect(JSON.stringify(params).length).toBeLessThanOrEqual(2000);
+  });
+});
+
+// The owner's rule: what you changed on your chart is what is said, marked, graded and simulated, whatever the count. Only the standard figures
+// give way; rules you wrote or moved yourself, and insurance, still act.
+describe("a changed square beats the standard count figures (#252)", () => {
+  const basic = basicChart(table());
+  const at = (cell) => {
+    const [, type, row, against] = /^([hsp])(\d+|A)v(\d+|A)$/.exec(cell);
+    const value = (rank) => (rank === "A" ? 11 : Number(rank));
+    return (type === "h" ? value(row) - 5 : type === "s" ? value(row) + 3 : value(row) + 22) * 10 + value(against) - 2;
+  };
+  const changed = (changes) => Object.entries(changes).reduce((chart, [cell, code]) => chart.slice(0, at(cell)) + code + chart.slice(at(cell) + 1), basic);
+  // 12 against a 3: basic hits, the standard figure stands from +2, this chart doubles.
+  const mine = own(null, { chart: changed({ h12v3: "D" }) });
+  const TWELVE = ["10", "3", "2", "7", "9", "10"];
+  const counted = (strategy, codes = TWELVE) => ({ ...dealt(codes, strategy), runningCount: 10 });
+  const figure = DEVIATIONS.find((d) => d.cell === "h12v3");
+
+  it("the tip and Coach's mark give the chart's move, with no count label; an unchanged chart still follows the figure", () => {
+    expect(tip(counted(mine))).toMatchObject({ text: "Double", rec: ["double"], b: "differs", label: { kind: "rule", text: "Your rule" } });
+    expect(tip(counted(own(null, { chart: basic })))).toMatchObject({ text: "Stand", rec: ["stand"], label: { kind: "count" } });
+    expect(tip(counted(mine)).why).not.toContain("Count");
+  });
+
+  it("grades the chart's move as right, and the count's as a mistake, after the round too", () => {
+    const doubled = act(counted(mine), "DOUBLE");
+    expect(findMistakes(doubled.decisions, mine, doubled.settings, {})).toEqual([]);
+    const stood = act(counted(mine), "STAND");
+    expect(gradeDecision(stood.decisions[0], mine, stood.settings)).toEqual({ match: false, wanted: "double" });
+    const over = run(finish(stood), { type: "FINISH_RESULTS" });
+    expect(over.session.misses).toBe(1);
+    const line = roundTip(over.lastRound, over.answers);
+    expect(line).toContain("double 12 against a 3");
+    expect(line).not.toMatch(/count/i);
+  });
+
+  it("covers a figure that acts under a count", () => {
+    const chart = changed({ h13v2: "D" }); // the standard figure hits it under -1
+    expect(move(["10", "3"], "2", own(null, { chart }), -5, FIRST)).toBe("hit"); // the chart's double, not possible: hit
+    expect(move(["10", "3"], "2", own(null, { chart }), -5, { ...ALL, surrender: false })).toBe("double");
+    expect(move(["10", "3"], "2", own(null, { chart: basic }), -5, { ...ALL, surrender: false })).toBe("hit");
+  });
+
+  it("covers the hand it is played from: a changed pair row beats the figure on its total", () => {
+    const pair = { ...ALL, split: true, surrender: false };
+    // 8s against a 10, changed from split to hit, are then 16: the figure on hard 16 would stand
+    expect(move(["8", "8"], "10", own(null, { chart: changed({ p8v10: "H" }) }), 9, pair)).toBe("hit");
+    expect(move(["10", "6"], "10", own(null, { chart: changed({ p8v10: "H" }) }), 9, NO_SURRENDER)).toBe("stand"); // a plain 16 keeps the figure
+    expect(chartBeats({ cell: "h16v10" }, changed({ p8v10: "H" }), table(), "p8v10")).toBe(true);
+    expect(chartBeats({ cell: "h16v10" }, changed({ p8v10: "H" }), table())).toBe(false);
+  });
+
+  it("leaves your own rules, moved figures and insurance in force", () => {
+    for (const [countRules, wanted] of [["h12v3g3S", "stand"], ["h12v3g2H", "hit"]]) {
+      expect(tip(counted({ ...mine, countRules }))).toMatchObject({ rec: [wanted], label: { kind: "count" } });
+    }
+    const moved = rulesFor("h12v3g3S").standard[0];
+    expect([inForce(figure, mine.chart, table(), "h12v3"), inForce(moved, mine.chart, table(), "h12v3")]).toEqual([false, true]);
+    const all = own(null, { chart: "S".repeat(340) });
+    expect(recommendOffer("insurance", hand("10", "6"), up("A"), ALL, all, 3, table()).action).toBe("insurance");
+    expect(chartBeats(DEVIATIONS[0], all.chart, table())).toBe(false);
+  });
+
+  it("marks no count play in the editor's square, and says why the standard one is not used", () => {
+    expect(countRulesAt("h12v3", "D", true, table(), null, mine.chart)).toEqual([]);
+    expect(countRulesAt("h12v3", "H", true, table(), null, basic)).toEqual([{ mark: "+2", text: "at count +2 or more, stand" }]);
+    expect(unusedRule(figure, "h12v3", table(), mine.chart)).toBe("you changed this hand on your chart, which beats the standard figure");
+    expect(unusedRule(figure, "h12v3", table(), basic)).toBeNull();
+    expect(countRulesAt("h12v3", "D", true, table(), "h12v3g3S", mine.chart).map((r) => r.mark)).toEqual(["+3"]);
+  });
+
+  it("marks a moved figure on a changed square, and no figure that only repeats the chart", () => {
+    // 15 against a 10 changed to "surrender, else stand": the player's moved figure still says to hit it under +2
+    const chart = changed({ h15v10: "r" });
+    expect(countRulesAt("h15v10", "r", true, table(), "h15v10g2R", chart)).toEqual([{ mark: "<2", text: "under count +2, hit when you can surrender" }]);
+    expect(move(["10", "5"], "10", own("h15v10g2R", { chart }), 1, ALL)).toBe("hit");
+    // with two decks basic strategy already doubles 9 against a 2, which is what the figure says
+    const two = table({ deckCount: 2 });
+    expect(basicChart(two)[at("h9v2")]).toBe("D");
+    expect(countRulesAt("h9v2", "D", true, two, null, basicChart(two))).toEqual([]);
+  });
+
+  it("is what the simulator plays", () => {
+    // every figure's square changed: the run is the same as with the insurance rule alone
+    const chart = changed(Object.fromEntries(DEVIATIONS.slice(1).map((d) => [d.cell, basic[at(d.cell)] === "H" ? "S" : "H"])));
+    const raw = (over) => cleanParams({ v: 1, rules: vegas, spots: 1, rounds: 800, bankroll: 1_000_000, bet: 10, seed: 7, strategy: { name: "Mine", chart, deviations: true, betRamp: null, ...over } });
+    const figures = (over) => playRun(raw(over)).net;
+    expect(figures({})).toBe(figures({ countRules: "insg3I" }));
+    expect(figures({ chart: basic })).not.toBe(figures({ chart: basic, countRules: "insg3I" })); // the control: unchanged, the figures are played
   });
 });

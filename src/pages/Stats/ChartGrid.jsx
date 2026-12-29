@@ -40,7 +40,7 @@ export default function ChartGrid({ chart, basic, deviations, countRules, settin
   const place = (row, column) => row.index * 10 + column;
   const differing = ({ rows: list }) => list.reduce((n, row) => n + UPS.filter((_, c) => chart[place(row, c)] !== basic[place(row, c)]).length, 0);
   const total = PARTS.reduce((n, p) => n + differing(p), 0);
-  const rulesAt = (cell, index) => countRulesAt(cell, chart[index], deviations, settings, countRules);
+  const rulesAt = (cell, index) => countRulesAt(cell, chart[index], deviations, settings, countRules, chart);
   // what the count does in a cell, in words. The player's own list can hold several that overlap, so say which wins.
   const lineOf = (rules) => (rules.length
     ? `Count rule${countRules != null && rules.length > 1 ? "s, first that fits" : ""}: ${rules.map((r) => r.text).join("; ")}` : "");
@@ -147,7 +147,7 @@ export default function ChartGrid({ chart, basic, deviations, countRules, settin
           onDanger={() => { setResetting(null); onRules(null); resetButton.current.focus(); }} /> /* this button goes with the list */
       )}
       {asking && (
-        <CellPicker cell={asking.cell} deviations={deviations} countRules={countRules} settings={settings} onRules={onRules} onClose={() => setAsking(null)}
+        <CellPicker cell={asking.cell} chart={chart} deviations={deviations} countRules={countRules} settings={settings} onRules={onRules} onClose={() => setAsking(null)}
           {...(asking.cell === INSURANCE.cell ? { title: "Insurance" } : {
             title: title(asking.cell), code: chart[asking.index], basic: basic[asking.index], line: lineOf(rulesAt(asking.cell, asking.index)),
             onPick: (code) => { setAsking(null); write(asking.index, code); },

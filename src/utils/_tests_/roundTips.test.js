@@ -3,7 +3,10 @@
 import { describe, it, expect } from "vitest";
 import { gameReducer, initialGameState, nextAutoAction } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
-import { canDouble, cents, earlyOffer, getHandTotals, handActions, spotHands } from "../blackjackLogic";
+import { canDouble, cents, earlyOffer, getHandTotals, handActions, insuranceStake, spotHands } from "../blackjackLogic";
+import { handName } from "../handDisplay";
+import { basicChart } from "../strategy/charts";
+import { chartBeats, DEVIATIONS, rulesFor, ruleText, validRules } from "../strategy/deviations";
 import { cardsRemaining, mulberry32, shownTrueCount } from "../cards";
 import { money } from "../money";
 import { oddsRequest } from "../odds/view";
@@ -95,7 +98,7 @@ function turnChoice(s, rng, obey) {
 
 // One whole round as GameProvider plays it. `bank` follows what the server really took and paid. Returns the state at POST_ROUND, or null
 // when the opening bet was refused (the round never happened).
-function playRound(s, rng, { real, obey }, bank) {
+function playRound(s, rng, { real, obey, choose }, bank) {
   const bets = new Map(); // creditSeq -> amount, the server ledger's side
   let logged = s.creditSeq;
   let settle = null;
@@ -133,10 +136,10 @@ function playRound(s, rng, { real, obey }, bank) {
     if (auto) step({ type: auto });
     else if (s.phase === GamePhases.OFFERS) {
       s = answer(s, rng, real);
-      step({ type: offerChoice(s, rng, obey), handIdx: s.selectedHandIndex });
+      step(choose ? choose(s) : { type: offerChoice(s, rng, obey), handIdx: s.selectedHandIndex });
     } else if (s.phase === GamePhases.PLAYER_TURN) {
       s = answer(s, rng, real);
-      step({ type: turnChoice(s, rng, obey), handIdx: s.selectedHandIndex });
+      step(choose ? choose(s) : { type: turnChoice(s, rng, obey), handIdx: s.selectedHandIndex });
     } else answerBets(); // settling waits for them
   }
   const staked = cents([...bets.values()].reduce((a, b) => a + b, 0));
@@ -411,6 +414,111 @@ describe("every line is true, over random rounds through the real reducer (#252)
     expect(realAnswers).toBeGreaterThan(100);
     // The brief is short lines, about 60: only advice and the multi-hand summary run longer. e2e/roundtips.spec.js checks that they fit the tip bar.
     expect(longest.length).toBeLessThanOrEqual(80);
+  }, 120_000);
+});
+
+// ---- the live tip and the judgement after the round are one opinion ----
+
+// Basic, the built-in deviations, or a player's own: a chart a quarter changed from basic, with moved standard figures and rules of their own.
+function tipStrategy(rng, settings) {
+  const roll = rng();
+  if (roll < 0.15) return STRATEGIES.basic;
+  if (roll < 0.35) return STRATEGIES["basic-dev"];
+  const pick = (list) => list[Math.floor(rng() * list.length)];
+  const chart = [...basicChart(settings)].map((code) => (rng() < 0.25 ? pick([...CHARTS]) : code)).join("");
+  const index = () => Math.floor(rng() * 11) - 5;
+  const moved = DEVIATIONS.filter(() => rng() < 0.8).map((rule) => (rng() < 0.3 ? { ...rule, index: index() } : rule));
+  const own = Array.from({ length: 10 }, () => {
+    const cell = pick(["h9", "h11", "h12", "h13", "h15", "h16", "s17", "s18", "p3", "p8", "p10"]) + "v" + pick(["2", "3", "6", "9", "10", "A"]);
+    return { cell, index: index(), action: pick(cell[0] === "p" ? ["hit", "stand", "double", "surrender", "split"] : ["hit", "stand", "double", "surrender"]), below: rng() < 0.5 };
+  });
+  const countRules = rng() < 0.4 ? null : [...moved, ...own].map(ruleText).join(",");
+  expect(countRules === null || validRules(countRules), countRules).toBe(true);
+  return { id: "11111111-2222-3333-4444-555555555555", name: "Mine", chart, deviations: rng() < 0.85, betRamp: null, countRules };
+}
+
+const TIP_TYPES = { ...TYPES, insurance: "TAKE_INSURANCE", evenMoney: "EVEN_MONEY", decline: "DECLINE_OFFERS" };
+const SAID = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
+
+describe("what the tip says during the round is what the round is judged by (#252)", () => {
+  // `stray`: how often another move than the tip's is taken.
+  it.each([["following every tip", 0, 7], ["straying from it at random", 0.4, 13]])("%s", (_, stray, seed) => {
+    const rng = mulberry32(seed);
+    const seen = { rounds: 0, decisions: 0, split: 0, spots: 0, offers: 0, surrender: 0, count: 0, rule: 0, beaten: 0, mistakes: 0, h17: 0, short: 0 };
+    for (let session = 0; session < 300; session++) {
+      const rules = { ...randomRules(rng), dealerHitsSoft17: rng() < 0.5 };
+      let s = run(initialGameState, { type: "START_GAME", shoe: randomShoe(rng) });
+      s = run(s, { type: "SET_SETTING", values: { ...rules, strategyHelp: "coach", resetInitialBet: false } });
+      s = run(s, { type: "SET_STRATEGY", strategy: tipStrategy(rng, s.settings) });
+      for (let n = 0; n < 20; n++) {
+        const said = []; // per decision logged, the tip's moves at that moment
+        const choose = (state) => {
+          const credits = rng() < 0.1 ? 3 : 1e9; // too little for a double, a split or insurance now and then
+          const tip = tipFor(state, { credits, busy: false });
+          const hand = state.hands[state.selectedHandIndex];
+          const offering = state.phase === GamePhases.OFFERS;
+          const spots = new Set(state.hands.map((h) => h.spot)).size;
+          if (!offering) {
+            expect(tip.text.endsWith(SAID[tip.rec[0]]), `${tip.text} / ${tip.rec}`).toBe(true);
+            // a hand of a split spot is named as the table names it
+            if (spotHands(state.hands, hand.spot) > 1) {
+              expect(tip.text.startsWith(handName(state.selectedHandIndex, spots > 1 ? hand.spot + 1 : 0) + ": "), tip.text).toBe(true);
+              seen.split += 1;
+            }
+          }
+          if (tip.label?.kind === "count") seen.count += 1;
+          if (tip.label?.kind === "rule") seen.rule += 1;
+          if (rulesFor(state.strategy.countRules).standard.some((r) => !r.own && state.strategy.deviations && chartBeats(r, state.strategy.chart, state.settings))) seen.beaten += 1;
+          if (credits < 1e9) seen.short += 1;
+          if (state.settings.dealerHitsSoft17) seen.h17 += 1;
+          if (spots > 1) seen.spots += 1;
+          if (offering) seen.offers += 1;
+          if (tip.rec.includes("surrender")) seen.surrender += 1;
+          let type = TIP_TYPES[tip.rec[0]];
+          if (rng() < stray) {
+            const legal = handActions(hand, state.dealer, spotHands(state.hands, hand.spot), credits, state.settings);
+            const open = offering
+              ? ["insurance", "evenMoney", "surrender"].filter((o) => state.offers[o] && !(o === "insurance" && credits < insuranceStake(hand.bet))).concat("decline")
+              : ["stand", ...Object.keys(legal).filter((m) => legal[m] && (m !== "triple" || state.settings.tripleDown))];
+            type = TIP_TYPES[open[Math.floor(rng() * open.length)]];
+          }
+          const action = { type, handIdx: state.selectedHandIndex, credits };
+          const after = run(state, { refill: () => randomShoe(rng), ...action });
+          for (let i = state.decisions.length; i < after.decisions.length; i++) said[i] = tip.rec;
+          return action;
+        };
+        const result = playRound(s, rng, { real: false, choose }, {});
+        s = result.state;
+        if (!result.played) continue;
+        const round = s.lastRound;
+        if (round) {
+          seen.rounds += 1;
+          const wanted = (d, i) => (d.phase === "offer" ? (said[i].includes(d.offer) ? d.offer : "decline") : said[i][0]);
+          round.decisions.forEach((d, i) => {
+            seen.decisions += 1;
+            const rec = recommendDecision(d, round.strategy, round.settings);
+            expect(rec.action, `${JSON.stringify(d)} rules ${round.strategy.countRules}`).toBe(wanted(d, i));
+          });
+          const mistakes = findMistakes(round.decisions, round.strategy, round.settings, s.answers);
+          seen.mistakes += mistakes.length;
+          const found = roundCase(round, s.answers);
+          if (!stray) {
+            expect(mistakes).toEqual([]);
+            expect(found?.key.startsWith("mistake") ?? false, roundTip(round, s.answers)).toBe(false);
+          } else if (found?.key.startsWith("mistake")) {
+            // the move the line names is one the tip gave at that moment
+            const moves = mistakes.map((m) => wanted(m.decision, round.decisions.indexOf(m.decision)));
+            const words = { hit: "hit", stand: "stand", double: "double", split: "split", surrender: "surrender", insurance: "take insurance", evenMoney: "take even money" };
+            const declined = /^(don't surrender|say no to)/.test(found.params.move);
+            expect(declined ? moves.includes("decline") : moves.some((m) => m !== "decline" && found.params.move.startsWith(words[m])), `${found.params.move} / ${moves}`).toBe(true);
+          }
+        }
+        s = run(run(s, { type: "CONTINUE" }), { type: "END_ROUND", shoe: randomShoe(rng) });
+      }
+    }
+    // the cases asked about were all reached
+    for (const [what, n] of Object.entries(seen)) if (what !== "mistakes") expect(n, what).toBeGreaterThan(50);
+    expect(seen.mistakes > 0).toBe(stray > 0);
   }, 120_000);
 });
 

@@ -63,6 +63,7 @@ export const initialGameState = {
     strategyHelp: "off", // the tip line (#3): "coach" says the move and marks it, "check" (Post Round Tips) is quiet during play and gives a line after the round
     strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
     bettingId: "strategy", // the suggested bet (#252, strategy/betting.js): "strategy" = the playing strategy's ramp, a preset's id or a saved plan's GUID
+    suggestBets: true, // Coach's suggested bet on the tip line before the deal
     showOdds: false, // each move's chance of winning under its key and the dealer's bust chance on the tip line (#15, utils/odds)
     moveHint: "underline", // how Coach marks its move (#252): "underline" on the key, or "tipbar" for the tip line's words only
   },

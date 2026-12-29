@@ -1,7 +1,7 @@
 // The strategy editor's working copy (#3): a record's fields, with the bet ramp split into what its inputs hold.
 import { canDouble, earlyOffer } from "../blackjackLogic";
 import { SurrenderOptions } from "../constants/ruleOptions";
-import { appliesTo, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, surrendersFirst } from "./deviations";
+import { appliesTo, chartBeats, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, surrendersFirst } from "./deviations";
 import { signedCount } from "./explain";
 import { card } from "./recommend";
 
@@ -63,8 +63,8 @@ function twoCards(cell) {
   return { cards: (type === "p" ? [n, n] : type === "s" ? [11, n - 11] : [first, n - first]).map((value) => card(value)) };
 }
 
-// Why this table's rules never let `rule` (from rulesFor) act on the hand of `cell`, in words; null when it can.
-export function unusedRule(rule, cell, settings) {
+// Why this table's rules or the player's `chart` never let `rule` (from rulesFor) act on the hand of `cell`, in words; null when it can.
+export function unusedRule(rule, cell, settings, chart) {
   if (rule.cell === "insurance") return settings.insurance ? null : "your table offers no insurance";
   const up = cell.split("v")[1];
   if (rule.action === "split" && cell[0] !== "p") return "only a pair can be split";
@@ -74,15 +74,16 @@ export function unusedRule(rule, cell, settings) {
     if (earlyOffer(card(up === "A" ? "ace" : up), settings)) return "against this card surrender is offered before you play, from the chart alone";
     if (settings.surrender === SurrenderOptions.EARLY_NO_ACE && up === "A") return "your table has no surrender against an ace";
   }
-  return rule.own || appliesTo(rule, settings) ? null : "this standard figure doesn't hold under your table's rules";
+  if (!rule.own && !appliesTo(rule, settings)) return "this standard figure doesn't hold under your table's rules";
+  return chartBeats(rule, chart, settings, cell) ? "you changed this hand on your chart, which beats the standard figure" : null;
 }
 
 // Whether a rule listed above `rules[at]` (a cell's, in the order tried) plays wherever it would: same way, a range as wide, and a move
 // that can always be made when this one's can.
-export function isCovered(rules, at, cell, settings) {
+export function isCovered(rules, at, cell, settings, chart) {
   const { index, below, action, noneBelow } = rules[at];
   return !noneBelow && rules.slice(0, at).some((r) => !r.below === !below && (below ? r.index >= index : r.index <= index)
-    && ["hit", "stand", action].includes(r.action) && !unusedRule(r, cell, settings));
+    && ["hit", "stand", action].includes(r.action) && !unusedRule(r, cell, settings, chart));
 }
 
 // The chart's move where surrender can't be made, and the cells whose count rules act on `cell`: a pair not split is also its total.
@@ -94,16 +95,16 @@ function acting(cell, code, settings) {
 }
 
 // What a standard hit, stand or double on `cell` adds to its words where surrender is tried first: by the chart, or by a standard figure.
-export function afterSurrender(cell, code, settings, countRules) {
+export function afterSurrender(cell, code, settings, countRules, chart) {
   const { cells } = acting(cell, code, settings);
   const first = (settings.surrender !== SurrenderOptions.NONE && "Rrq".includes(code))
-    || rulesFor(countRules).standard.some((d) => d.action === "surrender" && cells.includes(d.cell) && !unusedRule(d, cell, settings));
+    || rulesFor(countRules).standard.some((d) => d.action === "surrender" && cells.includes(d.cell) && !unusedRule(d, cell, settings, chart));
   return first ? " when you can't surrender" : "";
 }
 
 // The count rules that act on a chart cell under the table's rules, for the editor's marks: [{ mark, text }], in the order `recommend` takes
 // them (the first that fits is played). `code` is the cell's chart letter. A standard rule that leaves the move as it is goes unmarked.
-export function countRulesAt(cell, code, deviations, settings, countRules) {
+export function countRulesAt(cell, code, deviations, settings, countRules, chart) {
   if (!deviations) return [];
   const canGiveUp = settings.surrender !== SurrenderOptions.NONE;
   const surrenders = canGiveUp && "Rrq".includes(code);
@@ -111,7 +112,7 @@ export function countRulesAt(cell, code, deviations, settings, countRules) {
   // nor is a "surrender else split" pair while it surrenders: the player's rules for its total (which beat a surrender) apply then
   const ownCells = total && surrenders && code === "q" ? [cell, total] : cells;
   const { own, standard } = rulesFor(countRules);
-  const usable = (rule) => !unusedRule(rule, cell, settings);
+  const usable = (rule) => !unusedRule(rule, cell, settings, chart);
   const under = (index) => ({ mark: `<${index}`, when: `under count ${signedCount(index)}` });
   const from = (index) => ({ mark: `${index < 0 ? "" : "+"}${index}`, when: `at count ${signedCount(index)} or more` });
   const mine = ownCells.flatMap((c) => own.filter((r) => r.cell === c)).filter(usable).map((r) => {
@@ -119,7 +120,7 @@ export function countRulesAt(cell, code, deviations, settings, countRules) {
     return { mark, text: `${when}, ${r.action}${cells.includes(r.cell) ? "" : " when you can surrender"}` };
   });
   const rules = surrendersFirst(standard).filter((d) => cells.includes(d.cell) && usable(d));
-  const behind = afterSurrender(cell, code, settings, countRules);
+  const behind = afterSurrender(cell, code, settings, countRules, chart);
   return mine.concat(rules.flatMap(({ action, index, below, noneBelow, own: moved }) => {
     if (action === "surrender") {
       const { mark, when } = from(index);

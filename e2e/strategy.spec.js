@@ -453,7 +453,7 @@ for (const mode of ['dark', 'light']) {
       // the other states wear the same markup: the classes and words are set on the real pieces to measure their colours
       await b.evaluate((el) => { el.className = 'tip-b differs'; });
       expect(await contrast(b, 'words'), `grey b ${felt}`).toBeGreaterThanOrEqual(4.5);
-      for (const [kind, words] of [['count', 'Count +4'], ['rule', 'Your rule'], ['blocked', "Can't double"], ['close', 'Close call']]) {
+      for (const [kind, words] of [['count', 'Count +4'], ['rule', 'Your rule'], ['blocked', "Can't double"], ['close', 'Nearly even']]) {
         await page.locator('.tip-tip').evaluate((el, { kind, words }) => el.insertAdjacentHTML('beforeend', `<span class="tip-label ${kind}">${words}</span>`), { kind, words });
         expect(await contrast(page.locator('.tip-label'), 'words'), `${kind} label ${felt}`).toBeGreaterThanOrEqual(4.5);
         await expectNoSeriousA11y(page, `tip bar, grey b and ${kind}, ${mode} ${felt}`);
@@ -465,7 +465,7 @@ for (const mode of ['dark', 'light']) {
 }
 
 // Real offer answers, with their label, on the narrow phones: the words take two 12 px lines at most and stay inside the bar (#250, #252).
-// Seeds: 8956 three spots against an ace with a player's own chart ("Your rule"); 407 and 60 basic strategy where the odds make it a "Close call".
+// Seeds: 8956 three spots against an ace with a player's own chart ("Your rule"); 407 and 60 basic strategy where the odds make it a "Nearly even".
 const all = (letter) => ({ id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'Mine', chart: letter.repeat(340), deviations: false, betRamp: null });
 const ASKED = [
   { name: 'own chart, surrender all', seed: 8956, spots: 3, chart: all('R'), labelled: 2 }, // spot 1 is basic strategy's own answer
@@ -488,7 +488,7 @@ for (const [width, height_] of [[320, 568], [360, 640], [390, 844], [430, 932]])
       await expect(none).toBeEnabled({ timeout: 15_000 });
       await expect(page.locator('.tip-bust')).toBeVisible(); // the figures are in, and with them any label they bring
       await page.evaluate(() => document.fonts.ready);
-      // one spot is known to have a label; on a pair the "Close call" one comes with Split's figure, after the bust chance
+      // one spot is known to have a label; on a pair the "Nearly even" one comes with Split's figure, after the bust chance
       if (n === labelled) await expect(page.locator('.tip-label')).toBeVisible();
       const [bar, words] = [await page.locator('.tip-line').boundingBox(), await page.locator('.tip-tip').boundingBox()];
       const said = `spot ${n}: "${await page.locator('.tip-tip').textContent()}"`;
@@ -672,4 +672,26 @@ test('at 320 px every chart cell is at least 27 px wide, nothing scrolls sideway
   const after = await boxes();
   expect(after).toHaveLength(before.length - 1);
   expect(before).toEqual(expect.arrayContaining(after));
+});
+
+test('Bet suggestions off in Settings: saved, still off after a reload, and Coach suggests no bet (#252)', async ({ page }) => {
+  const api = await sit(page, 'coach', { strategyId: 'basic-dev' });
+  await expect(line(page)).toHaveText('Suggested bet $25');
+  await btn(page, 'Settings').click();
+  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  const toggle = page.getByRole('switch', { name: /^Bet suggestions/ });
+  await expect(toggle).toBeChecked();
+  await toggle.press('Space');
+  await btn(page, 'Save changes').click();
+  await expect.poll(() => api.saves.at(-1)).toMatchObject({ suggestBets: false });
+  // from here the stubbed API answers with what was saved, as the real one does
+  await page.route('**/player/me/settings', (route) => (route.request().method() === 'GET'
+    ? route.fulfill({ json: api.saves.at(-1), headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fallback()));
+  await page.reload();
+  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await expect(toggle).not.toBeChecked();
+  await btn(page, 'Table').click();
+  await placeBet(page);
+  await expect(page.locator('.tip-line')).toHaveClass(/\bon\b/);
+  await expect(page.locator('.tip-line')).not.toContainText('Suggested');
 });

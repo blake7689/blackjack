@@ -3,7 +3,8 @@
 // always stays), `atEnd` what "next" does on the last step, `count` five multipliers "1,1,2,4,8" for true count <=1, 2, 3, 4, >=5, or null.
 // The setting `bettingId` is "strategy" (no plan: the playing strategy's own betRamp), a preset's id or a saved plan's GUID.
 
-export const MATCH = { id: "strategy", name: "Match my strategy" };
+// No plan: the playing strategy's own bet ramp, named for what that does.
+export const matchOf = ({ name, betRamp }) => ({ id: "strategy", name: betRamp ? `${name}'${/s$/i.test(name) ? "" : "s"} own bets` : "None" });
 
 const preset = (id, name, maxBet, steps, onWin, onLoss, atEnd, count = null) => ({ id, name, unit: 25, maxBet, steps, onWin, onLoss, atEnd, count });
 export const PRESETS = [

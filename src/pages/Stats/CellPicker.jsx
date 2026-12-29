@@ -9,7 +9,7 @@ import CountRules from "./CountRules";
 
 // One cell (#3): the chart letters this hand can take (the current one is checked and focused; picking closes) and the cell's count rules (#252), which
 // apply as they are saved. `line` says in words what the count does here. With no `code` it is the insurance rule alone.
-export default function CellPicker({ title, cell, code, basic, line, deviations, countRules, settings, onRules, onPick, onClose }) {
+export default function CellPicker({ title, cell, chart, code, basic, line, deviations, countRules, settings, onRules, onPick, onClose }) {
   const ref = useRef(null);
   const titleId = useId();
   const basicId = useId();
@@ -32,7 +32,7 @@ export default function CellPicker({ title, cell, code, basic, line, deviations,
           </div>
         )}
         {deviations
-          ? <CountRules cell={cell} code={code} countRules={countRules} settings={settings} onChange={onRules} />
+          ? <CountRules cell={cell} chart={chart} code={code} countRules={countRules} settings={settings} onChange={onRules} />
           : <p className="note">Count rules are off for this strategy. Turn on Deviations, above the chart, to use them.</p>}
         <div className="btn-row">
           {code !== basic && <button type="button" className="btn" onClick={() => onPick(basic)}>Reset to basic</button>}

@@ -7,6 +7,7 @@ import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { SurrenderOptions } from "../constants/ruleOptions";
+import { handName } from "../handDisplay";
 import { money, signed } from "../money";
 import { percent } from "../stats";
 import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
@@ -44,7 +45,7 @@ function affordable(bet, balance, { handSpots, chipValues }) {
   return chip <= each ? Math.floor(each / chip) * chip : null;
 }
 
-const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is a close call
+const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is "Nearly even"
 
 // What an offer's two answers are worth, { [offer]: ev, decline: ev }, or null until the stored answer can price both.
 function offerValues(offer, state, credits, answer) {
@@ -114,7 +115,12 @@ export function tipFor(state, { credits, busy }) {
   const quiet = { text: "", rec: [], ...(!coach && about) };
   const tc = () => shownTrueCount(runningCount, cardsRemaining(shoe));
   const several = severalSpots(settings, hands);
-  const prefix = (spot) => (several ? `Spot ${spot + 1}: ` : "");
+  // "Spot 2: " with several spots; once a spot has more than one hand, the hand's own name (a split hand's tip is not the last one's)
+  const prefix = (of) => {
+    const spotNo = several ? of.spot + 1 : 0;
+    if (spotHands(hands, of.spot) > 1) return `${handName(hands.indexOf(of), spotNo)}: `;
+    return spotNo ? `Spot ${spotNo}: ` : "";
+  };
 
   const line = lastRound && AFTER.has(phase) ? roundTip(lastRound, state.answers) : null;
   // worded apart from the line on show, so it is not found twice
@@ -130,7 +136,7 @@ export function tipFor(state, { credits, busy }) {
     const next = [];
     // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp
     const { betting: plan, betStep } = state;
-    if (coach && phase === GamePhases.PRE_DEAL && (plan || strategy.betRamp)) {
+    if (coach && settings.suggestBets && phase === GamePhases.PRE_DEAL && (plan || strategy.betRamp)) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
       const bet = affordable(plan ? planBet(plan, betStep, count) : suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
@@ -150,15 +156,15 @@ export function tipFor(state, { credits, busy }) {
   const known = answer?.dealerBust !== undefined;
   // `b` (the tip line's "b") is shown only where the strategy is not basic strategy alone.
   const compare = strategy.id !== STRATEGIES.basic.id;
-  // `why`: the strategy's sentences; `basics`: basic strategy's other answers (the grey "b"); `close`: the close-call sentence, else null.
+  // `why`: the strategy's sentences; `basics`: basic strategy's other answers (the grey "b"); `close`: the "Nearly even" sentence, else null.
   const say = (text, { rec, pick, why, basics, deviation, differs, blocked, close }) => {
     // At most one label, the first that applies; a grey "b" always has one of the first two.
     const label = deviation ? { kind: "count", text: `Count ${signedCount(tc())}` }
       : differs ? { kind: "rule", text: "Your rule" }
         : blocked ? { kind: "blocked", text: `Can't ${blocked}` }
-          : close ? { kind: "close", text: "Close call" } : null;
+          : close ? { kind: "close", text: "Nearly even" } : null;
     return {
-      text: `${prefix(hand.spot)}${text}`,
+      text: `${prefix(hand)}${text}`,
       rec,
       b: compare ? (differs ? "differs" : "same") : undefined,
       label,
@@ -176,7 +182,7 @@ export function tipFor(state, { credits, busy }) {
     const moves = turnMoves(state, credits);
     if (known && moves.every(([move]) => answer[move] !== undefined)) {
       const next = bestMove(moves.filter(([move]) => move !== rec.action), answer);
-      if (next && Math.abs(answer[rec.action] - answer[next]) < CLOSE) close = closeNote(next, undefined, answer[next] >= answer[rec.action]);
+      if (next && Math.abs(answer[rec.action] - answer[next]) < CLOSE) close = closeNote(next, rec.action);
     }
     const holding = !rec.deviation || steady(rec, (count) => recommend(hand, up, legal, strategy, count, settings));
     const reason = holding ? rec : { ...rec, deviation: { ...rec.deviation, only: true } };
@@ -207,7 +213,7 @@ export function tipFor(state, { credits, busy }) {
       if (offer === "insurance" && credits < insuranceStake(hand.bet)) continue; // no choice to be close about
       const values = offerValues(offer, state, credits, answer);
       const other = action === "decline" ? offer : "decline";
-      if (values && Math.abs(values[action] - values[other]) < CLOSE) { close = closeNote(other, offer, values[other] >= values[action]); break; }
+      if (values && Math.abs(values[action] - values[other]) < CLOSE) { close = closeNote(other, action, offer); break; }
     }
   }
   return say(answers.map((a) => offerWords(a.offer, a.action)).join(" · "), {

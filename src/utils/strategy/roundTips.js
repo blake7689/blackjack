@@ -5,7 +5,7 @@ import { cents, earlyOffer, roundNet } from "../blackjackLogic";
 import { BlackjackPayouts, SurrenderOptions } from "../constants/ruleOptions";
 import { HandResult } from "../constants/handResult";
 import { money } from "../money";
-import { appliesTo, rulesFor } from "./deviations";
+import { inForce, rulesFor } from "./deviations";
 import { signedCount } from "./explain";
 import { blockedChoice, card, isMatch, recommendDecision, recommendOffer, steady } from "./recommend";
 
@@ -61,7 +61,7 @@ function deviationsAt(cell, strategy, settings) {
   const pair = /^p(\d+)v(.+)$/.exec(cell);
   const cells = pair ? [cell, `h${pair[1] * 2}v${pair[2]}`] : [cell];
   const { own, standard } = rulesFor(strategy.countRules);
-  return [...own, ...standard].filter((d) => cells.includes(d.cell) && (d.own || appliesTo(d, settings)));
+  return [...own, ...standard].filter((d) => cells.includes(d.cell) && inForce(d, strategy.chart, settings, cell));
 }
 
 // { lead, move } for one mistake: `lead` says when the advice holds ("next time", or the count), `move` what to do.

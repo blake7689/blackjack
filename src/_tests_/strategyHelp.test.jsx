@@ -25,6 +25,12 @@ describe("saved strategy settings", () => {
     expect(sanitizeSettings({ v: 1 })).toMatchObject({ strategyHelp: "off", strategyId: "basic" });
   });
 
+  it("suggest bets unless switched off (#252)", () => {
+    expect(sanitizeSettings({ v: 5 }).suggestBets).toBe(true);
+    expect(sanitizeSettings({ v: 5, suggestBets: false }).suggestBets).toBe(false);
+    expect(sanitizeSettings({ v: 5, suggestBets: "false" }).suggestBets).toBe(true);
+  });
+
   it.each(["off", "coach", "check"])("keeps help %s", (strategyHelp) => {
     expect(sanitizeSettings({ strategyHelp }).strategyHelp).toBe(strategyHelp);
   });
@@ -73,6 +79,16 @@ describe("Settings > Gameplay: Strategy help and Strategy", () => {
     expect(changeSettings.mock.calls).toEqual([[{ strategyHelp: "coach", strategyId: "basic-dev" }]]);
   });
 
+  it("has Bet suggestions on, and saves it switched off (#252)", async () => {
+    const { changeSettings } = open();
+    const toggle = screen.getByRole("switch", { name: /^Bet suggestions/ });
+    expect(toggle.checked).toBe(true);
+    fireEvent.click(toggle);
+    save();
+    await flush();
+    expect(changeSettings.mock.calls).toEqual([[{ suggestBets: false }]]);
+  });
+
   it("is a Gameplay change, not a table rule: the rules preset stays", () => {
     open();
     pick("Strategy help", "Post Round Tips");
@@ -110,7 +126,7 @@ describe("Settings > Gameplay: Strategy help and Strategy", () => {
     expect(describedIds(group("Strategy"))).toEqual(["hd-strategyId", "nt-strategyId"]);
   });
 
-  it.each([[false, "Your own chart."], [true, "Your own chart. It also makes the count plays."]])("says under Strategy what a player's own does (deviations %s)", (deviations, words) => {
+  it.each([[false, "Your own chart."], [true, "Your own chart. It also makes the count plays, but squares you changed keep your move."]])("says under Strategy what a player's own does (deviations %s)", (deviations, words) => {
     const mine = { id: GUID, name: "Mine", chart: "S".repeat(340), deviations, betRamp: null };
     renderUI(
       <StrategiesContext.Provider value={{ all: [...Object.values(STRATEGIES), mine], custom: [mine], status: "loaded", dirty: false }}><Settings /></StrategiesContext.Provider>,
@@ -141,6 +157,11 @@ describe("the active strategy through GameProvider", () => {
     act(() => { ctx.actions.changeSetting("strategyId", "basic"); });
     await flush();
     expect(ctx.state.strategy).toBe(STRATEGIES.basic);
+  });
+
+  it("loads Bet suggestions as they were saved (#252)", async () => {
+    const ctx = await mount({ suggestBets: false });
+    expect(ctx.state.settings.suggestBets).toBe(false);
   });
 
   it("plays basic for a saved strategy it does not know, keeping the saved id", async () => {

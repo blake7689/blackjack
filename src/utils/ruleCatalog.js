@@ -129,6 +129,7 @@ export const APP_SETTINGS = {
   strategyHelp: { label: "Strategy help", hint: "Help choosing your moves" },
   strategyId: { label: "Strategy", hint: "The chart that tips and grading follow" },
   bettingId: { label: "Betting strategy", hint: "Sets the suggested bet. You place the chips" },
+  suggestBets: { label: "Bet suggestions", hint: "Coach suggests a bet before the deal" },
   showOdds: { label: "Show odds", hint: "Each move's chance of winning" },
   moveHint: { label: "Suggested move", hint: "How Coach marks the suggested move" },
 };
@@ -155,12 +156,12 @@ const STRATEGY_NOTES = {
   basic: "Always plays the same hand the same way.",
   "basic-dev": "Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more.",
 };
-// Basic + deviations' own bets count only while the betting strategy is "Match my strategy" (`matching`).
+// Basic + deviations' own bets count only while the betting strategy is its own (`matching`).
 const RAMP_NOTE = " With Coach on, it also suggests bigger bets as the count rises.";
 // A strategy that is not built in is the player's own chart.
 export const strategyNote = ({ id, deviations, countRules }, matching = true) => {
   if (STRATEGY_NOTES[id]) return `${STRATEGY_NOTES[id]}${id === "basic-dev" && matching ? RAMP_NOTE : ""}`;
-  const counts = countRules == null ? " It also makes the count plays." : countRules && " It also follows your count rules."; // "" = none
+  const counts = countRules == null ? " It also makes the count plays, but squares you changed keep your move." : countRules && " It also follows your count rules."; // "" = none
   return `Your own chart.${deviations ? counts : ""}`;
 };
 
@@ -184,7 +185,7 @@ function planNote({ unit, maxBet, steps, onWin, onLoss, atEnd, count }) {
     count && `Times ${count.split(",").join(", ")} for true counts of 1 or less, 2, 3, 4, and 5 or more.`,
   ].filter(Boolean).join(" ");
 }
-// What the chosen betting strategy bets. `plan` is MATCH or a plan, `strategy` the playing one; `help` (the Strategy help setting; left out by the
+// What the chosen betting strategy bets. `plan` is matchOf's or a saved or preset plan, `strategy` the playing one; `help` (the Strategy help setting; left out by the
 // simulator, which needs none) adds that only Coach shows the suggestion.
 export function bettingNote(plan, strategy, help) {
   const matching = plan.id === "strategy";

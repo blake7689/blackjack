@@ -157,7 +157,7 @@ describe("the form", () => {
     set("Strategy", MINE.id);
     expect(note()).toBe("Your own chart.");
     set("Strategy", counting.id);
-    expect(note()).toBe("Your own chart. It also makes the count plays.");
+    expect(note()).toBe("Your own chart. It also makes the count plays, but squares you changed keep your move.");
   });
 
   it("sends exactly what was filled in to the worker", async () => {

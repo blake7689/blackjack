@@ -11,6 +11,8 @@ export function pillFace(totals, natural) {
   return { low: null, text: String(total), kind: "" };
 }
 
+// How a hand is named, to a screen reader and on the tip line: `index` is its place on the table, `spotNo` 0 with one spot.
+export const handName = (index, spotNo = 0) => (spotNo ? `Spot ${spotNo}, hand ${index + 1}` : `Hand ${index + 1}`);
 export const cardName = (c) => `${c.rank} of ${c.suit}`;
 
 // "Hand 1: king of diamonds, 4 of clubs, 14": a card still in flight or face down is "face-down card" and never gives its name away;

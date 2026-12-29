@@ -4,7 +4,7 @@
 import { earlyOffer, getHandTotals } from "../blackjackLogic";
 import { BlackjackPayouts, SurrenderOptions } from "../constants/ruleOptions";
 import { basicChart } from "./charts";
-import { appliesTo, holds, INSURANCE, rulesFor } from "./deviations";
+import { holds, inForce, INSURANCE, rulesFor } from "./deviations";
 
 export const STRATEGIES = {
   basic: { id: "basic", name: "Basic strategy", chart: null, deviations: false, betRamp: null },
@@ -55,7 +55,7 @@ function byCount({ cell, code, pair, soft, total, up }, can, basic, strategy, tc
   const mine = cells.flatMap((c) => own.filter((r) => r.cell === c)).find((r) => holds(r, tc) && can[r.action]);
   if (mine) return { action: mine.action, rule: mine };
 
-  const rules = standard.filter((d) => cells.includes(d.cell) && (d.own || appliesTo(d, settings)));
+  const rules = standard.filter((d) => cells.includes(d.cell) && inForce(d, strategy.chart, settings, cell));
   const chartSurrenders = can.surrender && "Rrq".includes(code);
   const surrenders = can.surrender ? rules.filter((d) => d.action === "surrender") : [];
   const held = surrenders.find((d) => tc >= d.index);

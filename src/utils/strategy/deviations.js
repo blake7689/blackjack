@@ -2,7 +2,7 @@
 // displayed (rounded) true count: taken at or above it, or under it with `below`. The published indexes assume several decks, a dealer
 // who stands on soft 17 and peeks, and late surrender; `appliesTo` leaves one out where the table's rules break its assumption.
 import { SurrenderOptions } from "../constants/ruleOptions";
-import { blackjackTakesAll } from "./charts";
+import { basicChart, blackjackTakesAll } from "./charts";
 
 export const INSURANCE = { cell: "insurance", index: 3, action: "insurance" }; // even money follows it
 
@@ -92,3 +92,25 @@ export function appliesTo({ cell, action }, settings) {
   if (action === "surrender") return settings.surrender === SurrenderOptions.LATE;
   return !((action === "double" || action === "split") && blackjackTakesAll(settings));
 }
+
+// Where a cell ("h16v10", "s18v9", "p8vA") sits in a chart's letters (charts.js).
+const ROW_OF = { h: -5, s: 3, p: 22 };
+function place(cell) {
+  const [, type, row, up] = /^([hsp])(\d+|A)v(\d+|A)$/.exec(cell);
+  const value = (rank) => (rank === "A" ? 11 : Number(rank));
+  return (value(row) + ROW_OF[type]) * 10 + value(up) - 2;
+}
+
+const basics = new WeakMap(); // settings -> basic chart: the simulator asks this every hand
+
+// Whether the player's change to their chart beats this standard figure (#252): their chart differs from basic strategy on the rule's cell
+// or on the one the hand is played from (`from`, e.g. a changed pair row). Never their own rules or moved indexes (`own`), nor insurance.
+export function chartBeats(rule, chart, settings, from = rule.cell) {
+  if (rule.own || !chart || rule.cell === INSURANCE.cell) return false;
+  if (!basics.has(settings)) basics.set(settings, basicChart(settings));
+  const basic = basics.get(settings);
+  return [rule.cell, from].some((cell) => chart[place(cell)] !== basic[place(cell)]);
+}
+
+// Whether a rule from rulesFor acts at this table on a hand played from `from`, under `chart` (null = basic strategy).
+export const inForce = (rule, chart, settings, from) => !!rule.own || (appliesTo(rule, settings) && !chartBeats(rule, chart, settings, from));

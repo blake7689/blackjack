@@ -462,7 +462,20 @@ describe("the builder (#252)", () => {
     expect(marks()).toEqual(["+4", "<0"]); // the chart surrenders: under 0 it hits
     use("Hit");
     fireEvent.click(cell("h15v10"));
-    expect(marks()).toEqual(["+0", "+4"]);
+    expect(cell("h15v10").dataset.count).toBeUndefined(); // a changed cell beats the standard figures (#252)
+  });
+
+  it("says in a changed cell's dialog that the standard figure is not used, and takes the mark away (#252)", async () => {
+    await open({ dealerHitsSoft17: false, surrender: "none" });
+    fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
+    expect(cell("h12v3").dataset.count).toBe("+2");
+    use("Stand");
+    fireEvent.click(cell("h12v3"));
+    expect(cell("h12v3").dataset.count).toBeUndefined();
+    expect(cell("h12v3").getAttribute("aria-label")).not.toContain("Count rule");
+    use("Open cell");
+    fireEvent.click(cell("h12v3"));
+    expect(dialog().textContent).toContain("Not used: you changed this hand on your chart, which beats the standard figure.");
   });
 
   it("marks 15 v 10 with no surrender at the table", async () => {

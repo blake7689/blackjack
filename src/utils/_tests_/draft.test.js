@@ -2,6 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { copyName, countRulesAt, draftOf, isDirty, rampInvalid, recordOf } from "../strategy/draft";
 import { canDouble, earlyOffer } from "../blackjackLogic";
+import { basicChart } from "../strategy/charts";
 import { recommend } from "../strategy/recommend";
 import { SurrenderOptions } from "../constants/ruleOptions";
 import { RULE_PRESETS } from "../rulePresets";
@@ -115,9 +116,10 @@ describe("countRulesAt (#252): the count marks of a chart cell", () => {
       for (const [row, index] of ROWS) for (const [c, up] of UPS.entries()) for (const code of "HSDdPpRrq") {
         const cell = `${row}v${up}`;
         const upCard = { value: up === "A" ? 11 : Number(up), rank: up === "A" ? "ace" : up };
-        const chart = "H".repeat(index * 10 + c) + code + "H".repeat(339 - index * 10 - c);
+        const basic = basicChart(settings); // one cell changed, so the standard figures stand everywhere else
+        const chart = basic.slice(0, index * 10 + c) + code + basic.slice(index * 10 + c + 1);
         const held = hand(row);
-        const found = countRulesAt(cell, code, true, settings).map(({ text }) => {
+        const found = countRulesAt(cell, code, true, settings, undefined, chart).map(({ text }) => {
           const [, side, at, move, only] = /^(at|under) count ([+-]?\d+)(?: or more)?, (hit|stand|double|split|surrender)(?: when you (can|can't) surrender)?$/.exec(text);
           return { under: side === "under", at: Number(at), move, only };
         });

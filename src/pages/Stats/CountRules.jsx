@@ -10,8 +10,8 @@ const when = ({ index, below }) => (below ? `under ${signedCount(index)}` : `at 
 const words = (rule) => `${when(rule)}, ${MOVES[rule.action].toLowerCase()}`;
 
 // One cell's count rules (#252), or the insurance rule: listed, added, changed and removed. `countRules` as the strategy holds it (null = the
-// standard list); `onChange(text)` gets the whole list. `code` is the cell's chart letter.
-export default function CountRules({ cell, code, countRules, settings, onChange }) {
+// standard list); `onChange(text)` gets the whole list. `code` is the cell's letter in `chart`.
+export default function CountRules({ cell, chart, code, countRules, settings, onChange }) {
   const insurance = cell === INSURANCE.cell;
   const moves = insurance ? ["insurance"] : ["hit", "stand", "double", ...(cell[0] === "p" ? ["split"] : []), "surrender"];
   const [form, setForm] = useState(null); // { old: the changed rule's text or null, index, below, action, error }
@@ -73,8 +73,8 @@ export default function CountRules({ cell, code, countRules, settings, onChange 
         <ul>
           {rules.map((rule, i) => {
             const text = ruleText(rule);
-            const why = unusedRule(rule, cell, settings) ?? (isCovered(rules, i, cell, settings) ? "a rule above already covers it" : null);
-            const after = rule.action !== "surrender" && standard.includes(rule) ? afterSurrender(cell, code, settings, countRules) : "";
+            const why = unusedRule(rule, cell, settings, chart) ?? (isCovered(rules, i, cell, settings, chart) ? "a rule above already covers it" : null);
+            const after = rule.action !== "surrender" && standard.includes(rule) ? afterSurrender(cell, code, settings, countRules, chart) : "";
             return (
               <li key={text}>
                 <span>{words(rule).replace(/^./, (c) => c.toUpperCase())}{after}{why && <small>Not used: {why}.</small>}</span>

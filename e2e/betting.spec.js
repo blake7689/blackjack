@@ -63,7 +63,7 @@ test('a betting strategy made in the editor is picked, drives the bet line with 
   await editor(page).getByRole('button', { name: 'Delete' }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Delete betting strategy' }).click();
   await expect(page.locator('[data-betting]')).toHaveCount(0);
-  await expect(picker(page).getByRole('radio', { name: 'Match my strategy' })).toHaveAttribute('aria-checked', 'true');
+  await expect(picker(page).getByRole('radio', { name: 'None' })).toHaveAttribute('aria-checked', 'true');
   await expect.poll(() => api.saves.at(-1)?.bettingId).toBe('strategy');
   expect(api.bettingDeletes).toEqual([api.bettingPuts[0].id]);
 });
@@ -164,4 +164,44 @@ test('Overview over stored rounds: the best and worst dealer card and a part est
   await expect(tile(page, 'What mistakes cost')).toContainText(/Estimate for \d of \d rounds with mistakes; the others have no estimate\./);
   await lightToo(page, 'Overview');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+// The choice that follows the strategy is named after it (#252), and a 40-character name with no spaces must not push anything off a 320 px phone.
+test('the betting choice says whose own bets it is; a 40-character name fits at 320 px (#252)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const name = 'W'.repeat(40);
+  const mine = { id: id(1), name, chart: 'H'.repeat(340), deviations: false, betRamp: '25:1,1,2,4,8' };
+  await sit(page, { strategies: [mine] }, { strategyHelp: 'coach', strategyId: mine.id });
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const fits = async (locator) => {
+    const box = await locator.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(await locator.evaluate((el) => el.scrollWidth - el.clientWidth), 'text cut').toBeLessThanOrEqual(1);
+  };
+  await btn(page, 'Settings').click();
+  await section(page, 'Gameplay').click();
+  const own = picker(page).getByRole('radio', { name: `${name}'s own bets` });
+  await expect(own).toHaveAttribute('aria-checked', 'true');
+  await fits(own);
+  expect(await sideways()).toBeLessThanOrEqual(0);
+
+  await btn(page, 'Table').click();
+  await analytics(page, 'Strategy');
+  await expect(own).toHaveAttribute('aria-checked', 'true');
+  await fits(own);
+  expect(await sideways()).toBeLessThanOrEqual(0);
+
+  await section(page, 'Simulator').click();
+  const select = page.getByLabel('Betting strategy').and(page.locator('select'));
+  await page.getByLabel('Strategy', { exact: true }).and(page.locator('select')).selectOption(mine.id);
+  await expect(select.locator('option').first()).toHaveText(`${name}'s own bets`);
+  const box = await select.boundingBox();
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+  expect(await sideways()).toBeLessThanOrEqual(0);
+
+  await page.getByLabel('Strategy', { exact: true }).and(page.locator('select')).selectOption('basic-dev');
+  await expect(select.locator('option').first()).toHaveText("Basic + deviations' own bets");
+  await page.getByLabel('Strategy', { exact: true }).and(page.locator('select')).selectOption('basic');
+  await expect(select.locator('option').first()).toHaveText('None');
 });

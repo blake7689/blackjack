@@ -24,9 +24,9 @@ const title = (help, odds) => `${help === 'off' ? '' : `, ${help === 'coach' ? '
 // its label after the "i" (#252). Post Round Tips ("check") writes after a round only.
 const LONGEST = {
   check: 'A win! Even so, from count +10, stand on soft 19 against an ace if no surrender.',
-  coach: 'Spot 3: Surrender',
+  coach: 'Spot 3, hand 12: Double', // a split hand's tip names the hand (#252)
 };
-const LABEL = 'Close call'; // surrender is the move, so it can't also be one you can't make
+const LABEL = 'Nearly even'; // surrender is the move, so it can't also be one you can't make
 // Known, accepted findings. Each is matched by its kind, its sizes and the text of the offender; keep this list minimal, one line of reason each.
 // A waiver that matches nothing in a run is not an error (the finding may be fixed); delete it then.
 const WAIVERS = [
@@ -457,11 +457,13 @@ for (const [w, h] of [[320, 568], [360, 740], [375, 667], [390, 844], [568, 320]
 }
 
 // The strategy editor (#3) at its fullest: 20 strategies with 40-character names, the longest of them active with the largest bet ramp the
-// API takes, its chart saying Hit everywhere (so standing on the seeded 16 is a Check miss that names it).
+// API takes, its chart saying Hit everywhere (so standing on the seeded 16 is a Check miss that names it). A changed cell beats the standard
+// count figures (#252), so its count rules are the standard ones each moved by one: the player's own, marked in the editor.
 const MINE = Array.from({ length: 20 }, (_, i) => ({
   id: `00000000-0000-4000-8000-0000000000${String(i + 10)}`,
   name: `${String(i + 10)} ${i % 2 ? 'Six decks, dealer hits soft 17, counted' : 'W'.repeat(37)}`.slice(0, 40),
   chart: 'H'.repeat(340), deviations: true, betRamp: '99999:999,999,999,999,999',
+  countRules: 'insg4I,h16v10g2S,h15v10g5S,p10v5g6P,p10v6g5P,h10v10g5D,h12v3g3S,h12v2g4S,h11vAg2D,h9v2g2D,h10vAg5D,h9v7g4D,h16v9g6S,h13v2b0H,h12v4b1H,h12v5b-1H,h12v6b0H,h13v3b-1H,h14v10g4R,h15v10g1R,h15v9g3R,h15vAg2R',
 }));
 for (const [w, h] of SIZES) {
   const size = `${w}x${h}`;
@@ -511,7 +513,7 @@ for (const [w, h] of SIZES) {
       await step('E5 the editor, hard hands');
       // The builder (#252): every cell holds its letter and count marks; the longest tool line is whole; the reset question fits the screen.
       const wide = () => page.locator('.cc').evaluateAll((list) => list.filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight).map((el) => el.dataset.cell));
-      await expect(page.locator('[data-cell="h16v10"]')).toHaveAttribute('data-count', /\+1/);
+      await expect(page.locator('[data-cell="h16v10"]')).toHaveAttribute('data-count', /\+2/);
       expect.soft(await wide(), `${size}: cells cutting their letter or mark`).toEqual([]);
       const tool = (name) => page.getByRole('radiogroup', { name: 'Tapping a cell' }).getByRole('radio', { name, exact: true });
       const part = (name) => page.getByRole('radiogroup', { name: 'Chart' }).getByRole('radio', { name });
@@ -734,10 +736,11 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
         // Coach's label sits after the "i": the longest one is added there for the audit, then taken away
         await words.evaluate((el, { text, label }) => {
           el.textContent = text;
+          el.parentElement.toggleAttribute('data-short', text.length <= 14); // as TipLine would for these words
           if (label) el.parentElement.insertAdjacentHTML('beforeend', `<span class="tip-label blocked" data-audit>${label}</span>`);
         }, { text: LONGEST[help], label: LABEL });
         await audit(page, size, 'M4 with the longest tip words');
-        await words.evaluate((el, to) => { el.textContent = to; el.parentElement.querySelector('[data-audit]')?.remove(); }, was);
+        await words.evaluate((el, to) => { el.textContent = to; el.parentElement.toggleAttribute('data-short', to.length <= 14); el.parentElement.querySelector('[data-audit]')?.remove(); }, was);
       }
       await btn(page, 'Split').click();
       await expect(page.locator('.player-hand')).toHaveCount(4);

@@ -89,7 +89,7 @@ describe("Settings: arrow keys in the radio groups", () => {
         expect(to.getAttribute("aria-checked"), `${id} ${key}`).toBe("true");
       }
     }
-  });
+  }, 20_000); // walks every group on the page: about 2 s alone, over the default 5 s under coverage on a busy machine
 
   it("moves to a dimmed option without picking it", () => {
     open(withSettings({ strategyHelp: "off", moveHint: "underline" }));

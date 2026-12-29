@@ -1,17 +1,17 @@
 import { useBetting, useStrategies } from "../../hooks/useStrategies";
-import { MATCH } from "../../utils/strategy/betting";
+import { matchOf } from "../../utils/strategy/betting";
 import { APP_SETTINGS, bettingNote } from "../../utils/ruleCatalog";
 import { Radio, Row } from "../SettingsControls/Controls";
 
-// The betting strategy's choice (#252), in Settings > Gameplay (its draft) and on /stats (at once). An id with no plan shows "Match my strategy",
-// which is what it does.
+// The betting strategy's choice (#252), in Settings > Gameplay (its draft) and on /stats (at once). An id with no plan shows the playing
+// strategy's own bets (or "None"), which is what it does.
 export default function BettingPicker({ value, strategyId, help, onPick }) {
   const strategies = useStrategies().all;
   const { all, status } = useBetting();
   const { label, hint } = APP_SETTINGS.bettingId;
-  const options = [MATCH, ...all];
-  const chosen = options.find((p) => p.id === value) ?? MATCH;
   const strategy = strategies.find((s) => s.id === strategyId) ?? strategies[0];
+  const options = [matchOf(strategy), ...all];
+  const chosen = options.find((p) => p.id === value) ?? options[0];
   return (
     <>
       <Row id="bettingId" label={label} hint={hint} note={bettingNote(chosen, strategy, help)} layout="picks">

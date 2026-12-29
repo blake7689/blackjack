@@ -250,7 +250,7 @@ test('charts read by pointing or tapping and from the keyboard, and have a table
 test('the strategy picker on /stats saves the setting (#15)', async ({ page }) => {
   const api = await start(page);
   await section(page, 'Strategy').click();
-  const deviations = page.getByRole('radio', { name: 'Basic + deviations' });
+  const deviations = page.getByRole('radio', { name: 'Basic + deviations', exact: true }); // the betting choice is named after it (#252)
   await deviations.click();
   await expect(deviations).toBeChecked();
   await expect.poll(() => api.saves.at(-1)?.strategyId).toBe('basic-dev');

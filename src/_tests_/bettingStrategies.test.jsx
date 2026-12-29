@@ -125,11 +125,11 @@ const savable = () => inEditor().getByRole("button", { name: "Save" }).getAttrib
 const PRESET_NAMES = PRESETS.map((p) => p.name);
 
 describe("choosing a betting strategy", () => {
-  it("offers Match my strategy, the five presets and the saved ones by name, and saves the pick at once", async () => {
+  it("offers None (the basic strategy sets no bet), the five presets and the saved ones by name, and saves the pick at once", async () => {
     server.plans = ok([plan(2, "Zed"), plan(1, "Alpha")]);
     const ctx = await mount();
-    expect(options()).toEqual(["Match my strategy", ...PRESET_NAMES, "Alpha", "Zed"]);
-    expect(picked()).toEqual(["Match my strategy"]);
+    expect(options()).toEqual(["None", ...PRESET_NAMES, "Alpha", "Zed"]);
+    expect(picked()).toEqual(["None"]);
     expect(ctx.state.betting).toBeNull();
     expect(screen.getByText(HOUSE_EDGE_NOTE)).toBeTruthy();
 
@@ -140,14 +140,21 @@ describe("choosing a betting strategy", () => {
     await choose("Zed");
     expect(settingsSaves().at(-1).bettingId).toBe(ID(2));
     expect(ctx.state.betting).toMatchObject({ name: "Zed", unit: 10 });
-    await choose("Match my strategy");
+    await choose("None");
     expect(ctx.state.betting).toBeNull();
   });
 
-  it("an id with no strategy behind it shows and plays Match my strategy, and stays saved", async () => {
+  it("names the first choice after the playing strategy where it has bets of its own (#252)", async () => {
+    server.settings = ok({ v: 5, strategyId: "basic-dev" });
+    await mount();
+    expect(options()[0]).toBe("Basic + deviations' own bets");
+    expect(picked()).toEqual(["Basic + deviations' own bets"]);
+  });
+
+  it("an id with no strategy behind it shows and plays None, and stays saved", async () => {
     server.settings = ok({ v: 5, bettingId: ID(9) });
     const ctx = await mount();
-    expect(picked()).toEqual(["Match my strategy"]);
+    expect(picked()).toEqual(["None"]);
     expect(ctx.state.betting).toBeNull();
     expect(ctx.state.settings.bettingId).toBe(ID(9));
     expect(settingsSaves()).toEqual([]);
@@ -159,7 +166,7 @@ describe("choosing a betting strategy", () => {
     server.plans = no(404, "Not found."); // an API from before the feature
     const ctx = await mount();
     expect(screen.getByText("Couldn't load your betting strategies. Trying again.")).toBeTruthy();
-    expect(picked()).toEqual(["Match my strategy"]);
+    expect(picked()).toEqual(["None"]);
     server.plans = ok([plan(1, "Alpha")]);
     await tick(1000);
     expect(lists()).toBe(2);
@@ -266,7 +273,7 @@ describe("the betting strategy editor", () => {
     expect(names()).toEqual(["Alpha", "Alpha copy", "Beta"]);
   });
 
-  it("deletes after asking; deleting the chosen one goes back to Match my strategy", async () => {
+  it("deletes after asking; deleting the chosen one goes back to None", async () => {
     server.settings = ok({ v: 5, bettingId: ID(1) });
     server.plans = ok([plan(1, "Alpha"), plan(2, "Beta")]);
     const ctx = await mount();
@@ -279,7 +286,7 @@ describe("the betting strategy editor", () => {
     expect(names()).toEqual(["Beta"]);
     expect(editor()).toBeNull();
     expect(settingsSaves().at(-1).bettingId).toBe("strategy");
-    expect(picked()).toEqual(["Match my strategy"]);
+    expect(picked()).toEqual(["None"]);
     expect(ctx.state.betting).toBeNull();
     // one not chosen: no setting change
     const saves = settingsSaves().length;
@@ -438,7 +445,7 @@ describe("the betting strategy editor", () => {
     await press("New strategy");
     fireEvent.click(screen.getByRole("switch", { name: /Suggest a bet/ }));
     expect(screen.getByText("Not used while another betting strategy is chosen.")).toBeTruthy();
-    await choose("Match my strategy");
+    await choose("None");
     expect(screen.queryByText("Not used while another betting strategy is chosen.")).toBeNull();
   });
 });
@@ -683,7 +690,7 @@ describe("the simulator", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Simulator/ }));
     await flush();
     const select = simField("Betting strategy");
-    expect([...select.options].map((o) => o.textContent)).toEqual(["Match my strategy", ...PRESET_NAMES, "Alpha"]);
+    expect([...select.options].map((o) => o.textContent)).toEqual(["None", ...PRESET_NAMES, "Alpha"]);
     expect(select.value).toBe("martingale");
     expect(screen.getByText("Bets follow the betting strategy.")).toBeTruthy();
     expect(screen.queryByLabelText("Bet")).toBeNull();

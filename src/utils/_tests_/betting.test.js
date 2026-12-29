@@ -5,7 +5,7 @@ import { gameReducer, initialGameState, nextAutoAction, sanitizeSettings } from 
 import { RULE_PRESETS } from "../rulePresets";
 import { GamePhases } from "../constants/gamePhases";
 import { STRATEGIES } from "../strategy/recommend";
-import { cleanPlan, countBand, isPlanDirty, MATCH, nextStep, planBet, planDraftOf, planOf, planProblems, PRESETS, samePlan, smallestBet, validPlan } from "../strategy/betting";
+import { cleanPlan, countBand, isPlanDirty, matchOf, nextStep, planBet, planDraftOf, planOf, planProblems, PRESETS, samePlan, smallestBet, validPlan } from "../strategy/betting";
 import { tipFor } from "../strategy/advice";
 import { dropDraft, keepDraft, planDrafts, takeDraft } from "../strategy/savedDraft";
 import { bettingNote, HOUSE_EDGE_NOTE } from "../ruleCatalog";
@@ -49,7 +49,10 @@ describe("the plans", () => {
       ["paroli", "Paroli", 25, 100, "1,2,4", "next", "first", "first", null],
       ["1326", "1-3-2-6", 25, 150, "1,3,2,6", "next", "first", "first", null],
     ]);
-    expect(MATCH).toEqual({ id: "strategy", name: "Match my strategy" });
+    expect(matchOf(STRATEGIES.basic)).toEqual({ id: "strategy", name: "None" });
+    expect(matchOf(STRATEGIES["basic-dev"])).toEqual({ id: "strategy", name: "Basic + deviations' own bets" });
+    expect(matchOf({ name: "Mine", betRamp: "25:1,1,2,4,8" }).name).toBe("Mine's own bets");
+    expect(matchOf({ name: "Aces", betRamp: "25:1,1,2,4,8" }).name).toBe("Aces' own bets");
     PRESETS.forEach((p) => expect(validPlan(p)).toBe(true));
   });
 
@@ -384,6 +387,7 @@ describe("what the pickers say", () => {
     expect(bettingNote(plan({ atEnd: "stay", onWin: "stay", onLoss: "next" }), STRATEGIES.basic)).toContain("Past the last step it stays there.");
     expect(bettingNote(plan({ onWin: "first", onLoss: "stay" }), STRATEGIES.basic)).not.toContain("Past the last step");
     expect(bettingNote(plan({ steps: "4" }), STRATEGIES.basic)).toBe("Unit $10, step 4, at most $1,000 a spot.");
+    const MATCH = matchOf(STRATEGIES.basic);
     expect(bettingNote(MATCH, STRATEGIES["basic-dev"])).toBe("Suggests your strategy's own bet for the true count.");
     expect(bettingNote(MATCH, STRATEGIES.basic)).toBe("Your strategy sets no bet, so none is suggested.");
     expect(bettingNote(MATCH, STRATEGIES.basic, "off")).not.toContain("Coach");

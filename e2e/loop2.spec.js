@@ -400,5 +400,6 @@ test('a reload asks "Leave site?" while a hand is in play, and not between round
   expect(await asks(), 'on the turn').toBe(true);
   await key(page, 'Stand').click({ timeout: 15_000 });
   await expect(key(page, 'Next hand')).toBeVisible({ timeout: 30_000 });
-  expect(await asks(), 'settled: between rounds').toBe(false);
+  // polled: React drops the listener in an effect, which can run just after the key shows
+  await expect.poll(asks, { message: 'settled: between rounds' }).toBe(false);
 });
