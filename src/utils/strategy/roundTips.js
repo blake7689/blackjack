@@ -5,6 +5,7 @@ import { cents, earlyOffer, roundNet } from "../blackjackLogic";
 import { BlackjackPayouts, SurrenderOptions } from "../constants/ruleOptions";
 import { HandResult } from "../constants/handResult";
 import { money } from "../money";
+import { percent } from "../stats";
 import { inForce, rulesFor } from "./deviations";
 import { signedCount } from "./explain";
 import { blockedChoice, card, isMatch, recommendDecision, recommendOffer, steady } from "./recommend";
@@ -43,6 +44,47 @@ export function findMistakes(decisions, strategy, settings, answers = {}) {
 }
 
 export const mistakeCost = (mistakes) => cents(mistakes.reduce((sum, m) => sum + (m.cost ?? 0), 0));
+
+// ---- what the session keeps for the lines ----
+
+// The chance of winning each hand had at the move that finished it, from the odds answers; a hand with no such move or no answer is left out.
+const ENDING = ["hit", "stand", "double", "triple"];
+function lastChances(played, decisions, answers) {
+  return played.flatMap((hand) => {
+    const last = decisions.filter((d) => d.tag === hand.tag && d.phase === "play").at(-1);
+    const win = ENDING.includes(last?.action) ? answers[last.request]?.win?.[last.action] : undefined;
+    return win === undefined ? [] : [{ hand, win }];
+  });
+}
+
+export const naturals = ({ blackjacks, dealerBlackjacks }, hands, dealer) => ({
+  blackjacks: blackjacks + hands.filter((h) => h.isBlackjack).length,
+  dealerBlackjacks: dealerBlackjacks + (dealer?.isBlackjack ? 1 : 0),
+});
+
+// A settled round added to the session: naturals seen, hands lost although they were favourite (`beat`: this round's), and the run of rounds
+// won (above 0) or lost (below); a level round ends it.
+export function sessionMarks(session, { decisions, hands, dealer }, answers, net) {
+  const beat = lastChances(hands.filter((h) => h.bet > 0), decisions, answers).filter((c) => c.hand.result === HandResult.LOSE && c.win > 0.5).length;
+  const streak = net > 0 ? Math.max(session.streak, 0) + 1 : net < 0 ? Math.min(session.streak, 0) - 1 : 0;
+  return { beat, ...naturals(session, hands, dealer), beats: session.beats + beat, streak };
+}
+
+// The line about the session or a long shot, before the round's ordinary one; null when there is nothing of the kind to say.
+function highlight({ dealer, marks = {} }, played, choices, answers) {
+  const chances = lastChances(played, choices, answers);
+  const lucky = chances.find((c) => c.hand.result === HandResult.WIN && c.win <= 0.25);
+  if (lucky) return { key: "longShot", params: { percent: `${percent(lucky.win, 1)}%` } };
+  const robbed = chances.find((c) => c.hand.result === HandResult.LOSE && c.win >= 0.75);
+  if (robbed) return { key: "badBeat", params: { percent: `${percent(robbed.win, 1)}%` } };
+  if (marks.blackjacks > 1 && played.some((h) => h.isBlackjack)) return { key: "blackjackAgain", params: { count: marks.blackjacks } };
+  if (marks.dealerBlackjacks > 2 && dealer.isBlackjack) return { key: "dealerBlackjackAgain", params: { count: marks.dealerBlackjacks } };
+  if (marks.beat && marks.beats > 1) return { key: "favouriteLost", params: { count: marks.beats } };
+  if (marks.streak > 2) return { key: "winStreak", params: { count: marks.streak } };
+  // "played right" only with a choice to have been right about (mistakes were named before this)
+  if (marks.streak < -2) return { key: choices.length ? "lossStreakRight" : "lossStreak", params: { count: -marks.streak } };
+  return null;
+}
 
 // ---- the words ----
 
@@ -131,6 +173,14 @@ export const LINES = {
   bust: [() => "Right move, unlucky card.", () => "Good decision. The card let you down.", () => "You made the right call. Just bad luck."],
   bustNoDealer: [() => "Right move, unlucky card. The dealer never drew.", () => "Good call. Bad card before the dealer even drew.", () => "The right play, just the wrong card."],
   outdrawn: [() => "Right move! The dealer just had better cards.", () => "Well played. This one was just luck.", () => "Right call. Unlucky: the dealer had more."],
+  longShot: [(p) => `Long shot landed! That hand wins only ${p.percent} of the time.`, (p) => `What a break! You only win that one ${p.percent} of the time.`, (p) => `Lucky you! That hand only comes in ${p.percent} of the time.`],
+  badBeat: [(p) => `So unlucky! You win that hand ${p.percent} of the time.`, (p) => `A rare bad break: that one wins ${p.percent} of the time.`, (p) => `Hard luck. That hand comes in ${p.percent} of the time.`],
+  blackjackAgain: [(p) => `Blackjack again! That's ${p.count} this session.`, (p) => `${p.count} blackjacks this session now. Lovely cards!`, (p) => `Another natural: that makes ${p.count} this session!`],
+  dealerBlackjackAgain: [(p) => `That makes ${p.count} dealer blackjacks this session.`, (p) => `Dealer blackjack again: ${p.count} this session. Stay with it.`, (p) => `The dealer has had ${p.count} blackjacks this session.`],
+  favouriteLost: [(p) => `That's ${p.count} hands lost as favourite this session.`, (p) => `${p.count} hands this session got away with the odds on your side.`, (p) => `Favourite but beaten: ${p.count} hands this session. Hang in.`],
+  winStreak: [(p) => `${p.count} wins in a row. You're on a roll!`, (p) => `That's ${p.count} straight wins. Lovely stuff!`, (p) => `${p.count} in a row for you. Great run!`],
+  lossStreakRight: [(p) => `${p.count} losses in a row, but you played this round right.`, (p) => `Tough run of ${p.count}. This round was played right: stick with it.`, (p) => `${p.count} losses running. Your choices this round were right.`],
+  lossStreak: [(p) => `${p.count} losses in a row. The next round is a fresh start.`, (p) => `Tough run of ${p.count}. Shake it off.`, (p) => `${p.count} straight losses. Stay with it.`],
 };
 
 // ---- which case a round is ----
@@ -160,7 +210,8 @@ function lost(hand, dealer, decisions, answers) {
 }
 
 // { key, params } into LINES for a settled round, or null when nothing was played. A hand whose stake was refused (bet 0) is not counted.
-export function roundCase({ decisions, hands, dealer, strategy, settings }, answers = {}) {
+export function roundCase(round, answers = {}) {
+  const { decisions, hands, dealer, strategy, settings } = round;
   const played = hands.filter((h) => h.bet > 0);
   if (!played.length) return null;
   const net = roundNet(played);
@@ -176,6 +227,8 @@ export function roundCase({ decisions, hands, dealer, strategy, settings }, answ
       .reduce((top, m) => ((m.cost ?? 0) > (top.cost ?? 0) ? m : top)); // the first when none costs more
     return { key: net > 0 ? "mistakeWon" : "mistake", params: advise(worst, strategy, settings) };
   }
+  const extra = highlight(round, played, choices, answers);
+  if (extra) return extra;
   if (new Set(played.map((h) => h.spot)).size > 1) return { key: choices.length ? "spots" : "spotsNoMoves", params: { summary: summarise(played) } };
   if (played.some((h) => h.isSplit)) {
     const made = cents(played.reduce((sum, h) => sum + h.payout - (h.insurancePayout ?? 0) - h.bet, 0)); // the hands alone, no insurance

@@ -9,6 +9,7 @@ import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { gradeDecision, STRATEGIES } from "./strategy/recommend";
 import { nextStep, PRESETS, samePlan } from "./strategy/betting";
 import { roundSummary } from "./strategy/roundSummary";
+import { naturals, sessionMarks } from "./strategy/roundTips";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
 import { money } from "./money";
 import { oddsRequest } from "./odds/view";
@@ -114,7 +115,7 @@ export const initialGameState = {
   betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
   // Since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it): graded choices, and settled rounds with their net money,
   // won and lost by that net (0 is neither). `last` ({ seq, staked }) is the latest settle's, in case the server refuses its payout.
-  session: { decisions: 0, misses: 0, rounds: 0, net: 0, wins: 0, losses: 0 },
+  session: { decisions: 0, misses: 0, rounds: 0, net: 0, wins: 0, losses: 0, blackjacks: 0, dealerBlackjacks: 0, beats: 0, streak: 0 },
   // The settled round the tip line comments on (#252, strategy/roundTips.js): { n, decisions, hands, dealer, strategy, settings }.
   // Cleared when the player starts the next bet (or the table is reset).
   lastRound: null,
@@ -278,10 +279,10 @@ const stakedOn = (hands) => cents(hands.reduce((sum, h) => sum + h.bet + (h.insu
 
 // A dealt round thrown away unsettled (leaving the game, a new shoe mid-round): the server keeps its stakes, so the session counts a lost round.
 // shortcut: a bet still unanswered here counts as taken and a later refusal is not given back; keep pendingBets if that is ever seen.
-function forfeit({ phase, hands, session }) {
+function forfeit({ phase, hands, dealer, session }) {
   const staked = stakedOn(hands);
   if (!staked || phase === GamePhases.POST_ROUND || phase === GamePhases.END_ROUND) return session;
-  return { ...tallied(session, -staked), rounds: session.rounds + 1 };
+  return { ...tallied(session, -staked), ...naturals(session, hands, dealer), streak: 0, rounds: session.rounds + 1 }; // a run never spans a thrown-away round
 }
 
 function resetTable(state, shoe, phase) {
@@ -638,7 +639,7 @@ export function gameReducer(state, action) {
         const unpaid = !!last && last.seq === action.seq; // before any round both sides can be undefined
         return { ...state, payoutNotice: `The server refused your ${money(action.payout)} payout; it was not paid.`, refusedPayout: action.payout, payoutNoticeOld: false,
           notice: state.autoDealBroke ? refusedAndBroke(action.payout, state.brokeRebet) : null, // the newest message wins the line, but never loses why auto deal paused
-          ...(unpaid && { session: tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), lastRound: null }),
+          ...(unpaid && { session: { ...tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), streak: 0 }, lastRound: null }), // no run spans a refused payout
           // The round netted -staked, so the plan's step moves as for that.
           ...(unpaid && state.stepBefore !== null && { betStep: nextStep(state.betting, state.stepBefore, -last.staked) }) };
       }
@@ -685,9 +686,10 @@ export function gameReducer(state, action) {
       const n = state.session.rounds + 1;
       const staked = stakedOn(hands);
       const net = roundNet(hands);
-      const session = { ...tallied(addToSession(state.session, state), net), rounds: n, last: { seq: state.creditSeq + 1, staked } };
+      const { beat, ...marks } = sessionMarks(state.session, state, state.answers, net);
+      const session = { ...tallied(addToSession(state.session, state), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
       return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), stepBefore: state.betStep,
-        lastRound: { n, decisions, hands, dealer, strategy, settings } },
+        lastRound: { n, decisions, hands, dealer, strategy, settings, marks: { beat, ...marks } } },
         { kind: "settle", amount: payout, ...(round && { round }) });
     }
 

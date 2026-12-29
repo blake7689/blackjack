@@ -26,6 +26,7 @@ const flush = () => act(async () => { for (let i = 0; i < 10; i++) await Promise
 const tipText = () => document.querySelector(".tip-text")?.textContent ?? "";
 const key = (hotkey) => document.querySelector(`.dock button[aria-keyshortcuts="${hotkey}"]`);
 const open = (button) => !!button && button.getAttribute("aria-disabled") !== "true";
+const inPlay = () => document.querySelector(".seat.active .player-hand")?.getAttribute("aria-label") ?? "";
 // Lets the automatic steps and the flights run until `done` holds.
 function until(done, what) {
   for (let i = 0; i < 400 && !done(); i++) {
@@ -66,12 +67,12 @@ describe("split 3s against a 2, the reported round", () => {
     press("Space"); // Next hand
     bet();
     press("P");
-    until(() => open(key("H")) && tipText().startsWith("Hand 1:"), "hand 1's turn");
-    expect(tipText()).toBe("Hand 1: Hit");
+    until(() => open(key("H")) && inPlay().startsWith("Hand 1:"), "hand 1's turn");
+    expect(tipText()).toBe("Hit");
     press("H"); // 3, 9 + 8 = 20
     press("S");
-    until(() => open(key("H")) && tipText().startsWith("Hand 2:"), "hand 2's turn");
-    expect(tipText()).toBe("Hand 2: Stand");
+    until(() => open(key("H")) && inPlay().startsWith("Hand 2:"), "hand 2's turn");
+    expect(tipText()).toBe("Stand");
     press("H"); // against the tip: 3, king, 10 busts
     until(() => tipText().includes("count"), "the round's line");
 
@@ -79,10 +80,12 @@ describe("split 3s against a 2, the reported round", () => {
     expect(second.length).toBeGreaterThan(0);
     for (const [hand, tip] of second) {
       expect(hand).toMatch(/^Hand 2: 3 of \w+, king of \w+, 13$/);
-      expect(tip).toBe("Hand 2: Stand");
+      expect(tip).toBe("Stand");
     }
-    // nothing said while a hand was open ever belonged to the other one
-    for (const [hand, tip] of seen) if (tip.startsWith("Hand ")) expect(hand.startsWith(tip.slice(0, 7)), `${hand} / ${tip}`).toBe(true);
+    // nothing said while hand 1 was open belonged to hand 2: Hit on its 12, Stand on its 20
+    const first = seen.filter(([hand]) => /^Hand 1: .*, (12|20)$/.test(hand));
+    expect(first.some(([hand]) => hand.endsWith(", 12"))).toBe(true);
+    for (const [hand, tip] of first) expect(tip, hand).toBe(hand.endsWith(", 12") ? "Hit" : "Stand");
     expect(tipText()).toMatch(/at count -1, stand on 13 against a 2\./i);
   });
 });

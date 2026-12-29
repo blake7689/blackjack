@@ -2,7 +2,10 @@
    small group labels, one row per setting. No entry animation (axe must never scan mid-animation); only the chevron and the switches ease. */
 
 .settings-screen { --s-head-h: calc(51px + var(--safe-t)); /* the sticky .s-head: 6 + 44 px + its border + the top safe area; Editor.css sticks under it */ height: var(--app-vh); overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; background: var(--bg); color: var(--tx); padding-bottom: 120px; }
-.s-head { position: sticky; top: 0; z-index: var(--z-head); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: calc(6px + var(--safe-t)) max(12px, var(--safe-l)) 0; column-gap: 8px; } /* the sticky head is the page's only bar (the global Header is gone, L1-12): it clears the top safe area */
+.s-head { position: sticky; top: 0; z-index: var(--z-head); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; padding: calc(6px + var(--safe-t)) max(12px, var(--safe-l)) 0; column-gap: 8px; } /* the sticky head is the page's only bar (the global Header is gone, L1-12): it clears the top safe area */
+.s-head :is(.icon-btn, .menu button) { font: inherit; color: var(--tx); } /* as .top-in button does on the table */
+.s-head .menu { top: calc(100% - 4px); } /* under the head (the table's menu hangs under its top bar) */
+.s-head:has(.menu:not([hidden])) { z-index: var(--z-toast); } /* the head is a stacking context: with the menu open it goes over the save bar */
 .back { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 12px 0 6px; border: 0; border-radius: var(--r2); background: none; font-size: 15px; font-weight: 700; color: var(--tx); }
 .back svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
 .back:hover { background: var(--surf); }
@@ -32,6 +35,7 @@
 /* the way to Analytics, Strategy and the Simulator (#252): cards like the sections, each a link */
 .s-links { display: grid; gap: 12px; margin-top: 24px; }
 .s-link { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 0 16px; border: 1px solid var(--line-2); border-radius: var(--r3); background: var(--surf); color: var(--tx); font-family: var(--font-display); font-weight: 600; font-size: 19px; letter-spacing: .01em; text-decoration: none; }
+.s-link.in-sec { margin-top: 12px; min-height: 48px; font-size: 16px; } /* inside a section (Gameplay's way to the strategy settings) */
 .s-link:hover { background: var(--surf-2); }
 .s-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .s-link svg { width: 20px; height: 20px; flex: none; transform: rotate(-90deg); fill: none; stroke: var(--tx-3); stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; } /* the chevron points right */

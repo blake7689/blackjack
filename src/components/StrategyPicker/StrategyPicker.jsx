@@ -2,7 +2,7 @@ import { useBetting, useStrategies } from "../../hooks/useStrategies";
 import { APP_SETTINGS, strategyNote } from "../../utils/ruleCatalog";
 import { Radio, Row } from "../SettingsControls/Controls";
 
-// The active strategy's choice (#3), in Settings > Gameplay (its draft) and on /stats (at once). An id with no strategy shows Basic, which is what it plays.
+// The active strategy's choice (#3), on /stats > Strategy. An id with no strategy shows Basic, which is what it plays.
 export default function StrategyPicker({ value, bettingId, suggest, onPick }) {
   const matching = !useBetting().all.some((p) => p.id === bettingId); // an unknown id matches the strategy too (#252)
   const { all, custom, status } = useStrategies();

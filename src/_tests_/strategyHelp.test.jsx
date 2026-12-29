@@ -1,8 +1,10 @@
-// Strategy help end to end in jsdom (#3 phase 2): the two Gameplay controls, and the active strategy through the real GameProvider.
+// Strategy help end to end in jsdom (#3 phase 2): the settings in /stats > Strategy, and the active strategy through the real GameProvider.
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Settings from "../pages/Settings";
+import Strategy from "../pages/Stats/Strategy";
+import { HintLayer } from "../components/SettingsControls/Controls";
 import { GameProvider } from "../providers/GameProvider";
 import { PlayerContext } from "../context/PlayerContext";
 import { useGameState, useGameActions } from "../hooks/useGame";
@@ -48,17 +50,23 @@ describe("saved strategy settings", () => {
   });
 });
 
-describe("Settings > Gameplay: Strategy help and Strategy", () => {
-  const open = (game = {}) => {
-    const changeSettings = vi.fn(() => Promise.resolve());
-    const view = renderUI(<Settings />, { path: "/settings#play", game: { phase: GamePhases.PRE_DEAL, ...game }, actions: { changeSettings } });
-    return { ...view, changeSettings };
+describe("/stats > Strategy: the strategy settings", () => {
+  const noRounds = () => Promise.resolve(null);
+  const ui = <HintLayer><Strategy scope={noRounds} preset="" /></HintLayer>;
+  // Each pick saves at once; the fake applies it, and `pick` draws the page again as GameProvider's state would.
+  const open = (settings = {}, { phase = GamePhases.PRE_DEAL, wrap = (x) => x } = {}) => {
+    let view = null;
+    const changeSettings = vi.fn((patch) => { view.gameState.settings = { ...view.gameState.settings, ...patch }; return Promise.resolve(); });
+    view = renderUI(wrap(ui), { path: "/stats#strategy", game: { phase, settings: { ...initialGameState.settings, ...settings } }, actions: { changeSettings } });
+    const redraw = () => view.rerender(wrap(<HintLayer><Strategy scope={noRounds} preset="" /></HintLayer>));
+    return { ...view, changeSettings, redraw };
   };
   const group = (name) => screen.getByRole("radiogroup", { name });
   const names = (name) => within(group(name)).getAllByRole("radio").map((r) => r.textContent);
   const checked = (name) => within(group(name)).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
-  const pick = (name, option) => fireEvent.click(within(group(name)).getByRole("radio", { name: option }));
-  const save = () => fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+  const pick = (view, name, option) => { fireEvent.click(within(group(name)).getByRole("radio", { name: option })); view.redraw(); };
+  const note = (id) => document.getElementById(`nt-${id}`)?.textContent;
+  const describedIds = (el) => el.getAttribute("aria-describedby").split(" ");
 
   it("offers Off / Coach / Post Round Tips and the two built-in strategies, Off and Basic checked", () => {
     open();
@@ -67,73 +75,113 @@ describe("Settings > Gameplay: Strategy help and Strategy", () => {
     expect([checked("Strategy help"), checked("Strategy")]).toEqual([["Off"], ["Basic strategy"]]);
     expect([...document.querySelectorAll("[data-pick-help]")].map((e) => e.dataset.pickHelp)).toEqual(["off", "coach", "check"]);
     expect([...document.querySelectorAll("[data-pick-strategy]")].map((e) => e.dataset.pickStrategy)).toEqual(["basic", "basic-dev"]);
+    expect(screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent).slice(0, 3)).toEqual(["Tips", "Playing", "Betting"]);
   });
 
-  it("saves only what changed, with no new shoe asked for mid-round", async () => {
-    const { changeSettings } = open({ phase: GamePhases.PLAYER_TURN });
-    pick("Strategy help", "Coach");
-    pick("Strategy", "Basic + deviations");
-    save();
+  it("saves each pick at once, only that key, with no new shoe asked for mid-round", async () => {
+    const view = open({}, { phase: GamePhases.PLAYER_TURN });
+    pick(view, "Strategy help", "Coach");
+    pick(view, "Strategy", "Basic + deviations");
+    fireEvent.click(screen.getByRole("switch", { name: /^Bet suggestions/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /^Show odds/ }));
     await flush();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(changeSettings.mock.calls).toEqual([[{ strategyHelp: "coach", strategyId: "basic-dev" }]]);
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(view.changeSettings.mock.calls).toEqual([[{ strategyHelp: "coach" }], [{ strategyId: "basic-dev" }], [{ suggestBets: false }], [{ showOdds: true }]]);
   });
 
-  it("has Bet suggestions on, and saves it switched off (#252)", async () => {
-    const { changeSettings } = open();
-    const toggle = screen.getByRole("switch", { name: /^Bet suggestions/ });
-    expect(toggle.checked).toBe(true);
-    fireEvent.click(toggle);
-    save();
-    await flush();
-    expect(changeSettings.mock.calls).toEqual([[{ suggestBets: false }]]);
-  });
-
-  it("is a Gameplay change, not a table rule: the rules preset stays", () => {
-    open();
-    pick("Strategy help", "Post Round Tips");
-    expect(screen.getByRole("button", { name: /^Gameplay/ }).textContent).toContain("unsaved changes");
-    expect(screen.getByRole("button", { name: /^Table rules/ }).textContent).not.toContain("unsaved");
+  it("moves and picks with the arrow keys in each of its radio groups", () => {
+    const view = open({ strategyHelp: "coach" });
+    for (const name of ["Suggested move", "Strategy help", "Strategy", "Betting strategy"]) {
+      const radios = () => within(group(name)).getAllByRole("radio");
+      act(() => radios()[0].focus());
+      fireEvent.keyDown(radios()[0], { key: "ArrowRight" });
+      view.redraw();
+      expect([document.activeElement, radios()[1].getAttribute("aria-checked")], name).toEqual([radios()[1], "true"]);
+      fireEvent.keyDown(radios()[1], { key: "ArrowLeft" });
+      view.redraw();
+      expect([document.activeElement, radios()[0].getAttribute("aria-checked")], name).toEqual([radios()[0], "true"]);
+    }
   });
 
   it("checks Basic, which is what plays, for a saved one that is not in the list", () => {
-    open({ settings: { ...initialGameState.settings, strategyId: GUID } });
+    open({ strategyId: GUID });
     expect(checked("Strategy")).toEqual(["Basic strategy"]);
     expect(note("strategyId")).toBe("Always plays the same hand the same way.");
   });
 
   // #252: the chosen option's line is on the page and is part of the control's description, after the "i" text.
-  const note = (id) => document.getElementById(`nt-${id}`)?.textContent;
-  const describedIds = (el) => el.getAttribute("aria-describedby").split(" ");
-
   it.each([
     ["Off", "No tips."],
     ["Coach", "Shows the best move before you play, and a tip after each round."],
     ["Post Round Tips", "Quiet while you play, then a tip after each round."],
   ])("says under Strategy help what %s does, and describes the control with it", (option, words) => {
-    open();
-    pick("Strategy help", option);
+    const view = open();
+    pick(view, "Strategy help", option);
     expect(note("strategyHelp")).toBe(words);
     expect(describedIds(group("Strategy help"))).toEqual(["hd-strategyHelp", "nt-strategyHelp"]);
     expect(document.getElementById("nt-strategyHelp").className).toBe("note");
   });
 
   it("says under Strategy what the chosen one does, following the pick", () => {
-    open();
+    const view = open();
     expect(note("strategyId")).toBe("Always plays the same hand the same way.");
-    pick("Strategy", "Basic + deviations");
+    pick(view, "Strategy", "Basic + deviations");
     expect(note("strategyId")).toContain("Changes up to 22 plays when the count calls for it");
     expect(describedIds(group("Strategy"))).toEqual(["hd-strategyId", "nt-strategyId"]);
   });
 
   it.each([[false, "Your own chart."], [true, "Your own chart. It also makes the count plays, but squares you changed keep your move."]])("says under Strategy what a player's own does (deviations %s)", (deviations, words) => {
     const mine = { id: GUID, name: "Mine", chart: "S".repeat(340), deviations, betRamp: null };
-    renderUI(
-      <StrategiesContext.Provider value={{ all: [...Object.values(STRATEGIES), mine], custom: [mine], status: "loaded", dirty: false }}><Settings /></StrategiesContext.Provider>,
-      { path: "/settings#play", game: { phase: GamePhases.PRE_DEAL, settings: { ...initialGameState.settings, strategyId: GUID } } },
-    );
+    const context = { all: [...Object.values(STRATEGIES), mine], custom: [mine], status: "loaded", dirty: false, draft: null, writing: {}, setDraft: () => {} };
+    open({ strategyId: GUID }, { wrap: (x) => <StrategiesContext.Provider value={context}>{x}</StrategiesContext.Provider> });
     expect(checked("Strategy")).toEqual(["Mine"]);
     expect(note("strategyId")).toBe(words);
+  });
+
+  // #252: how Coach marks its move. The choice does something only with Coach: otherwise it is dimmed, still focusable, and says why.
+  const option = (name) => within(group("Suggested move")).getByRole("radio", { name });
+  const state = () => ["Underline", "Tip bar only"].map((n) => [option(n).getAttribute("aria-checked"), option(n).getAttribute("aria-disabled")]);
+  const described = () => describedIds(group("Suggested move")).map((id) => document.getElementById(id).textContent);
+  const OFF = "Only with Coach, which shows the move before you play.";
+
+  it.each([["off"], ["check"]])("with Strategy help %s both Suggested move options are aria-disabled, focusable, and neither a click nor an arrow picks one", (strategyHelp) => {
+    const view = open({ strategyHelp });
+    expect(state()).toEqual([["true", "true"], ["false", "true"]]);
+    expect(described()).toEqual(["How Coach marks the suggested move", OFF]);
+    for (const name of ["Underline", "Tip bar only"]) {
+      expect(option(name).disabled).toBe(false); // focusable: never the disabled attribute
+      expect(option(name).getAttribute("tabindex")).not.toBe("-1");
+    }
+    act(() => option("Underline").focus());
+    fireEvent.keyDown(option("Underline"), { key: "ArrowRight" });
+    expect(document.activeElement).toBe(option("Tip bar only"));
+    fireEvent.click(option("Tip bar only"));
+    expect(state()).toEqual([["true", "true"], ["false", "true"]]);
+    expect(view.changeSettings).not.toHaveBeenCalled();
+  });
+
+  it("with Coach the Suggested move can be picked, and the line under it follows", () => {
+    const view = open({ strategyHelp: "coach" });
+    expect(state()).toEqual([["true", null], ["false", null]]);
+    expect(described()[1]).toBe("A thin line under the button.");
+    pick(view, "Suggested move", "Tip bar only");
+    expect(state()).toEqual([["false", null], ["true", null]]);
+    expect(described()[1]).toBe("Nothing on the buttons; the tip bar says it.");
+    pick(view, "Strategy help", "Off");
+    expect(state()).toEqual([["false", "true"], ["true", "true"]]); // the choice is kept while dimmed
+    expect(described()[1]).toBe(OFF);
+  });
+
+  it("is not in Settings any more: Gameplay has one link there, which a dirty draft guards", () => {
+    renderUI(<Settings />, { path: "/settings#play", game: { phase: GamePhases.PRE_DEAL } });
+    for (const name of ["Strategy help", "Suggested move", "Strategy", "Betting strategy"]) expect(screen.queryByRole("radiogroup", { name })).toBeNull();
+    for (const name of [/^Bet suggestions/, /^Show odds/]) expect(screen.queryByRole("switch", { name })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: /^Show hand totals/ }));
+    fireEvent.click(screen.getByRole("link", { name: "Strategy settings" }));
+    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(screen.getByTestId("location").textContent).toBe("/stats#strategy");
   });
 });
 

@@ -135,9 +135,18 @@ describe("the form", () => {
     await view({ game: { settings: { ...initialGameState.settings, strategyId: "basic-dev" } } });
     expect(field("Strategy").value).toBe("basic-dev");
     expect(screen.queryByLabelText("Bet")).toBeNull();
+    expect(field("Betting strategy").value).toBe("count"); // its ramp bets as Count spread does
+    expect(screen.getByText("Bets follow the betting strategy.")).toBeTruthy();
+    await click("Run");
+    expect(worker().sent[0].params).toMatchObject({ bet: 10, strategy: { betRamp: null, deviations: true }, betting: { name: "Count spread", unit: 25, maxBet: 200, count: "1,1,2,4,8" } });
+  });
+
+  it("says a player's own bet ramp sets the bets, and sends it", async () => {
+    const own = { ...MINE, betRamp: "25:1,1,2,4,8" };
+    await view({ strategies: [...Object.values(STRATEGIES), own], game: { settings: { ...initialGameState.settings, strategyId: own.id } } });
     expect(screen.getByText("Bets follow the strategy's bet ramp.")).toBeTruthy();
     await click("Run");
-    expect(worker().sent[0].params).toMatchObject({ bet: 10, strategy: { betRamp: "25:1,1,2,4,8", deviations: true } });
+    expect(worker().sent[0].params).toMatchObject({ strategy: { betRamp: "25:1,1,2,4,8" } });
   });
 
   it("shows basic strategy for a strategy setting that is no longer there", async () => {

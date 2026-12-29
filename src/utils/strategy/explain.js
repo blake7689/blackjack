@@ -76,7 +76,7 @@ const NEARLY_OFFER = { insurance: ["taking insurance", "saying no"], evenMoney: 
 export function closeNote(other, pick, offer) {
   const doing = (move) => (offer ? NEARLY_OFFER[offer][move === "decline" ? 1 : 0] : NEARLY[move]);
   const kept = doing(pick);
-  return `Nearly even: ${doing(other)} does about as well on average. ${kept[0].toUpperCase()}${kept.slice(1)} is still the suggestion.`;
+  return `Nearly even odds: ${doing(other)} does about as well on average. ${kept[0].toUpperCase()}${kept.slice(1)} is still the suggestion.`;
 }
 
 // Another move wins more often than `mine`. Each is { name, win, ev, approx? }: `ev` its average return, which settles the ending.

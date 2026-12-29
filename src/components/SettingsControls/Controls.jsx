@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import TableMenu from "../TopBar/TableMenu";
 import { selectArrows } from "./radioArrows";
 import "./SettingsControls.css";
 
@@ -74,10 +75,12 @@ export function HintLayer({ className, children }) {
   );
 }
 
-// The sticky head of Settings and Analytics: back to the table, the page's name, then whatever the page adds. //
-export function PageHead({ title, onBack, children }) {
+// The sticky head of Settings and Analytics: the table's menu (`felt` / `onFelt`: TableMenu), back to the table, the page's name, then whatever
+// the page adds. //
+export function PageHead({ title, onBack, felt, onFelt, children }) {
   return (
     <header className="s-head">
+      <TableMenu felt={felt} onFelt={onFelt} />
       <button type="button" className="back" onClick={onBack}><svg aria-hidden="true" focusable="false"><use href="#i-back" /></svg><span>Table</span></button>
       <h1 className="s-title">{title}</h1>
       {children}

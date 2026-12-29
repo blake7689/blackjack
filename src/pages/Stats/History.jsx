@@ -7,7 +7,7 @@ import { decisionText, groupByShoe, insuranceNet, netOf, NOT_KEPT, readDetail, R
 import "../../components/Playerhand/PlayerHand.css"; // the table's result tags (.tag)
 import Loadable from "./Loadable";
 
-const PAGE = 50;
+const PAGE = 10; // short, so a phone reaches the next section without a long scroll
 
 function Tag({ result }) {
   const tag = RESULT_TAGS.get(result);

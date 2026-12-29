@@ -1081,18 +1081,6 @@ describe("picking a custom strategy", () => {
     expect(error()).toBe("");
   });
 
-  it("in Settings is part of the draft, sent by Save changes", async () => {
-    server.list = ok([rec(1, "Alpha")]);
-    const ctx = await mount({ path: "/settings#play" });
-    fireEvent.click(radio("Alpha"));
-    await flush();
-    expect(picked()).toEqual(["Alpha"]);
-    expect(settingsSaves()).toEqual([]);
-    await press("Save changes");
-    expect(settingsSaves()).toEqual([expect.objectContaining({ strategyId: ID(1) })]);
-    expect(ctx.state.strategy.id).toBe(ID(1));
-  });
-
   it("says when the choice could not be saved, and clears it on the next pick", async () => {
     server.saveSettings = offline;
     await mount();

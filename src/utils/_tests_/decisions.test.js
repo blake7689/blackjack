@@ -168,7 +168,7 @@ describe("session accuracy", () => {
   const miss = () => playToSettle(dealt(["10", "10", "6", "7"], { rules: { surrender: "none" } }));
 
   it("adds the round's graded choices at the settle, whatever the help mode", () => {
-    expect(initialGameState.session).toEqual({ decisions: 0, misses: 0, rounds: 0, net: 0, wins: 0, losses: 0 });
+    expect(initialGameState.session).toEqual({ decisions: 0, misses: 0, rounds: 0, net: 0, wins: 0, losses: 0, blackjacks: 0, dealerBlackjacks: 0, beats: 0, streak: 0 });
     const s = miss();
     expect(s.settings.strategyHelp).toBe("off");
     expect(s.session).toMatchObject({ decisions: 1, misses: 1 });

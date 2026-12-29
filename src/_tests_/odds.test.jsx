@@ -6,7 +6,7 @@ import { screen, fireEvent, act, render, waitFor } from "@testing-library/react"
 import GameBoard from "../components/GameBoard/GameBoard";
 import Dock from "../components/Dock/Dock";
 import TipLine from "../components/TipLine/TipLine";
-import Settings from "../pages/Settings";
+import Strategy from "../pages/Stats/Strategy";
 import Stats from "../pages/Stats/Stats";
 import { renderUI, finishAnimations } from "./testUtils";
 import { gameReducer, initialGameState } from "../utils/gameReducer";
@@ -240,33 +240,24 @@ describe("the tip line's figures", () => {
   });
 });
 
-describe("Settings > Gameplay: Show odds", () => {
-  const open = () => {
-    const view = renderUI(<Settings />, { path: "/settings#play", game: { phase: GamePhases.PRE_DEAL }, player: { player: { ...me, email: "t@example.com", firstName: "T", lastName: "E" } } });
-    return view;
-  };
+describe("/stats > Strategy: Show odds", () => {
+  const noRounds = () => Promise.resolve(null);
+  const open = (phase = GamePhases.PRE_DEAL) => renderUI(<Strategy scope={noRounds} preset="" />, { game: { phase } });
 
-  it("is off by default, saves only that key, and asks for no new shoe even mid-round", async () => {
-    const view = renderUI(<Settings />, { path: "/settings#play", game: { phase: GamePhases.PLAYER_TURN } });
+  it("is off by default, saves only that key at once, even mid-round", () => {
+    const view = open(GamePhases.PLAYER_TURN);
     const toggle = screen.getByRole("switch", { name: /^Show odds/ });
     expect(toggle.checked).toBe(false);
     // the "i" text, then the line that says what the chosen state does (#252)
     const described = () => toggle.getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id).textContent);
     expect(described()).toEqual(["Each move's chance of winning", "No figures on the moves."]);
     fireEvent.click(toggle);
-    expect(described()).toEqual(["Each move's chance of winning", "Each move shows your chance of winning. A push (tie) is not a win. Split is per hand."]);
-    expect(document.getElementById("nt-showOdds").className).toBe("note");
-    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
     expect(view.gameActions.changeSettings).toHaveBeenCalledWith({ showOdds: true });
     expect(screen.queryByRole("dialog")).toBeNull();
-  });
-
-  it("does not count as a table rule", async () => {
-    open();
-    const rules = () => screen.getByRole("button", { name: /^Table rules/ }).textContent;
-    const before = rules();
-    fireEvent.click(screen.getByRole("switch", { name: /^Show odds/ }));
-    expect(rules()).toBe(before);
+    Object.assign(view.gameState, { settings: { ...view.gameState.settings, showOdds: true } });
+    view.rerender(<Strategy scope={noRounds} preset="" />);
+    expect(described()).toEqual(["Each move's chance of winning", "Each move shows your chance of winning. A push (tie) is not a win. Split is per hand."]);
+    expect(document.getElementById("nt-showOdds").className).toBe("note");
   });
 });
 

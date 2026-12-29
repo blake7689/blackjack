@@ -179,14 +179,7 @@ test('the betting choice says whose own bets it is; a 40-character name fits at 
     expect(box.x + box.width).toBeLessThanOrEqual(320);
     expect(await locator.evaluate((el) => el.scrollWidth - el.clientWidth), 'text cut').toBeLessThanOrEqual(1);
   };
-  await btn(page, 'Settings').click();
-  await section(page, 'Gameplay').click();
   const own = picker(page).getByRole('radio', { name: `${name}'s own bets` });
-  await expect(own).toHaveAttribute('aria-checked', 'true');
-  await fits(own);
-  expect(await sideways()).toBeLessThanOrEqual(0);
-
-  await btn(page, 'Table').click();
   await analytics(page, 'Strategy');
   await expect(own).toHaveAttribute('aria-checked', 'true');
   await fits(own);
@@ -200,8 +193,10 @@ test('the betting choice says whose own bets it is; a 40-character name fits at 
   expect(box.x + box.width).toBeLessThanOrEqual(320);
   expect(await sideways()).toBeLessThanOrEqual(0);
 
+  // Basic + deviations has no entry of its own: its ramp is Count spread
   await page.getByLabel('Strategy', { exact: true }).and(page.locator('select')).selectOption('basic-dev');
-  await expect(select.locator('option').first()).toHaveText("Basic + deviations' own bets");
+  await expect(select).toHaveValue('count');
+  await expect(select.locator('option', { hasText: 'own bets' })).toHaveCount(0);
   await page.getByLabel('Strategy', { exact: true }).and(page.locator('select')).selectOption('basic');
   await expect(select.locator('option').first()).toHaveText('None');
 });

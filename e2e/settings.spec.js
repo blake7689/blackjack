@@ -343,9 +343,6 @@ test('every setting has its "i" hint, wired as the control\'s description (#84)'
   await openSettings(page, 'Gameplay');
   await expect(page.getByRole('slider', { name: 'Game speed' })).toHaveAccessibleDescription('How fast cards are dealt and turns move');
   await expect(page.getByRole('switch', { name: /^Show hand totals/ })).toHaveAccessibleDescription("Your and the dealer's hand totals");
-  // #252: the chosen option's line is part of the description, after the "i" text
-  await expect(page.getByRole('switch', { name: /^Show odds/ })).toHaveAccessibleDescription("Each move's chance of winning No figures on the moves.");
-  await expect(page.getByRole('radiogroup', { name: 'Strategy help' })).toHaveAccessibleDescription('Help choosing your moves No tips.');
   const mark = page.locator('.hint-i[data-for="hd-showTotals"]');
   await mark.click();
   await expect(page.locator('.hint-tip')).toHaveText("Your and the dealer's hand totals");
@@ -421,19 +418,18 @@ test('on a phone the page does not scroll sideways and every control is at least
     const [docScroll, docClient, screenScroll, screenClient] = await overflow();
     expect(docScroll, `${name}: page`).toBeLessThanOrEqual(docClient);
     expect(screenScroll, `${name}: settings`).toBeLessThanOrEqual(screenClient);
-    const controls = await tooSmall(page.locator('.settings-screen .sec-b:not([hidden]) :is([data-rule], .sw, .pdd-b, .cp, .fs, .ac, [data-pick-mode], [data-pick-messages], [data-pick-currency], [data-pick-hint], .btn, input:not([type=checkbox]):not([type=range]))'));
+    const controls = await tooSmall(page.locator('.settings-screen .sec-b:not([hidden]) :is([data-rule], .sw, .pdd-b, .cp, .fs, .ac, [data-pick-mode], [data-pick-messages], [data-pick-currency], .btn, input:not([type=checkbox]):not([type=range]))'));
     expect(controls.found, `${name}: controls under 44px`).toEqual([]);
     if (name === 'Table rules') expect(controls.count).toBeGreaterThan(30);
     if (name === 'Sound & haptics') expect((await page.getByRole('slider', { name: 'Volume' }).boundingBox()).height, 'Volume slider height').toBeGreaterThanOrEqual(44); // ranges are not in the selector above
-    if (name === 'Gameplay') { // #252: the line under each of the five choices shows on a phone too
-      for (const id of ['tableMessages', 'strategyHelp', 'moveHint', 'strategyId', 'showOdds']) {
-        const note = page.locator(`#nt-${id}`);
-        await note.scrollIntoViewIfNeeded();
-        await expect(note, id).toBeInViewport({ ratio: 1 });
-      }
+    if (name === 'Gameplay') { // #252: the line under the choice shows on a phone too, and the way to the strategy settings is a full target
+      const note = page.locator('#nt-tableMessages');
+      await note.scrollIntoViewIfNeeded();
+      await expect(note).toBeInViewport({ ratio: 1 });
+      expect((await page.getByRole('link', { name: 'Strategy settings' }).boundingBox()).height).toBeGreaterThanOrEqual(44);
     }
   }
-  const links = await tooSmall(page.locator('.s-link')); // #252
+  const links = await tooSmall(page.locator('.s-links .s-link')); // #252
   expect(links).toEqual({ count: 3, found: [] });
   await section(page, 'Table rules').click();
   await preset(page).click();

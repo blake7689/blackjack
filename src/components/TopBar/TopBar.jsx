@@ -1,16 +1,14 @@
-import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
-import { useLocation } from "react-router-dom";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import Wordmark from "../Wordmark/Wordmark";
 import TopUpPrompt from "../TopUpPrompt/TopUpPrompt";
+import TableMenu, { Icon } from "./TableMenu";
 import { usePlayer } from "../../hooks/usePlayer";
-import { useGameState, useGameActions } from "../../hooks/useGame";
+import { useGameState } from "../../hooks/useGame";
 import { useLanded } from "../../hooks/useLanded";
 import { useNavActions } from "../../hooks/useNavActions";
 import { cardsRemaining, shownTrueCount } from "../../utils/cards";
 import { reducedMotion } from "../../utils/cardAnimation";
 import { money, signed } from "../../utils/money";
-import { FELTS } from "../../utils/theme";
-import { selectArrows } from "../SettingsControls/radioArrows";
 import "./TopBar.css";
 
 const TAPS = 7;
@@ -41,8 +39,6 @@ function useCountUp(credits) {
   }, [credits]);
   return shown;
 }
-
-const Icon = ({ id }) => <svg aria-hidden="true" focusable="false"><use href={`#${id}`} /></svg>;
 
 // The balance, centred on the bar. It is also the hidden top-up's tap target (#90): 7 taps within 3 s open the code prompt while `tapEnabled`
 // (set by GameBoard: idle, signed in, low). Nothing about that is in the page before then: plain text, no role, tabindex or aria on it. The
@@ -107,60 +103,19 @@ function Count() {
 }
 
 // The table's top bar (#81, DESIGN section 5): one quiet row in three columns with equal outer ones, so the balance sits on the bar's centre.
-// Left: the menu (Home, Table rules, Analytics, Settings, felt swatches, Log out) and the wordmark. Right: the count and Settings. //
+// Left: the menu (TableMenu) and the wordmark. Right: the count and Settings. //
 export default function TopBar({ tapEnabled = false, onRules }) {
   const { player } = usePlayer();
   const { settings } = useGameState();
-  const { changeSettings } = useGameActions();
-  const { goHome, goSettings, goStats, logOut, confirm } = useNavActions();
-  const loc = useLocation();
-  const [open, setOpen] = useState(false);
-  const menuId = useId();
-  const feltLabel = useId();
-  const barRef = useRef(null);
-  const menuBtnRef = useRef(null);
-
-  useEffect(() => setOpen(false), [loc.pathname]);
-  useEffect(() => {
-    if (!open) return;
-    const onPointer = (e) => { if (!barRef.current.querySelector(".bar-l").contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === "Escape") { setOpen(false); menuBtnRef.current.focus(); } };
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
-
-  const pick = (action) => () => { setOpen(false); menuBtnRef.current.focus(); action(); }; // the menu is closing: any dialog it opens gives focus back to the menu button, not to a hidden item
-  const setFelt = (feltTheme) => () => { changeSettings({ feltTheme }).catch(() => {}); }; // a failed save keeps the felt the player picked
+  const { goSettings } = useNavActions();
 
   return (
-    <header className="top" ref={barRef}>
-      {confirm}
+    <header className="top">
       <div className="top-in">
         <div className="bar-l">
-          <button ref={menuBtnRef} type="button" className="icon-btn menu-btn" aria-label="Menu" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen((v) => !v)}>
-            <Icon id="i-menu" />
-          </button>
+          <TableMenu onRules={onRules} />
           <Wordmark className="wm top-wm" />
           <span className="sr-only">Blakejack</span>
-          <nav id={menuId} className="menu" aria-label="Menu" hidden={!open}>
-            <button type="button" className="menu-i" onClick={pick(goHome)}><Icon id="i-back" />Home</button>
-            <button type="button" className="menu-i" onClick={pick(onRules)}><Icon id="i-rules" />Table rules</button>
-            <button type="button" className="menu-i" onClick={pick(goStats)}><Icon id="i-chart" />Analytics</button>
-            <button type="button" className="menu-i" onClick={pick(() => goSettings())}><Icon id="i-settings" />Settings</button>
-            <hr />
-            <p className="menu-h" id={feltLabel}>Felt</p>
-            <div className="felts" role="radiogroup" aria-labelledby={feltLabel} onKeyDown={selectArrows}>
-              {FELTS.map(([key, name]) => (
-                <button key={key} type="button" className="fs" role="radio" aria-checked={settings.feltTheme === key} aria-label={name} data-felt={key} onClick={setFelt(key)}><i /></button>
-              ))}
-            </div>
-            <hr />
-            <button type="button" className="menu-i" onClick={pick(logOut)}><Icon id="i-logout" />Log out</button>
-          </nav>
         </div>
         <Balance player={player} tapEnabled={tapEnabled} />
         <div className="top-r">

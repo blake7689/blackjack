@@ -15,6 +15,16 @@ export const PRESETS = [
   preset("1326", "1-3-2-6", 150, "1,3,2,6", "next", "first", "first"),
 ];
 
+// The built-in deviations' own ramp bets exactly as this preset does, so it has no entry of its own: the preset is shown as the choice.
+const SAME_AS = { "basic-dev": "count" };
+
+// The betting choices with this strategy, and the one that `value` (the bettingId setting) stands for. An id with no plan is "strategy".
+export function bettingChoices(strategy, plans, value) {
+  const same = SAME_AS[strategy.id];
+  const options = same ? plans : [matchOf(strategy), ...plans];
+  return { options, chosen: options.find((p) => p.id === value) ?? options.find((p) => p.id === (same ?? "strategy")) };
+}
+
 export const STEP_MOVES = ["first", "next", "back", "stay"];
 export const END_MOVES = ["first", "stay"];
 const STEPS = /^[1-9]\d{0,2}(,[1-9]\d{0,2}){0,9}$/;

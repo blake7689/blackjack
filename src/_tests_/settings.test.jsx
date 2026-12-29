@@ -91,16 +91,6 @@ describe("Settings: arrow keys in the radio groups", () => {
     }
   }, 20_000); // walks every group on the page: about 2 s alone, over the default 5 s under coverage on a busy machine
 
-  it("moves to a dimmed option without picking it", () => {
-    open(withSettings({ strategyHelp: "off", moveHint: "underline" }));
-    show("Gameplay");
-    const [underline, tipbar] = within(screen.getByRole("radiogroup", { name: "Suggested move" })).getAllByRole("radio");
-    act(() => underline.focus());
-    fireEvent.keyDown(underline, { key: "ArrowRight" });
-    expect(document.activeElement).toBe(tipbar);
-    expect([underline.getAttribute("aria-checked"), tipbar.getAttribute("aria-checked")]).toEqual(["true", "false"]);
-    expect(bar()).toBeNull(); // nothing changed
-  });
 });
 
 describe("Settings: the page", () => {
@@ -1748,7 +1738,7 @@ describe("Settings: hints", () => {
   });
 });
 
-// #252: the chosen option of Table messages and Show odds has a line under it (Strategy help and Strategy: strategyHelp.test.jsx).
+// #252: the chosen option of Table messages has a line under it (the strategy settings: strategyHelp.test.jsx).
 describe("Settings: what the chosen option does", () => {
   it.each([
     ["All", "Every message, as it happens"],
@@ -1765,14 +1755,6 @@ describe("Settings: what the chosen option does", () => {
     expect(line.closest(".sr-only")).toBeNull(); // on the page for everyone
   });
 
-  it("under Show odds, follows the draft", () => {
-    open(withSettings({ showOdds: true }));
-    show("Gameplay");
-    const toggle = screen.getByRole("switch", { name: /^Show odds/ });
-    expect(described(toggle)[1]).toBe("Each move shows your chance of winning. A push (tie) is not a win. Split is per hand.");
-    fireEvent.click(toggle);
-    expect(document.getElementById("nt-showOdds").textContent).toBe("No figures on the moves.");
-  });
 });
 
 // #252: the way from Settings to the three parts of /stats; unsaved changes ask first.
@@ -1925,47 +1907,3 @@ describe("Settings: a save while the saved settings have not loaded (#196)", () 
   });
 });
 
-// #252: how Coach marks its move. The choice does something only with Coach: otherwise it is dimmed, still focusable, and says why.
-describe("Settings: Suggested move", () => {
-  const group = () => screen.getByRole("radiogroup", { name: "Suggested move" });
-  const option = (name) => within(group()).getByRole("radio", { name });
-  const state = () => ["Underline", "Tip bar only"].map((n) => [option(n).getAttribute("aria-checked"), option(n).getAttribute("aria-disabled")]);
-  const OFF = "Only with Coach, which shows the move before you play.";
-  const at = (values) => {
-    const view = open(withSettings(values));
-    show("Gameplay");
-    return view;
-  };
-
-  it.each([["off"], ["check"]])("with Strategy help %s both options are aria-disabled, focusable, and a click changes nothing", (strategyHelp) => {
-    at({ strategyHelp });
-    expect(state()).toEqual([["true", "true"], ["false", "true"]]);
-    expect(described(group())).toEqual(["How Coach marks the suggested move", OFF]);
-    for (const name of ["Underline", "Tip bar only"]) {
-      expect(option(name).disabled).toBe(false); // focusable: never the disabled attribute
-      expect(option(name).getAttribute("tabindex")).not.toBe("-1");
-    }
-    option("Tip bar only").focus();
-    expect(document.activeElement).toBe(option("Tip bar only"));
-    fireEvent.click(option("Tip bar only"));
-    expect(state()).toEqual([["true", "true"], ["false", "true"]]);
-  });
-
-  it("with Coach it can be picked, and the line under it follows", () => {
-    at({ strategyHelp: "coach" });
-    expect(state()).toEqual([["true", null], ["false", null]]);
-    expect(described(group())[1]).toBe("A thin line under the button.");
-    fireEvent.click(option("Tip bar only"));
-    expect(state()).toEqual([["false", null], ["true", null]]);
-    expect(described(group())[1]).toBe("Nothing on the buttons; the tip bar says it.");
-  });
-
-  it("follows the Strategy help draft, keeping the choice while dimmed", () => {
-    at({ strategyHelp: "coach", moveHint: "tipbar" });
-    fireEvent.click(radio("Strategy help", "Off"));
-    expect(state()).toEqual([["false", "true"], ["true", "true"]]);
-    expect(described(group())[1]).toBe(OFF);
-    fireEvent.click(radio("Strategy help", "Coach"));
-    expect(state()).toEqual([["false", null], ["true", null]]);
-  });
-});

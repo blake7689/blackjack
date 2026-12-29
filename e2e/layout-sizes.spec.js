@@ -26,7 +26,7 @@ const LONGEST = {
   check: 'A win! Even so, from count +10, stand on soft 19 against an ace if no surrender.',
   coach: 'Spot 3, hand 12: Double', // a split hand's tip names the hand (#252)
 };
-const LABEL = 'Nearly even'; // surrender is the move, so it can't also be one you can't make
+const LABEL = 'Nearly even odds'; // surrender is the move, so it can't also be one you can't make
 // Known, accepted findings. Each is matched by its kind, its sizes and the text of the offender; keep this list minimal, one line of reason each.
 // A waiver that matches nothing in a run is not an error (the finding may be fixed); delete it then.
 const WAIVERS = [
@@ -309,7 +309,7 @@ async function noSideways(page, size, step) {
   expect.soft(spilling, `${size}, ${step}: figures spilling out of their tile`).toEqual([]);
 }
 
-// Analytics (#15), with stored rounds that stress it: seven figure amounts, a twelve hand round, 60 rounds (Load more). Every size, rounds tip line off.
+// Analytics (#15), with stored rounds that stress it: seven figure amounts, a twelve hand round, 14 rounds (Load more). Every size, rounds tip line off.
 for (const [w, h] of SIZES) {
   const size = `${w}x${h}`;
   test.describe(`analytics at ${size} (#15)`, () => {
@@ -317,7 +317,7 @@ for (const [w, h] of SIZES) {
     test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
 
     test('the three sections, their charts, tables and an open round', async ({ page, hasTouch }) => {
-      await start(page, 'play', 'off', {}, { rounds: sampleRounds(60) });
+      await start(page, 'play', 'off', {}, { rounds: sampleRounds(14) });
       await btn(page, 'Menu').click();
       await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
       await expect(page.getByRole('heading', { name: 'Analytics', level: 1 })).toBeVisible();
@@ -356,13 +356,13 @@ for (const [w, h] of SIZES) {
       await step('A2 overview, tables open');
 
       await openSection('History');
-      await expect(page.locator('.rnd')).toHaveCount(50);
+      await expect(page.locator('.rnd')).toHaveCount(10);
       await step('A3 history');
       await page.locator('.rnd-h').nth(1).click(); // three spots, twelve hands
       await expect(page.locator('.rnd-hand')).toHaveCount(12);
       await step('A4 history, a round open');
       await page.getByRole('button', { name: 'Load more' }).click();
-      await expect(page.locator('.rnd')).toHaveCount(60);
+      await expect(page.locator('.rnd')).toHaveCount(14);
       await step('A5 history, all loaded');
 
       await openSection('Strategy');
@@ -484,12 +484,11 @@ for (const [w, h] of SIZES) {
       await audit(page, size, 'E1b the longest line after a round');
 
       const step = async (name) => { await audit(page, size, name, 'settings'); await noSideways(page, size, name); };
-      await btn(page, 'Settings').click();
-      await page.getByRole('button', { name: SECTIONS.play }).click();
+      await btn(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Strategy' }).click();
       await expect(page.locator('[data-pick-strategy]')).toHaveCount(22);
-      await step('E2 Settings, the picker with 22 strategies');
-      await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
-      await btn(page, 'Save changes').click();
+      await step('E2 /stats, the picker with 22 strategies');
+      await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click(); // saved at once
       await btn(page, 'Table').click();
       await btn(page, 'Next hand').click();
       // the ramp asks for $99,899,001: the line suggests the balance instead (#250). Then the widest line it could write, put in as it stands.
@@ -632,15 +631,10 @@ for (const [w, h] of SIZES) {
         await step(name);
       };
 
-      await btn(page, 'Settings').click();
-      await page.getByRole('button', { name: SECTIONS.play }).click();
-      await expect(page.locator('[data-pick-betting]')).toHaveCount(26); // Match, five presets, 20 saved
-      await step('B1 Settings, the betting picker with 20 saved');
-      await btn(page, 'Table').click();
-
       await btn(page, 'Menu').click();
-      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
-      await page.getByRole('button', { name: /^Strategy/ }).click();
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Strategy' }).click();
+      await expect(page.locator('[data-pick-betting]')).toHaveCount(26); // Match, five presets, 20 saved
+      await step('B1 /stats, the betting picker with 20 saved');
       await expect(page.locator('[data-betting]')).toHaveCount(20);
       await step('B2 the list of 20');
       await page.locator('[data-betting] button').first().click();

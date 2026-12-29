@@ -78,6 +78,24 @@ describe("/stats", () => {
     expect(requests).toEqual([]);
   });
 
+  it("has the Settings button in its head, as the table does", async () => {
+    await view();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByTestId("location").textContent).toBe("/settings");
+  });
+
+  it("opens Strategy from the menu again after it was closed, though the address already names it", async () => {
+    await view({ path: "/stats#strategy" });
+    for (let i = 0; i < 2; i++) {
+      expect(head("Strategy").getAttribute("aria-expanded")).toBe("true");
+      await open("Strategy"); // closes it
+      expect(head("Strategy").getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Strategy" }));
+      await flush();
+    }
+  });
+
   it("arrives with the three sections closed, fetches nothing, and Table goes back to the game", async () => {
     await view();
     expect(screen.getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
@@ -302,7 +320,7 @@ describe("the Session range", () => {
     await session();
     await open("History");
     expect(shown()).toBe(2);
-    expect(requests.map((r) => r.params)).toEqual([{ limit: "100" }, { from: START, limit: "50" }]);
+    expect(requests.map((r) => r.params)).toEqual([{ limit: "100" }, { from: START, limit: "10" }]);
   });
 
   it("is empty in every section before this sign-in's first round, which the next load shows", async () => {
@@ -333,7 +351,7 @@ describe("the Session range", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await flush();
     expect(lookups().map((r) => r.params.before)).toEqual([undefined, "8", "5", "4"]);
-    expect(requests.filter((r) => r.params.from).map((r) => r.params)).toEqual([{ from: START, limit: "50" }, { from: START, limit: "50", before: "9" }]);
+    expect(requests.filter((r) => r.params.from).map((r) => r.params)).toEqual([{ from: START, limit: "10" }, { from: START, limit: "10", before: "9" }]);
   });
 
   it("a failed lookup is the section's error, and Try again loads it", async () => {
@@ -364,7 +382,7 @@ describe("History", () => {
       row(1, { stake: 10, payout: 20 }),
     ]);
     await show();
-    expect(requests[0].params).toEqual({ limit: "50" });
+    expect(requests[0].params).toEqual({ limit: "10" });
     expect(groups()).toHaveLength(2);
     expect(summary(groups()[0])).toEqual(["1 round", "+$15", "Europe", "1 deck"]);
     expect(summary(groups()[1])).toEqual(["3 rounds", "$0", "Vegas, Atlantic City", "6 decks"]);
@@ -449,7 +467,7 @@ describe("History", () => {
     expect(more().getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(more()); // one request at a time
     await flush();
-    expect(requests.map((r) => r.params)).toEqual([{ limit: "50", before: "4" }]);
+    expect(requests.map((r) => r.params)).toEqual([{ limit: "10", before: "4" }]);
     await act(async () => { next.resolve(page([row(3), row(2, { shoeId: "c" })])); });
     await flush();
     expect(groups().map((g) => rounds(g).length)).toEqual([1, 2, 1]);
@@ -502,32 +520,36 @@ describe("History with no limit (#252)", () => {
     expect(box().querySelectorAll(".rnd")).toHaveLength(1);
   });
 
-  it("reaches every one of 1,120 stored rounds, 50 at a time, each shoe in one group", { timeout: 60_000 }, async () => {
+  it("reaches every one of 1,120 stored rounds, 10 at a time, each shoe in one group", { timeout: 60_000 }, async () => {
     server.list = serve(1120);
     await show();
-    expect(shown().textContent).toBe("50 rounds loaded");
+    expect(shown().textContent).toBe("10 rounds loaded");
     expect(shown().getAttribute("aria-live")).toBe("polite");
-    for (let loads = 0; more(); loads++) {
-      expect(loads).toBeLessThan(30);
-      await load();
+    // not by role: asking that 111 times over a thousand rows takes longer than the test's limit
+    const next = () => [...document.querySelectorAll(".rnd-box button:not(.rnd-h)")].find((b) => b.textContent === "Load more");
+    for (let loads = 0; next(); loads++) {
+      expect(loads).toBeLessThan(120);
+      fireEvent.click(next());
+      await flush();
     }
+    expect(more()).toBeNull();
     expect(ids()).toEqual(Array.from({ length: 1120 }, (_, i) => 1120 - i));
     expect(shown().textContent).toBe("All 1120 rounds loaded");
     expect(document.querySelectorAll(".shoe-grp")).toHaveLength(160); // no shoe split in two by a page boundary
     expect([...document.querySelectorAll(".shoe-sum > span:first-child")].every((s) => s.textContent === "7 rounds")).toBe(true);
     expect(screen.queryByText("so far (more of this shoe may follow)")).toBeNull();
-    expect(requests.map((r) => r.params.before)).toEqual([undefined, ...Array.from({ length: 22 }, (_, i) => String(1071 - 50 * i))]);
+    expect(requests.map((r) => r.params.before)).toEqual([undefined, ...Array.from({ length: 111 }, (_, i) => String(1111 - 10 * i))]);
   });
 
   it("moves the focus to the first round added while Load more still has it, also when the button goes", async () => {
-    server.list = serve(130);
+    server.list = serve(25);
     await show();
     act(() => more().focus());
     await load();
-    expect(document.activeElement.dataset.round).toBe("80");
+    expect(document.activeElement.dataset.round).toBe("15");
     act(() => more().focus());
     await load();
-    expect([more(), document.activeElement.dataset.round]).toEqual([null, "30"]);
+    expect([more(), document.activeElement.dataset.round]).toEqual([null, "5"]);
   });
 
   it("leaves the focus where the player took it while the page was on its way", async () => {
@@ -565,13 +587,13 @@ describe("History with no limit (#252)", () => {
     expect(screen.getByRole("alert").textContent).toBe(message);
     expect(box().contains(screen.getByRole("alert"))).toBe(true);
     expect(ids()).toEqual(before);
-    expect(shown().textContent).toBe("50 rounds loaded");
+    expect(shown().textContent).toBe("10 rounds loaded");
     expect([document.activeElement, more().getAttribute("aria-disabled")]).toEqual([more(), "false"]);
     refuse(null);
     await load();
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(ids()).toHaveLength(100);
-    expect(document.activeElement.dataset.round).toBe("70");
+    expect(ids()).toHaveLength(20);
+    expect(document.activeElement.dataset.round).toBe("110");
   });
 });
 

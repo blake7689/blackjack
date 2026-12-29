@@ -9,7 +9,7 @@ import { useSections } from "../hooks/useSections";
 import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
-import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, MOVE_HINTS, MOVE_HINTS_OFF, STRATEGY_HELP, CURRENCIES, oddsNote, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
+import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, CURRENCIES, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { rulePresetOf } from "../utils/rulePresets";
 import { houseEdge, formatEdge } from "../utils/houseEdge";
 import { SPEED_STOPS, posToMs, msToPos, speedName, speedText } from "../utils/gameSpeed";
@@ -21,8 +21,6 @@ import { parseChipValues, formatChipValues } from "../utils/chips";
 import { money, symbolOf } from "../utils/money";
 import { Chip } from "../components/Chip/Chip";
 import RulesSection from "../components/RulesSection/RulesSection";
-import BettingPicker from "../components/StrategyPicker/BettingPicker";
-import StrategyPicker from "../components/StrategyPicker/StrategyPicker";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
 import { HintLayer, PageHead, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
 import "./pages.css";
@@ -38,7 +36,7 @@ const PROFILE = ["userName", "email", "firstName", "lastName"];
 const IDENTITY = ["userName", "email"]; // changing one needs the current password
 const WRONG_PASSWORD = "Incorrect password."; // the API's words, for a wrong password and a lockout alike
 const PROFILE_FIELDS = { userName: ["Username", "username"], email: ["Email", "email"], firstName: ["First name", "given-name"], lastName: ["Last name", "family-name"] };
-const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints", "strategyHelp", "moveHint", "strategyId", "bettingId", "suggestBets", "showOdds"];
+const PLAY_KEYS = ["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "tableMessages", "showKeyHints"];
 const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
@@ -242,11 +240,21 @@ export default function Settings() {
     <Section id={id} title={titles[id]} summary={summary[id]} dirty={dirtyIn.has(id)} open={open === id} onToggle={toggleSection(id)}>{children}</Section>
   );
   const text = (key) => APP_SETTINGS[key];
+  // through goStats, not the link itself: unsaved changes ask first
+  const statsLink = (id, name, className = "s-link") => (
+    <Link key={id} className={className} to={`/stats#${id}`} onClick={(e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // a modified click is the browser's: a new tab or window leaves this draft where it is
+      e.preventDefault();
+      goStats(id);
+    }}>
+      {name}<svg aria-hidden="true" focusable="false"><use href="#i-chevron" /></svg>
+    </Link>
+  );
   const flag = (key) => <Switch id={key} label={text(key).label} sub={text(key).sub} hint={text(key).hint} checked={draft[key]} onChange={(v) => edit({ [key]: v })} />;
 
   return (
     <HintLayer className="settings-screen">
-      <PageHead title="Settings" onBack={back}>
+      <PageHead title="Settings" onBack={back} felt={draft.feltTheme} onFelt={(feltTheme) => edit({ feltTheme })}>
         {notice && <div role="status" className={`s-note${notice.error ? " error" : ""}`}>{notice.text}</div>}
       </PageHead>
       <div className="s-body">
@@ -271,20 +279,7 @@ export default function Settings() {
           <Row id="tableMessages" label={text("tableMessages").label} hint={text("tableMessages").hint} note={hintOf(TABLE_MESSAGES, draft.tableMessages)}>
             {TABLE_MESSAGES.map(({ value, label, hint }) => <Radio key={value} checked={draft.tableMessages === value} data-pick-messages={value} title={hint} onClick={() => edit({ tableMessages: value })}><span>{label}</span></Radio>)}
           </Row>
-          <Row id="strategyHelp" label={text("strategyHelp").label} hint={text("strategyHelp").hint} note={hintOf(STRATEGY_HELP, draft.strategyHelp)}>
-            {STRATEGY_HELP.map(({ value, label }) => <Radio key={value} checked={draft.strategyHelp === value} data-pick-help={value} onClick={() => edit({ strategyHelp: value })}><span>{label}</span></Radio>)}
-          </Row>
-          {/* only Coach shows a move before you play: otherwise the choice is kept, dimmed but focusable, and says why */}
-          <Row id="moveHint" label={text("moveHint").label} hint={text("moveHint").hint} note={draft.strategyHelp === "coach" ? hintOf(MOVE_HINTS, draft.moveHint) : MOVE_HINTS_OFF}>
-            {MOVE_HINTS.map(({ value, label }) => {
-              const off = draft.strategyHelp !== "coach";
-              return <Radio key={value} checked={draft.moveHint === value} aria-disabled={off || undefined} data-pick-hint={value} onClick={() => !off && edit({ moveHint: value })}><span>{label}</span></Radio>;
-            })}
-          </Row>
-          <StrategyPicker value={draft.strategyId} bettingId={draft.bettingId} suggest={draft.suggestBets} onPick={(strategyId) => edit({ strategyId })} />
-          <BettingPicker value={draft.bettingId} strategyId={draft.strategyId} help={draft.strategyHelp} suggest={draft.suggestBets} onPick={(bettingId) => edit({ bettingId })} />
-          {flag("suggestBets")}
-          <Switch id="showOdds" label={text("showOdds").label} hint={text("showOdds").hint} note={oddsNote(draft.showOdds)} checked={draft.showOdds} onChange={(v) => edit({ showOdds: v })} />
+          {statsLink("strategy", "Strategy settings", "s-link in-sec")}
           <div className="pc-only">{flag("showKeyHints")}</div>
         </>)}
 
@@ -380,16 +375,7 @@ export default function Settings() {
         </>)}
 
         <nav className="s-links" aria-label="Analytics, Strategy and Simulator">
-          {STATS_LINKS.map(([id, name]) => (
-            // through goStats, not the link itself: unsaved changes ask first
-            <Link key={id} className="s-link" to={`/stats#${id}`} onClick={(e) => {
-              if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // a modified click is the browser's: a new tab or window leaves this draft where it is
-              e.preventDefault();
-              goStats(id);
-            }}>
-              {name}<svg aria-hidden="true" focusable="false"><use href="#i-chevron" /></svg>
-            </Link>
-          ))}
+          {STATS_LINKS.map(([id, name]) => statsLink(id, name))}
         </nav>
 
         <div className="danger-zone">

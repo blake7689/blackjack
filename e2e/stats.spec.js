@@ -60,17 +60,17 @@ test('a played round is sent with its summary and shows in Overview, History and
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible(); // the round is still there
 });
 
-test('History pages 50 rounds at a time, grouped by shoe, and Load more adds the rest (#15)', async ({ page }) => {
-  const api = await start(page, { rounds: sampleRounds(60) });
+test('History pages 10 rounds at a time, grouped by shoe, and Load more adds the rest (#15, #252)', async ({ page }) => {
+  const api = await start(page, { rounds: sampleRounds(14) });
   await section(page, 'History').click();
-  await expect(page.locator('.rnd')).toHaveCount(50);
+  await expect(page.locator('.rnd')).toHaveCount(10);
   await expect(page.locator('.shoe-grp').first().locator('h3')).not.toBeEmpty();
   await expect(page.getByText('so far (more of this shoe may follow)')).toHaveCount(1);
   await page.getByRole('button', { name: 'Load more' }).click();
-  await expect(page.locator('.rnd')).toHaveCount(60);
+  await expect(page.locator('.rnd')).toHaveCount(14);
   await expect(page.getByRole('button', { name: 'Load more' })).toHaveCount(0);
   await expect(page.getByText('so far (more of this shoe may follow)')).toHaveCount(0);
-  expect(api.history.map(({ limit, before }) => [limit, before])).toEqual([['50', undefined], ['50', '11']]);
+  expect(api.history.map(({ limit, before }) => [limit, before])).toEqual([['10', undefined], ['10', '5']]);
 });
 
 // History has no limit (#252).
@@ -78,29 +78,30 @@ const many = (n) => sampleRounds(n).map((r, i) => ({ ...r, createdAt: new Date(D
 const history = (page) => page.getByRole('region', { name: 'Round history' });
 
 test('every one of 1,120 stored rounds can be reached with Load more, shoe by shoe (#252)', async ({ page }) => {
-  test.slow(); // 22 pages of cards
+  test.slow(); // 112 pages of cards
   const api = await start(page, { rounds: many(1120) });
   await section(page, 'History').click();
   const rows = page.locator('.rnd');
-  await expect(rows).toHaveCount(50);
+  await expect(rows).toHaveCount(10);
   const more = page.getByRole('button', { name: 'Load more' });
-  for (let shown = 100; shown < 1120 + 50; shown += 50) {
-    await more.click();
-    await expect(rows).toHaveCount(Math.min(shown, 1120));
+  // clicked in the page: asking for the button by role 111 times over a thousand rows is slow
+  for (let shown = 20; shown <= 1120; shown += 10) {
+    await history(page).locator('button:not(.rnd-h)', { hasText: 'Load more' }).click();
+    await expect(rows).toHaveCount(shown);
   }
   await expect(more).toHaveCount(0);
   await expect(page.getByText('All 1120 rounds loaded')).toBeVisible();
   await expect(page.locator('.shoe-grp')).toHaveCount(160); // seven to a shoe: none split in two by a page boundary
-  expect(api.history.filter((r) => r.limit === '50')).toHaveLength(23);
+  expect(api.history.filter((r) => r.limit === '10')).toHaveLength(112);
   await history(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
   await expect(rows.last()).toBeInViewport();
 });
 
 test('History scrolls in its box and loads more from the keyboard alone, the focus going to the first round added (#252)', async ({ page }) => {
-  await start(page, { rounds: many(120) });
+  await start(page, { rounds: many(25) });
   await section(page, 'History').click();
   const box = history(page);
-  await expect(page.locator('.rnd')).toHaveCount(50);
+  await expect(page.locator('.rnd')).toHaveCount(10);
   const { inner, outer, screen } = await box.evaluate((el) => ({ inner: el.scrollHeight, outer: el.clientHeight, screen: innerHeight }));
   expect(inner).toBeGreaterThan(outer);
   expect(outer).toBeLessThan(screen);
@@ -117,16 +118,16 @@ test('History scrolls in its box and loads more from the keyboard alone, the foc
   const more = page.getByRole('button', { name: 'Load more' });
   await expect(more).toBeFocused();
   await page.keyboard.press('Enter');
-  await expect(rows).toHaveCount(100);
-  await expect(rows.nth(50)).toBeFocused();
-  await expect(rows.nth(50)).toBeInViewport({ ratio: 0.9 });
+  await expect(rows).toHaveCount(20);
+  await expect(rows.nth(10)).toBeFocused();
+  await expect(rows.nth(10)).toBeInViewport({ ratio: 0.9 });
   await page.keyboard.press('Enter'); // and it opens like any other
-  await expect(rows.nth(50)).toHaveAttribute('aria-expanded', 'true');
+  await expect(rows.nth(10)).toHaveAttribute('aria-expanded', 'true');
   await rows.last().focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
-  await expect(rows).toHaveCount(120);
-  await expect(rows.nth(100)).toBeFocused(); // though the button is gone
+  await expect(rows).toHaveCount(25);
+  await expect(rows.nth(20)).toBeFocused(); // though the button is gone
 });
 
 for (const [status, message] of [[429, "Couldn't load more rounds. Too many requests: wait a minute, then try again."], [503, "Couldn't load more rounds."]]) {
@@ -138,15 +139,15 @@ for (const [status, message] of [[429, "Couldn't load more rounds. Too many requ
       : route.fallback()));
     await section(page, 'History').click();
     const rows = page.locator('.rnd');
-    await expect(rows).toHaveCount(50);
+    await expect(rows).toHaveCount(10);
     const more = page.getByRole('button', { name: 'Load more' });
     await more.click();
     await expect(page.getByRole('alert')).toHaveText(message);
     await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
-    await expect(rows).toHaveCount(50);
+    await expect(rows).toHaveCount(10);
     refuse = false;
     await more.click(); // scrolls the box to it if the message pushed it down
-    await expect(rows).toHaveCount(100);
+    await expect(rows).toHaveCount(20);
     await expect(page.getByRole('alert')).toHaveCount(0);
   });
 }

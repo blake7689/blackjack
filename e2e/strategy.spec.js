@@ -31,18 +31,19 @@ async function nextHand(page) {
   await expect(page.getByText('Place your bets', { exact: true })).toBeVisible();
 }
 
-test('Strategy help is off until picked in Settings; saved, it brings the line to the table (#3)', async ({ page }) => {
+test('Strategy help is off until picked on /stats, which Settings links to; saved at once, it brings the line to the table (#3, #252)', async ({ page }) => {
   const api = await sit(page, 'off');
   await expect(page.locator('.tip-line')).toBeEmpty();
   expect(await height(page.locator('.tip-line'))).toBe(0);
 
   await btn(page, 'Settings').click();
   await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await page.getByRole('link', { name: 'Strategy settings' }).click();
   await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
   await page.getByRole('radiogroup', { name: 'Strategy', exact: true }).getByRole('radio', { name: 'Basic + deviations' }).click();
-  await expectNoSeriousA11y(page, 'settings, Gameplay with Strategy help');
-  await btn(page, 'Save changes').click();
+  await expectNoSeriousA11y(page, '/stats, Strategy settings');
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyHelp: 'coach', strategyId: 'basic-dev' });
+  await expect(btn(page, 'Save changes')).toHaveCount(0);
   await btn(page, 'Table').click();
 
   await expect(line(page)).toHaveText('Suggested bet $25'); // the deviations ramp, before the deal
@@ -346,8 +347,7 @@ test('an edit survives a session that expires on Save: signing in again as the s
 // ---- #252: the two ways Coach marks its move, and the tip bar's colours ----
 test('Suggested move: dimmed but focusable without Coach; "Tip bar only", saved, leaves the keys unmarked (#252)', async ({ page }) => {
   const api = await sit(page, 'off');
-  await btn(page, 'Settings').click();
-  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await openStrategy(page);
   const hint = page.getByRole('radiogroup', { name: 'Suggested move' });
   const tipbar = hint.getByRole('radio', { name: 'Tip bar only' });
   await expect(tipbar).toHaveAttribute('aria-disabled', 'true');
@@ -356,7 +356,7 @@ test('Suggested move: dimmed but focusable without Coach; "Tip bar only", saved,
   await tipbar.click({ force: true }); // aria-disabled: a tap changes nothing
   await expect(hint.getByRole('radio', { name: 'Underline' })).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('#nt-moveHint')).toHaveText('Only with Coach, which shows the move before you play.');
-  await expectNoSeriousA11y(page, 'settings, Suggested move dimmed');
+  await expectNoSeriousA11y(page, '/stats, Suggested move dimmed');
 
   await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
   await expect(tipbar).not.toHaveAttribute('aria-disabled', 'true');
@@ -366,8 +366,7 @@ test('Suggested move: dimmed but focusable without Coach; "Tip bar only", saved,
     expect(box.height).toBeGreaterThanOrEqual(44);
     expect(box.right).toBeLessThanOrEqual(page.viewportSize().width);
   }
-  await expectNoSeriousA11y(page, 'settings, Suggested move picked');
-  await btn(page, 'Save changes').click();
+  await expectNoSeriousA11y(page, '/stats, Suggested move picked');
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyHelp: 'coach', moveHint: 'tipbar' });
   await btn(page, 'Table').click();
   await deal(page);
@@ -453,7 +452,7 @@ for (const mode of ['dark', 'light']) {
       // the other states wear the same markup: the classes and words are set on the real pieces to measure their colours
       await b.evaluate((el) => { el.className = 'tip-b differs'; });
       expect(await contrast(b, 'words'), `grey b ${felt}`).toBeGreaterThanOrEqual(4.5);
-      for (const [kind, words] of [['count', 'Count +4'], ['rule', 'Your rule'], ['blocked', "Can't double"], ['close', 'Nearly even']]) {
+      for (const [kind, words] of [['count', 'Count +4'], ['rule', 'Your rule'], ['blocked', "Can't double"], ['close', 'Nearly even odds']]) {
         await page.locator('.tip-tip').evaluate((el, { kind, words }) => el.insertAdjacentHTML('beforeend', `<span class="tip-label ${kind}">${words}</span>`), { kind, words });
         expect(await contrast(page.locator('.tip-label'), 'words'), `${kind} label ${felt}`).toBeGreaterThanOrEqual(4.5);
         await expectNoSeriousA11y(page, `tip bar, grey b and ${kind}, ${mode} ${felt}`);
@@ -465,7 +464,7 @@ for (const mode of ['dark', 'light']) {
 }
 
 // Real offer answers, with their label, on the narrow phones: the words take two 12 px lines at most and stay inside the bar (#250, #252).
-// Seeds: 8956 three spots against an ace with a player's own chart ("Your rule"); 407 and 60 basic strategy where the odds make it a "Nearly even".
+// Seeds: 8956 three spots against an ace with a player's own chart ("Your rule"); 407 and 60 basic strategy where the odds make it a "Nearly even odds".
 const all = (letter) => ({ id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'Mine', chart: letter.repeat(340), deviations: false, betRamp: null });
 const ASKED = [
   { name: 'own chart, surrender all', seed: 8956, spots: 3, chart: all('R'), labelled: 2 }, // spot 1 is basic strategy's own answer
@@ -488,7 +487,7 @@ for (const [width, height_] of [[320, 568], [360, 640], [390, 844], [430, 932]])
       await expect(none).toBeEnabled({ timeout: 15_000 });
       await expect(page.locator('.tip-bust')).toBeVisible(); // the figures are in, and with them any label they bring
       await page.evaluate(() => document.fonts.ready);
-      // one spot is known to have a label; on a pair the "Nearly even" one comes with Split's figure, after the bust chance
+      // one spot is known to have a label; on a pair the "Nearly even odds" one comes with Split's figure, after the bust chance
       if (n === labelled) await expect(page.locator('.tip-label')).toBeVisible();
       const [bar, words] = [await page.locator('.tip-line').boundingBox(), await page.locator('.tip-tip').boundingBox()];
       const said = `spot ${n}: "${await page.locator('.tip-tip').textContent()}"`;
@@ -674,24 +673,37 @@ test('at 320 px every chart cell is at least 27 px wide, nothing scrolls sideway
   expect(before).toEqual(expect.arrayContaining(after));
 });
 
-test('Bet suggestions off in Settings: saved, still off after a reload, and Coach suggests no bet (#252)', async ({ page }) => {
+test('Bet suggestions off on /stats: saved, still off after a reload, and Coach suggests no bet (#252)', async ({ page }) => {
   const api = await sit(page, 'coach', { strategyId: 'basic-dev' });
   await expect(line(page)).toHaveText('Suggested bet $25');
-  await btn(page, 'Settings').click();
-  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await openStrategy(page);
   const toggle = page.getByRole('switch', { name: /^Bet suggestions/ });
   await expect(toggle).toBeChecked();
   await toggle.press('Space');
-  await btn(page, 'Save changes').click();
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ suggestBets: false });
   // from here the stubbed API answers with what was saved, as the real one does
   await page.route('**/player/me/settings', (route) => (route.request().method() === 'GET'
     ? route.fulfill({ json: api.saves.at(-1), headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fallback()));
-  await page.reload();
-  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await page.reload(); // still on /stats, its sections closed again
+  await page.getByRole('button', { name: /^Strategy/ }).click();
   await expect(toggle).not.toBeChecked();
   await btn(page, 'Table').click();
   await placeBet(page);
   await expect(page.locator('.tip-line')).toHaveClass(/\bon\b/);
   await expect(page.locator('.tip-line')).not.toContainText('Suggested');
 });
+
+// The strategy settings moved to /stats > Strategy (#252): on a narrow phone every choice is whole, 44 px high, and nothing scrolls sideways.
+for (const width of [320, 375]) {
+  test(`the strategy settings on /stats fit ${width} px with 44 px targets (#252)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 667 });
+    await sit(page, 'coach');
+    await openStrategy(page);
+    const picks = page.locator('.stats :is([data-pick-help], [data-pick-hint], [data-pick-strategy], [data-pick-betting], .sw)');
+    await expect(picks).toHaveCount(15); // 3 help, 2 hint, 2 strategies, 6 betting, 2 switches
+    const bad = await picks.evaluateAll((list) => list.map((el) => [el.textContent.trim().slice(0, 30), el.getBoundingClientRect()])
+      .filter(([, r]) => r.height < 44 || r.left < 0 || r.right > innerWidth).map(([name, r]) => `${name} ${Math.round(r.width)}x${Math.round(r.height)} at ${Math.round(r.left)}`));
+    expect(bad).toEqual([]);
+    expect(await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector('.stats')].map((el) => el.scrollWidth - el.clientWidth)))).toBeLessThanOrEqual(0);
+  });
+}

@@ -7,7 +7,7 @@ import { useBetting, useStrategies } from "../../hooks/useStrategies";
 import { APP_SETTINGS, bettingNote, strategyNote } from "../../utils/ruleCatalog";
 import { RULE_PRESETS } from "../../utils/rulePresets";
 import { cleanParams } from "../../utils/sim/params";
-import { matchOf } from "../../utils/strategy/betting";
+import { bettingChoices } from "../../utils/strategy/betting";
 import { defaultName, LENGTHS } from "../../utils/sim/view";
 import SavedRuns from "./SavedRuns";
 import SimResults from "./SimResults";
@@ -58,7 +58,8 @@ export default function Simulator({ scope }) {
   const runButton = useRef(null);
 
   const strategy = all.find((s) => s.id === form.strategyId) ?? all[0];
-  const betting = plans.find((p) => p.id === form.bettingId) ?? null; // null: the strategy's own bets (#252)
+  const { options: bets, chosen } = bettingChoices(strategy, plans, form.bettingId);
+  const betting = chosen.id === "strategy" ? null : chosen; // null: the strategy's own bets (#252)
   const rules = form.preset ? RULE_PRESETS[form.preset] : settings;
   const decks = form.decks || String(rules.deckCount); // follows the rules until picked
   const field = (key) => ({ id: `sim-${key}`, value: form[key], onChange: (e) => setForm((f) => ({ ...f, [key]: e.target.value })) });
@@ -98,7 +99,7 @@ export default function Simulator({ scope }) {
         <div className="wide">
           <label htmlFor="sim-bettingId">{APP_SETTINGS.bettingId.label}</label>
           <select {...field("bettingId")} value={betting?.id ?? "strategy"} aria-describedby={betting ? "sim-betting-note" : undefined}>
-            {[matchOf(strategy), ...plans].map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+            {bets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
           {betting && <p className="note" id="sim-betting-note">{bettingNote(betting, strategy)}</p>}
         </div>

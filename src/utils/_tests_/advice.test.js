@@ -436,12 +436,12 @@ describe("the one label, the first that applies: count, your rule, can't, close 
 
   it("is Close call where the two best average returns are under 2% of the bet apart, either way round", () => {
     const s = dealt(["6", "6", "5", "7"]);
-    expect(tip(near(s, 0.019)).label).toEqual({ kind: "close", text: "Nearly even" });
-    expect(tip(near(s, -0.019)).label).toEqual({ kind: "close", text: "Nearly even" });
+    expect(tip(near(s, 0.019)).label).toEqual({ kind: "close", text: "Nearly even odds" });
+    expect(tip(near(s, -0.019)).label).toEqual({ kind: "close", text: "Nearly even odds" });
     expect(tip(near(s, 0.021)).label).toBeNull();
     expect(tip(near(s, -0.021)).label).toBeNull();
     // one sentence, true whichever of the two averages more, naming the suggestion as still the suggestion
-    const note = /Nearly even: (hitting|standing|doubling|splitting|surrendering|tripling) does about as well on average\. (Hitting|Standing|Doubling|Splitting|Surrendering) is still the suggestion\./;
+    const note = /Nearly even odds: (hitting|standing|doubling|splitting|surrendering|tripling) does about as well on average\. (Hitting|Standing|Doubling|Splitting|Surrendering) is still the suggestion\./;
     for (const gap of [0.019, 0, -0.019]) expect(tip(near(s, gap)).why).toMatch(note);
   });
 
@@ -483,8 +483,8 @@ describe("the one label, the first that applies: count, your rule, can't, close 
     const even = answered(s);
     const [request, answer] = Object.entries(even.answers)[0];
     const close = { ...even, answers: { [request]: { ...answer, insurance: -0.01 } } };
-    expect(tip(close).label).toEqual({ kind: "close", text: "Nearly even" });
-    expect(tip(close).why).toContain("Nearly even: taking insurance does about as well on average. Saying no is still the suggestion.");
+    expect(tip(close).label).toEqual({ kind: "close", text: "Nearly even odds" });
+    expect(tip(close).why).toContain("Nearly even odds: taking insurance does about as well on average. Saying no is still the suggestion.");
     expect(tip(close, { credits: 4 }).label).toBeNull();
   });
 });
@@ -497,12 +497,12 @@ describe("a close call at the offers (#252)", () => {
   };
 
   it.each([
-    ["even money against playing on", 1.01, "Nearly even: taking even money does about as well on average. Keeping your blackjack is still the suggestion."],
-    ["playing on just behind", 0.99, "Nearly even: taking even money does about as well on average. Keeping your blackjack is still the suggestion."],
-    ["both the same", 1, "Nearly even: taking even money does about as well on average. Keeping your blackjack is still the suggestion."],
+    ["even money against playing on", 1.01, "Nearly even odds: taking even money does about as well on average. Keeping your blackjack is still the suggestion."],
+    ["playing on just behind", 0.99, "Nearly even odds: taking even money does about as well on average. Keeping your blackjack is still the suggestion."],
+    ["both the same", 1, "Nearly even odds: taking even money does about as well on average. Keeping your blackjack is still the suggestion."],
   ])("%s", (_, declineEvenMoney, sentence) => {
     const s = tweak(dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } }), () => ({ declineEvenMoney }));
-    expect(tip(s).label).toEqual({ kind: "close", text: "Nearly even" });
+    expect(tip(s).label).toEqual({ kind: "close", text: "Nearly even odds" });
     expect(tip(s).why).toContain(sentence);
   });
 
@@ -513,14 +513,14 @@ describe("a close call at the offers (#252)", () => {
 
   // surrender against playing on: (1 - natural) x the best move - natural, within 2% of the bet of -0.5
   it.each([
-    ["surrender suggested, playing on close behind", ["10", "10", "6", "7"], -0.51, "Nearly even: playing on does about as well on average. Surrendering is still the suggestion."],
-    ["playing on suggested, surrender close behind", ["10", "10", "10", "7"], -0.49, "Nearly even: surrendering does about as well on average. Playing on is still the suggestion."],
-    ["surrender suggested, playing on averaging more", ["10", "10", "6", "7"], -0.49, "Nearly even: playing on does about as well on average. Surrendering is still the suggestion."],
-    ["playing on suggested, surrender averaging more", ["10", "10", "10", "7"], -0.51, "Nearly even: surrendering does about as well on average. Playing on is still the suggestion."],
+    ["surrender suggested, playing on close behind", ["10", "10", "6", "7"], -0.51, "Nearly even odds: playing on does about as well on average. Surrendering is still the suggestion."],
+    ["playing on suggested, surrender close behind", ["10", "10", "10", "7"], -0.49, "Nearly even odds: surrendering does about as well on average. Playing on is still the suggestion."],
+    ["surrender suggested, playing on averaging more", ["10", "10", "6", "7"], -0.49, "Nearly even odds: playing on does about as well on average. Surrendering is still the suggestion."],
+    ["playing on suggested, surrender averaging more", ["10", "10", "10", "7"], -0.51, "Nearly even odds: surrendering does about as well on average. Playing on is still the suggestion."],
   ])("early surrender: %s", (_, codes, on, sentence) => {
     const level = () => ({ natural: 0, stand: on, hit: on - 1, double: on - 1, split: on - 1 });
     const s = tweak(dealt(codes, { rules: { surrender: "early" } }), level);
-    expect(tip(s).label).toEqual({ kind: "close", text: "Nearly even" });
+    expect(tip(s).label).toEqual({ kind: "close", text: "Nearly even odds" });
     expect(tip(s).why).toContain(sentence);
   });
 
@@ -625,28 +625,28 @@ describe("no \"Can't surrender\" once an offered early surrender was declined (#
   });
 });
 
-describe("a split hand's tip says which hand it is about (#252)", () => {
-  it("is named with its number on the table, the same as the hand's own name, and only where a spot has more than one hand", () => {
+describe("a split hand's tip is about the hand being played (#252)", () => {
+  it("is the move alone, with the spot where there are several, and no hand number", () => {
     // spot 1: 3, 3; spot 2: 8, 8; the dealer shows 2. Split cards: 9 to hand 1, king to hand 2, then spot 2's 5 and 4
     let s = dealt(["3", "8", "2", "3", "8", "7", "9", "K", "5", "4"], { bets: [10, 10] });
     expect(tip(s).text).toBe("Spot 1: Split");
     s = act(s, "SPLIT");
-    expect(tip(s).text).toBe("Spot 1, hand 1: Hit");
+    expect(tip(s).text).toBe("Spot 1: Hit");
     s = act(s, "STAND");
     s = run(s, { type: nextAutoAction(s) }); // hand 2's card
-    expect(tip(s).text).toBe("Spot 1, hand 2: Stand");
+    expect(tip(s).text).toBe("Spot 1: Stand");
     s = act(s, "STAND");
-    expect(tip(s).text).toBe("Spot 2: Split"); // one hand there: the spot is enough
+    expect(tip(s).text).toBe("Spot 2: Split");
     s = act(s, "SPLIT");
-    expect(tip(s).text).toMatch(/^Spot 2, hand 3: /);
+    expect(tip(s).text).toMatch(/^Spot 2: [A-Z][a-z]+$/);
   });
 
-  it("is Hand 1, then Hand 2, with one spot", () => {
+  it("is the move of the hand being played after a split with one spot", () => {
     let s = act(dealt(["3", "2", "3", "7", "9", "K"]), "SPLIT");
-    expect(tip(s).text).toBe("Hand 1: Hit");
+    expect(tip(s).text).toBe("Hit");
     s = act(s, "STAND");
     s = run(s, { type: nextAutoAction(s) });
-    expect(tip(s).text).toBe("Hand 2: Stand");
+    expect(tip(s).text).toBe("Stand");
   });
 });
 

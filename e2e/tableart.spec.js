@@ -104,7 +104,7 @@ test('the menu opens from the keyboard, lists its items, Escape closes it and gi
   await page.keyboard.press('Enter');
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('button')).toHaveText(['Home', 'Table rules', 'Analytics', 'Settings', 'Log out']);
+  await expect(menu.getByRole('button')).toHaveText(['Home', 'Table rules', 'Analytics', 'Strategy', 'Settings', 'Log out']);
   await expect(menu.getByRole('radio')).toHaveCount(3); // the felt swatches
 
   await page.keyboard.press('Tab');

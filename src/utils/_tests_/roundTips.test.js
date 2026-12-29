@@ -4,7 +4,6 @@ import { describe, it, expect } from "vitest";
 import { gameReducer, initialGameState, nextAutoAction } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
 import { canDouble, cents, earlyOffer, getHandTotals, handActions, insuranceStake, spotHands } from "../blackjackLogic";
-import { handName } from "../handDisplay";
 import { basicChart } from "../strategy/charts";
 import { chartBeats, DEVIATIONS, rulesFor, ruleText, validRules } from "../strategy/deviations";
 import { cardsRemaining, mulberry32, shownTrueCount } from "../cards";
@@ -208,7 +207,16 @@ const mismatched = ({ decisions }, { strategy, settings }) => decisions.filter((
 const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const bjDealer = (dealer) => dealer.cards.length === 2 && getHandTotals(dealer.cards).total === 21;
 
-function checkClaims(key, line, s, round, moved) {
+// The session's figures, counted here from the cards, the money and the stored odds: `lastWin` is the chance a hand had at the move that finished it.
+function lastWin(s, hand) {
+  const last = s.decisions.filter((d) => d.tag === hand.tag && d.phase === "play").at(-1);
+  return ["hit", "stand", "double", "triple"].includes(last?.action) ? s.answers[last.request]?.win?.[last.action] : undefined;
+}
+const beaten = (s) => s.hands.filter((h) => h.bet > 0 && h.result === HandResult.LOSE && lastWin(s, h) > 0.5).length;
+const natural = (s, h) => h.cards.length === 2 && getHandTotals(h.cards).total === 21 && (!h.isSplit || s.settings.blackJackOnSplit);
+const stated = (win) => String(Math.min(99, Math.max(1, Math.round(win * 100))));
+
+function checkClaims(key, line, s, round, moved, mine) {
   const { hands, dealer, settings } = round;
   const played = hands.filter((h) => h.bet > 0);
   // a spot whose bet was refused played for nothing: its choices are no part of the round
@@ -245,7 +253,41 @@ function checkClaims(key, line, s, round, moved) {
     return;
   }
   is(wrong.length, 0);
+  const count = () => Number(/\d+/.exec(line)[0]);
   switch (key) {
+    case "longShot": case "badBeat": {
+      const lucky = key === "longShot";
+      const hit = played.find((h) => h.result === (lucky ? HandResult.WIN : HandResult.LOSE) && (lucky ? lastWin(s, h) <= 0.25 : lastWin(s, h) >= 0.75));
+      is(!!hit);
+      is(/(\d+)%/.exec(line)[1], stated(lastWin(s, hit)));
+      break;
+    }
+    case "blackjackAgain":
+      is(played.some((h) => natural(s, h)));
+      is(mine.blackjacks > 1);
+      is(count(), mine.blackjacks);
+      break;
+    case "dealerBlackjackAgain":
+      is(bjDealer(dealer));
+      is(mine.dealerBlackjacks > 2);
+      is(count(), mine.dealerBlackjacks);
+      break;
+    case "favouriteLost":
+      is(beaten(s) > 0);
+      is(mine.beats > 1);
+      is(count(), mine.beats);
+      break;
+    case "winStreak":
+      is(moved > 0);
+      is(mine.streak > 2);
+      is(count(), mine.streak);
+      break;
+    case "lossStreakRight": case "lossStreak":
+      is(moved < 0);
+      is(mine.streak < -2);
+      is(count(), -mine.streak);
+      is(decisions.length > 0, key === "lossStreakRight");
+      break;
     case "spots": case "spotsNoMoves": {
       is(new Set(played.map((h) => h.spot)).size > 1);
       is(decisions.length > 0, key === "spots");
@@ -359,6 +401,7 @@ describe("every line is true, over random rounds through the real reducer (#252)
       s = run(s, { type: "SET_STRATEGY", strategy });
       const real = session % 10 === 0;
       const tally = { net: 0, wins: 0, losses: 0, rounds: 0 };
+      const mine = { blackjacks: 0, dealerBlackjacks: 0, beats: 0, streak: 0 };
       let previous = null;
       for (let n = 0; n < 24; n++) {
         const obey = rng() < 0.6 ? 1 : 0.5;
@@ -376,6 +419,11 @@ describe("every line is true, over random rounds through the real reducer (#252)
         if (bank.moved > 0) tally.wins += 1;
         if (bank.moved < 0) tally.losses += 1;
         expect({ net: s.session.net, wins: s.session.wins, losses: s.session.losses, rounds: s.session.rounds }, "the session is the money that moved").toEqual(tally);
+        mine.blackjacks += s.hands.filter((h) => natural(s, h)).length;
+        mine.dealerBlackjacks += bjDealer(s.dealer) ? 1 : 0;
+        mine.beats += beaten(s);
+        mine.streak = result.refusedPayout ? 0 : bank.moved > 0 ? Math.max(mine.streak, 0) + 1 : bank.moved < 0 ? Math.min(mine.streak, 0) - 1 : 0;
+        expect({ blackjacks: s.session.blackjacks, dealerBlackjacks: s.session.dealerBlackjacks, beats: s.session.beats, streak: s.session.streak }, "the session's figures").toEqual(mine);
 
         if (result.refusedPayout) {
           expect(s.lastRound, "a refused payout takes the line away").toBeNull();
@@ -397,7 +445,7 @@ describe("every line is true, over random rounds through the real reducer (#252)
             expect(wordings).toContain(line);
             for (const words of wordings) {
               try {
-                checkClaims(found.key, words, s, round, bank.moved);
+                checkClaims(found.key, words, s, round, bank.moved, mine);
               } catch (error) {
                 const kind = `${found.key} ${error.message.split("\n")[0].replace(/\d+/g, "#").slice(0, 60)}`;
                 if (!failures.has(kind)) failures.set(kind, `${error.message.slice(0, 900)} [deviations ${strategy.deviations}, ${strategy.name}]`);
@@ -460,11 +508,10 @@ describe("what the tip says during the round is what the round is judged by (#25
           const spots = new Set(state.hands.map((h) => h.spot)).size;
           if (!offering) {
             expect(tip.text.endsWith(SAID[tip.rec[0]]), `${tip.text} / ${tip.rec}`).toBe(true);
-            // a hand of a split spot is named as the table names it
-            if (spotHands(state.hands, hand.spot) > 1) {
-              expect(tip.text.startsWith(handName(state.selectedHandIndex, spots > 1 ? hand.spot + 1 : 0) + ": "), tip.text).toBe(true);
-              seen.split += 1;
-            }
+            // the move alone, after the spot where there are several: never a hand's number (#252)
+            expect(tip.text.startsWith(spots > 1 ? `Spot ${hand.spot + 1}: ` : SAID[tip.rec[0]]), tip.text).toBe(true);
+            expect(tip.text).not.toMatch(/hand \d/i);
+            if (spotHands(state.hands, hand.spot) > 1) seen.split += 1;
           }
           if (tip.label?.kind === "count") seen.count += 1;
           if (tip.label?.kind === "rule") seen.rule += 1;
@@ -548,7 +595,7 @@ function play(codes, actions, { rules = {}, strategy = STRATEGIES.basic, bets = 
 const lineOf = (s, answers) => roundTip(s.lastRound, answers ?? s.answers);
 
 describe("LINES", () => {
-  const params = { lead: "next time", move: "hit 16 against a 10", summary: "Both hands won", amount: "$10", bet: "$10", odds: "3 to 2", total: 18, percent: "65%" };
+  const params = { lead: "next time", move: "hit 16 against a 10", summary: "Both hands won", amount: "$10", bet: "$10", odds: "3 to 2", total: 18, percent: "65%", count: 3 };
 
   it("every case has three different lines, none about misses, none longer than 75 with plain figures", () => {
     for (const [key, list] of Object.entries(LINES)) {
@@ -766,5 +813,98 @@ describe("advice is what the strategy says (#252)", () => {
     expect(s.session.net).toBeGreaterThan(0);
     expect(lineOf(s)).toBe(`You won! But next time ${said} against a 6 if no split.`);
     checkAdvice(lineOf(s), s.lastRound, wrong.tc);
+  });
+});
+
+// ---- what the lines say about the session and long shots ----
+
+describe("session and long-shot lines (#252)", () => {
+  const WIN = ["10", "10", "10", "7"], LOSE = ["10", "10", "7", "10"], PUSH = ["10", "10", "8", "8"]; // you, up, you, hole
+  const NATURAL = ["A", "9", "K", "7"], DEALER_NATURAL = ["10", "K", "9", "A"];
+  const table = () => run(run(initialGameState, { type: "START_GAME", shoe: stackedShoe(["2"]) }),
+    { type: "SET_SETTING", values: { ...RULE_PRESETS.Vegas, strategyHelp: "coach", resetInitialBet: false } });
+
+  // One $10 round on the running session; `win` is the odds answer's chance for every move made (null = the figures never came). Stands.
+  function deal(from, cards, win = null) {
+    let s = run({ ...from, shoe: stackedShoe(cards) }, { type: "ADD_BET", amount: 10 });
+    s = run(s, { type: "DEAL" });
+    for (const { seq } of s.pendingBets) s = run(s, { type: "BET_CONFIRMED", seq });
+    s = run(s, { type: "DEAL_DONE" });
+    while (s.phase !== GamePhases.POST_ROUND) {
+      const type = nextAutoAction(s) ?? "STAND";
+      if (type === "STAND" && win !== null) {
+        const request = oddsRequest(s);
+        s = run(run(s, { type: "ODDS_ASKED", request }), { type: "ODDS_ANSWER", request, result: { win: { stand: win } } });
+      }
+      s = run(s, { type, handIdx: s.selectedHandIndex });
+    }
+    return s;
+  }
+  const next = (s) => run(run(s, { type: "CONTINUE" }), { type: "END_ROUND", shoe: stackedShoe(["2"]) });
+  const keyOf = (s) => roundCase(s.lastRound, s.answers).key;
+  // the keys of a run of rounds, and the state after the last
+  function session(rounds, from = table()) {
+    let s = from;
+    const keys = rounds.map(([cards, win], i) => {
+      s = deal(i || from.lastRound ? next(s) : s, cards, win);
+      return keyOf(s);
+    });
+    return { s, keys };
+  }
+  const all = (cards, n) => Array.from({ length: n }, () => [cards]);
+
+  it("names a run from the third round, and a push starts it again", () => {
+    const { s, keys } = session([...all(WIN, 3), [PUSH], ...all(WIN, 2)]);
+    expect(keys).toEqual(["won", "won", "winStreak", "push", "won", "won"]);
+    expect(s.session.streak).toBe(2);
+    const losses = session(all(LOSE, 3));
+    expect(losses.keys).toEqual(["outdrawn", "outdrawn", "lossStreakRight"]);
+    expect(roundTip(losses.s.lastRound, {})).toContain("3");
+  });
+
+  it("counts blackjacks of each side: yours from the second, the dealer's from the third", () => {
+    const mine = session(all(NATURAL, 2));
+    expect([mine.keys, mine.s.session.blackjacks]).toEqual([["blackjack", "blackjackAgain"], 2]);
+    const theirs = session(all(DEALER_NATURAL, 3));
+    expect([theirs.keys, theirs.s.session.dealerBlackjacks]).toEqual([["dealerBlackjack", "dealerBlackjack", "dealerBlackjackAgain"], 3]);
+  });
+
+  it.each([[WIN, 0.25, "longShot"], [WIN, 0.26, "won"], [LOSE, 0.75, "badBeat"], [LOSE, 0.74, "unlucky"], [PUSH, 0.9, "push"]])("%j at a %s chance is %s", (cards, win, key) => {
+    const s = deal(table(), cards, win);
+    expect(keyOf(s)).toBe(key);
+    if (key === "longShot" || key === "badBeat") expect(roundTip(s.lastRound, s.answers)).toContain(`${win * 100}%`);
+  });
+
+  it("counts a hand lost as favourite only above an even chance, and names the second", () => {
+    const even = session([[LOSE, 0.5], [LOSE, 0.5]]);
+    expect(even.s.session.beats).toBe(0);
+    const { s, keys } = session([[LOSE, 0.6], [LOSE, 0.6]]);
+    expect([keys[1], s.session.beats]).toEqual(["favouriteLost", 2]);
+    expect(roundTip(s.lastRound, s.answers)).toContain("2");
+  });
+
+  it("claims no chance while the figures are missing", () => {
+    const { s, keys } = session([[WIN], [LOSE]]);
+    expect([keys, s.session.beats]).toEqual([["won", "outdrawn"], 0]);
+  });
+
+  it("starts from nothing for the next account", () => {
+    const { s } = session([[NATURAL], [DEALER_NATURAL], [LOSE, 0.6]]);
+    expect(s.session).toMatchObject({ blackjacks: 1, dealerBlackjacks: 1, beats: 1, streak: -2 });
+    expect(run(s, { type: "SIGN_OUT" }).session).toEqual(initialGameState.session);
+  });
+
+  it("ends the run at a refused payout, keeping the cards it saw", () => {
+    const { s } = session([[WIN], [WIN], [NATURAL]]);
+    const refused = run(s, { type: "BET_REJECTED", seq: s.creditEvents.at(-1).seq, payout: 25 });
+    expect(refused.session).toMatchObject({ streak: 0, blackjacks: 1 });
+    expect(session([[WIN], [WIN]], next(refused)).keys).toEqual(["won", "won"]);
+  });
+
+  it("ends the run at a round thrown away unsettled", () => {
+    const { s } = session([[WIN], [WIN]]);
+    let cards = run({ ...next(s), shoe: stackedShoe(LOSE) }, { type: "ADD_BET", amount: 10 });
+    cards = run(cards, { type: "DEAL" });
+    expect(run(cards, { type: "RESET_GAME", phase: GamePhases.PRE_DEAL, shoe: stackedShoe(["2"]) }).session).toMatchObject({ streak: 0, rounds: 3 });
   });
 });

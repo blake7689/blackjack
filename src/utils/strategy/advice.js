@@ -7,7 +7,6 @@ import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { SurrenderOptions } from "../constants/ruleOptions";
-import { handName } from "../handDisplay";
 import { money, signed } from "../money";
 import { percent } from "../stats";
 import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
@@ -45,7 +44,7 @@ function affordable(bet, balance, { handSpots, chipValues }) {
   return chip <= each ? Math.floor(each / chip) * chip : null;
 }
 
-const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is "Nearly even"
+const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is "Nearly even odds"
 
 // What an offer's two answers are worth, { [offer]: ev, decline: ev }, or null until the stored answer can price both.
 function offerValues(offer, state, credits, answer) {
@@ -115,12 +114,6 @@ export function tipFor(state, { credits, busy }) {
   const quiet = { text: "", rec: [], ...(!coach && about) };
   const tc = () => shownTrueCount(runningCount, cardsRemaining(shoe));
   const several = severalSpots(settings, hands);
-  // "Spot 2: " with several spots; once a spot has more than one hand, the hand's own name (a split hand's tip is not the last one's)
-  const prefix = (of) => {
-    const spotNo = several ? of.spot + 1 : 0;
-    if (spotHands(hands, of.spot) > 1) return `${handName(hands.indexOf(of), spotNo)}: `;
-    return spotNo ? `Spot ${spotNo}: ` : "";
-  };
 
   const line = lastRound && AFTER.has(phase) ? roundTip(lastRound, state.answers) : null;
   // worded apart from the line on show, so it is not found twice
@@ -162,9 +155,9 @@ export function tipFor(state, { credits, busy }) {
     const label = deviation ? { kind: "count", text: `Count ${signedCount(tc())}` }
       : differs ? { kind: "rule", text: "Your rule" }
         : blocked ? { kind: "blocked", text: `Can't ${blocked}` }
-          : close ? { kind: "close", text: "Nearly even" } : null;
+          : close ? { kind: "close", text: "Nearly even odds" } : null;
     return {
-      text: `${prefix(hand)}${text}`,
+      text: several ? `Spot ${hand.spot + 1}: ${text}` : text,
       rec,
       b: compare ? (differs ? "differs" : "same") : undefined,
       label,

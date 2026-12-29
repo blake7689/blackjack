@@ -5,8 +5,8 @@ import { gameReducer, initialGameState, nextAutoAction, sanitizeSettings } from 
 import { RULE_PRESETS } from "../rulePresets";
 import { GamePhases } from "../constants/gamePhases";
 import { STRATEGIES } from "../strategy/recommend";
-import { cleanPlan, countBand, isPlanDirty, matchOf, nextStep, planBet, planDraftOf, planOf, planProblems, PRESETS, samePlan, smallestBet, validPlan } from "../strategy/betting";
-import { tipFor } from "../strategy/advice";
+import { bettingChoices, cleanPlan, countBand, isPlanDirty, matchOf, nextStep, planBet, planDraftOf, planOf, planProblems, PRESETS, samePlan, smallestBet, validPlan } from "../strategy/betting";
+import { suggestedBet, tipFor } from "../strategy/advice";
 import { dropDraft, keepDraft, planDrafts, takeDraft } from "../strategy/savedDraft";
 import { bettingNote, HOUSE_EDGE_NOTE } from "../ruleCatalog";
 import { deleteBettingStrategy, getBettingStrategies, saveBettingStrategy } from "../playerEngine";
@@ -470,5 +470,32 @@ describe("the simulator", () => {
     expect(summary.basic.staked).toBe(25 * summary.basic.rounds);
     expect(summary.staked).toBeGreaterThan(summary.basic.staked);
     expect(runSimulation(params(preset("flat"))).basic).not.toBeNull();
+  });
+});
+
+// Basic + deviations has no "own bets" entry: its ramp is the Count spread preset, so that is the choice shown (#252).
+describe("bettingChoices", () => {
+  const ids = (choices) => choices.options.map((p) => p.id);
+  const PRESET_IDS = PRESETS.map((p) => p.id);
+  const dev = STRATEGIES["basic-dev"];
+  const count = PRESETS.find((p) => p.id === "count");
+
+  it("shows Count spread for Basic + deviations on its own bets or an id with no plan, and any picked plan", () => {
+    for (const value of ["strategy", "gone", "count"]) {
+      const choices = bettingChoices(dev, PRESETS, value);
+      expect([ids(choices), choices.chosen.id]).toEqual([PRESET_IDS, "count"]);
+    }
+    expect(bettingChoices(dev, PRESETS, "paroli").chosen.id).toBe("paroli");
+  });
+
+  it("keeps None for basic strategy and own bets for a player's ramp", () => {
+    expect(bettingChoices(STRATEGIES.basic, PRESETS, "strategy").chosen).toEqual({ id: "strategy", name: "None" });
+    const mine = { id: "11111111-2222-3333-4444-555555555555", name: "Mine", betRamp: "25:1,1,2,4,8" };
+    const choices = bettingChoices(mine, PRESETS, "gone");
+    expect([ids(choices), choices.chosen.name]).toEqual([["strategy", ...PRESET_IDS], "Mine's own bets"]);
+  });
+
+  it("bets exactly what Basic + deviations' ramp suggests, at every count and step", () => {
+    for (let tc = -10; tc <= 10; tc++) for (let step = 0; step < 6; step++) expect(planBet(count, step, tc), `count ${tc}`).toBe(suggestedBet(dev.betRamp, tc));
   });
 });

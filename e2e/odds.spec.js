@@ -40,18 +40,17 @@ const timeTurns = (page) => page.addInitScript(() => {
   }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true });
 });
 
-test('switched on in Settings, the figures come to the table; off, the tip line is 0 px (#15)', async ({ page }) => {
+test('switched on under /stats > Strategy, the figures come to the table; off, the tip line is 0 px (#15, #252)', async ({ page }) => {
   const api = await sit(page, { showOdds: false });
   await expect(tip(page)).toBeEmpty();
   expect((await tip(page).boundingBox())?.height ?? 0).toBe(0);
-  await btn(page, 'Settings').click();
-  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await btn(page, 'Menu').click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Strategy' }).click();
   const toggle = page.getByRole('switch', { name: /^Show odds/ });
   await expect(toggle).not.toBeChecked();
   await toggle.press('Space');
   await expect(toggle).toBeChecked();
-  await expectNoSeriousA11y(page, 'settings, Gameplay with Show odds');
-  await btn(page, 'Save changes').click();
+  await expectNoSeriousA11y(page, '/stats, Strategy with Show odds');
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ showOdds: true });
   await btn(page, 'Table').click();
   await expect(tip(page)).toHaveClass(/\bon\b/); // the height is kept before any decision
@@ -351,15 +350,22 @@ test('Coach off: no "i" where there is nothing to say about the figures; the bes
 });
 
 // Long hints wrap in the bubble instead of being cut off (#250, reworded by #252). Every "i" in Settings, at 320 px.
-test('every Settings hint shows whole on a 320 px screen (#250, #252)', async ({ page }) => {
+test('every Settings and Strategy hint shows whole on a 320 px screen (#250, #252)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await sit(page, { currency: 'GBP' });
   await btn(page, 'Settings').click();
   const seen = [], bad = [];
-  for (const head of [/^Table rules/, /^Gameplay/, /^Chips/, /^Appearance/, /^Sound/, /^Account/]) {
-    const section = page.getByRole('button', { name: head });
-    await section.click();
-    await expect(section).toHaveAttribute('aria-expanded', 'true');
+  // null last: /stats > Strategy, where the strategy settings are (#252)
+  for (const head of [/^Table rules/, /^Gameplay/, /^Chips/, /^Appearance/, /^Sound/, /^Account/, null]) {
+    if (head) {
+      const section = page.getByRole('button', { name: head });
+      await section.click();
+      await expect(section).toHaveAttribute('aria-expanded', 'true');
+    } else {
+      await btn(page, 'Menu').click();
+      await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Strategy' }).click();
+      await expect(page.getByRole('switch', { name: /^Bet suggestions/ })).toBeAttached();
+    }
     for (const i of await page.locator('.hint-i:visible').all()) {
       // In one go in the page: the bubble leaves on any scroll and after 2.6 s. A scripted click, as a switch that is off limits counts as disabled.
       // Tried again while a scroll that was still running (an opening section, in WebKit) takes the bubble away.
@@ -387,6 +393,7 @@ test('every Settings hint shows whole on a 320 px screen (#250, #252)', async ({
   expect(seen).toContain("Each move's chance of winning");
   expect(seen).toContain('Help choosing your moves');
   expect(seen).toContain('How Coach marks the suggested move');
+  expect(seen.length).toBeGreaterThan(20);
 });
 
 // #252: the figures come from a worker, after the keys and the tip are already on screen. Its script is held back here, then let go.
@@ -400,7 +407,7 @@ const moved = (before, after) => after.flatMap((now, i) => {
   return same ? [] : [`${before[i]} -> ${now}`];
 });
 const SIZES = [[320, 568], [360, 640], [390, 844], [568, 320], [1280, 800]];
-// `close`: the "Nearly even" label is made from the figures, so it arrives with them.
+// `close`: the "Nearly even odds" label is made from the figures, so it arrives with them.
 const ROUNDS = [
   { name: 'a turn, help off', settings: {} },
   { name: 'a turn, Coach', settings: { strategyHelp: 'coach' } },
@@ -429,7 +436,7 @@ for (const [w, h] of SIZES) for (const { name, seed, settings, close, offers } o
     const before = await places(page);
     letGo();
     await expect(figures.first()).toBeAttached({ timeout: 15_000 });
-    if (close) await expect(page.locator('.tip-label')).toHaveText('Nearly even');
+    if (close) await expect(page.locator('.tip-label')).toHaveText('Nearly even odds');
     const after = await places(page);
     expect(after).toHaveLength(before.length);
     expect(moved(before, after)).toEqual([]);
@@ -452,7 +459,7 @@ test('at 320x568 with large text, short words do not move when the label arrives
   const wordsY = async () => (await tip(page).locator('.tip-text').boundingBox()).y;
   const before = await wordsY();
   letGo();
-  await expect(tip(page).locator('.tip-label')).toHaveText('Nearly even', { timeout: 15_000 });
+  await expect(tip(page).locator('.tip-label')).toHaveText('Nearly even odds', { timeout: 15_000 });
   expect(Math.abs((await wordsY()) - before)).toBeLessThanOrEqual(1);
 });
 

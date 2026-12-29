@@ -144,11 +144,21 @@ describe("choosing a betting strategy", () => {
     expect(ctx.state.betting).toBeNull();
   });
 
-  it("names the first choice after the playing strategy where it has bets of its own (#252)", async () => {
+  it("shows Count spread as the choice for Basic + deviations, whose ramp bets the same, with no entry of its own", async () => {
     server.settings = ok({ v: 5, strategyId: "basic-dev" });
+    const ctx = await mount();
+    expect(options()).toEqual(PRESET_NAMES);
+    expect(picked()).toEqual(["Count spread"]);
+    expect([ctx.state.betting, ctx.state.settings.bettingId]).toEqual([null, "strategy"]); // nothing changed: the strategy's ramp suggests
+    expect(settingsSaves()).toEqual([]);
+  });
+
+  it("keeps the entry for a player's own strategy with its own bets", async () => {
+    server.strategies = ok([strat({ betRamp: "25:1,1,2,4,8" })]);
+    server.settings = ok({ v: 5, strategyId: ID(50) });
     await mount();
-    expect(options()[0]).toBe("Basic + deviations' own bets");
-    expect(picked()).toEqual(["Basic + deviations' own bets"]);
+    expect(options()[0]).toBe("Counter's own bets");
+    expect(picked()).toEqual(["Counter's own bets"]);
   });
 
   it("an id with no strategy behind it shows and plays None, and stays saved", async () => {
@@ -174,19 +184,17 @@ describe("choosing a betting strategy", () => {
     expect(ctx.state.betting.name).toBe("Alpha");
   });
 
-  it("is a draft in Settings, saved with Save", async () => {
+  it("says whether the suggestion shows, following Bet suggestions", async () => {
     server.plans = ok([plan(1, "Alpha")]);
-    const ctx = await mount({ path: "/settings#play" });
+    const ctx = await mount();
     await choose("Alpha");
-    expect(settingsSaves()).toEqual([]);
-    expect(ctx.state.betting).toBeNull();
-    expect(screen.getByText("1 unsaved change")).toBeTruthy();
-    expect(screen.getByText(/The suggested bet shows with Coach on/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("switch", { name: /Bet suggestions/ })); // the note reads the draft's switch
-    expect(screen.getByText(/Bet suggestions are off\.$/)).toBeTruthy();
-    await press("Save changes");
     expect(settingsSaves().at(-1).bettingId).toBe(ID(1));
     expect(ctx.state.betting.name).toBe("Alpha");
+    expect(screen.getByText(/The suggested bet shows with Coach on/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("switch", { name: /Bet suggestions/ }));
+    await flush();
+    expect(settingsSaves().at(-1).suggestBets).toBe(false);
+    expect(screen.getByText(/Bet suggestions are off\.$/)).toBeTruthy();
   });
 });
 
