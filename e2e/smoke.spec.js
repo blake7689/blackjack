@@ -38,7 +38,7 @@ test('cold-start session restore waits out a slow API (#75)', async ({ page }) =
 // size, so a change of the fixture's deck count means a new seed. To re-pick: replay those steps over createShoe (src/utils/cards.js) and keep a round whose
 // cards are all different, with no pair, no blackjack, no ace or ten up, a Hit that neither busts nor makes 21, and a dealer that has to draw.
 //   player king of diamonds + 4 of clubs = 14, dealer 6 of clubs up + jack of hearts in the hole (16, no blackjack).
-//   Hit draws the 5 of hearts (19); Stay; the dealer flips the hole card and draws the 3 of diamonds (19: a push).
+//   Hit draws the 5 of hearts (19); Stand; the dealer flips the hole card and draws the 3 of diamonds (19: a push).
 // If the app's use of Math.random changes, these card assertions fail first and the seed needs re-picking.
 test('the keys wait while cards move through a whole round (#72)', async ({ page }) => {
   const api = await stubApi(page);
@@ -75,7 +75,7 @@ test('the keys wait while cards move through a whole round (#72)', async ({ page
   await expect(page.getByRole('img', { name: '6 of clubs' })).toBeVisible();
   await page.getByRole('button', { name: 'Hit' }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('img', { name: 'jack of hearts' })).toBeVisible(); // the hole card was flipped
   await page.getByRole('button', { name: 'Next hand' }).click();
@@ -165,10 +165,10 @@ test('"No thanks" at the offers: no insurance bet, the dealer checks, the hole c
   await expect(page.getByRole('img', { name: '7 of clubs' })).toHaveCount(0);
 
   await offers.getByRole('button', { name: 'No thanks' }).click();
-  await expect(page.getByRole('button', { name: 'Stay' })).toBeEnabled({ timeout: 15_000 }); // the peek found nothing: the player's turn
+  await expect(page.getByRole('button', { name: 'Stand' })).toBeEnabled({ timeout: 15_000 }); // the peek found nothing: the player's turn
   await expect(page.getByRole('img', { name: '7 of clubs' })).toHaveCount(0); // the hole card is still face down
   await expect(page.getByRole('group', { name: 'Offers' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Stay' }).click();
+  await page.getByRole('button', { name: 'Stand' }).click();
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('img', { name: '7 of clubs' })).toBeVisible();
 
@@ -239,7 +239,7 @@ test('browser Back to Home, then Play, keeps the live round and its stake (#196)
   await expect(page).toHaveURL(/\/game$/);
   for (const card of ['king of diamonds', '4 of clubs', '6 of clubs']) await expect(page.getByRole('img', { name: card })).toBeVisible();
   await expect(page.locator('#bal')).toHaveText('$990');
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toHaveLength(1);
@@ -280,7 +280,7 @@ test('saved settings that arrive mid-round wait for the next hand (#196)', async
   await openUnloadedTable(page);
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
-  const stay = page.getByRole('button', { name: 'Stay' });
+  const stay = page.getByRole('button', { name: 'Stand' });
   await expect(stay).toBeEnabled({ timeout: 15_000 });
   await expect.poll(() => settingsGets(api)).toBeGreaterThan(1);
   const answered = page.waitForResponse((r) => r.url().endsWith('/player/me/settings') && r.ok());
@@ -390,7 +390,7 @@ test('a refusal that arrives a round late never replaces the new round\'s verdic
   await expect(page.locator('.rack-wrap:not(.off)')).toBeVisible({ timeout: 15_000 });
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
-  const stay = page.getByRole('button', { name: 'Stay' });
+  const stay = page.getByRole('button', { name: 'Stand' });
   await expect(stay).toBeEnabled({ timeout: 15_000 });
 
   release();

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { INSURANCE, rulesFor, ruleText, surrendersFirst } from "../../utils/strategy/deviations";
-import { changeRules, noRoom, ruleProblem, unusedRule } from "../../utils/strategy/draft";
+import { afterSurrender, changeRules, isCovered, noRoom, ruleProblem, unusedRule } from "../../utils/strategy/draft";
 import { signedCount } from "../../utils/strategy/explain";
 
 const INDEXES = Array.from({ length: 41 }, (_, i) => i - 20);
@@ -10,8 +10,8 @@ const when = ({ index, below }) => (below ? `under ${signedCount(index)}` : `at 
 const words = (rule) => `${when(rule)}, ${MOVES[rule.action].toLowerCase()}`;
 
 // One cell's count rules (#252), or the insurance rule: listed, added, changed and removed. `countRules` as the strategy holds it (null = the
-// standard list); `onChange(text)` gets the whole list.
-export default function CountRules({ cell, countRules, settings, onChange }) {
+// standard list); `onChange(text)` gets the whole list. `code` is the cell's chart letter.
+export default function CountRules({ cell, code, countRules, settings, onChange }) {
   const insurance = cell === INSURANCE.cell;
   const moves = insurance ? ["insurance"] : ["hit", "stand", "double", ...(cell[0] === "p" ? ["split"] : []), "surrender"];
   const [form, setForm] = useState(null); // { old: the changed rule's text or null, index, below, action, error }
@@ -71,12 +71,13 @@ export default function CountRules({ cell, countRules, settings, onChange }) {
       {!insurance && <h3>Count rules</h3>}
       {rules.length > 0 && (
         <ul>
-          {rules.map((rule) => {
+          {rules.map((rule, i) => {
             const text = ruleText(rule);
-            const why = unusedRule(rule, cell, settings);
+            const why = unusedRule(rule, cell, settings) ?? (isCovered(rules, i, cell, settings) ? "a rule above already covers it" : null);
+            const after = rule.action !== "surrender" && standard.includes(rule) ? afterSurrender(cell, code, settings, countRules) : "";
             return (
               <li key={text}>
-                <span>{words(rule).replace(/^./, (c) => c.toUpperCase())}{why && <small>Not used: {why}.</small>}</span>
+                <span>{words(rule).replace(/^./, (c) => c.toUpperCase())}{after}{why && <small>Not used: {why}.</small>}</span>
                 <button type="button" className="btn" data-change={text} aria-label={`Change rule: ${words(rule)}`} onClick={() => open(rule)}>Change</button>
                 <button type="button" className="btn" aria-label={`Remove rule: ${words(rule)}`} onClick={() => remove(rule)}>Remove</button>
               </li>

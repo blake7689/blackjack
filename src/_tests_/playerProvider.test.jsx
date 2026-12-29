@@ -403,6 +403,87 @@ describe("credits", () => {
   });
 });
 
+// A payout sent and not yet answered (#252 round 2): a reload, a closed tab or a log out can still lose it, so the page warns until then.
+describe("a payout still being sent", () => {
+  const guarded = () => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
+  const settle = (ctx, seq, amount = 25) => act(() => ctx.applyCreditEvent({ seq, kind: "settle", amount }, vi.fn()));
+
+  it.each([
+    ["is answered", (gate) => gate.resolve({ credits: 1025, openStake: 0 })],
+    ["is refused", (gate) => gate.reject(refusal(422))],
+  ])("guards the page until it %s", async (_, end) => {
+    const { ctx } = await signedIn();
+    const gate = deferred();
+    engine.settleRound.mockReturnValue(gate.promise);
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+    settle(ctx, 1);
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { end(gate); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  it("stays guarded while an unknown outcome is retried", async () => {
+    vi.useFakeTimers();
+    const { ctx } = await signedIn();
+    engine.settleRound.mockRejectedValueOnce(refusal(500)).mockResolvedValue({ credits: 1025, openStake: 0 });
+    settle(ctx, 1);
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(engine.settleRound).toHaveBeenCalledTimes(2);
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  it("guards until the last of two is answered, and not for a lost round's nothing", async () => {
+    const { ctx } = await signedIn();
+    const [first, second, nothing] = [deferred(), deferred(), deferred()];
+    engine.settleRound.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValueOnce(nothing.promise);
+    settle(ctx, 1);
+    settle(ctx, 2);
+    await act(async () => { first.resolve({ credits: 1000, openStake: 0 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { second.resolve({ credits: 1000, openStake: 0 }); });
+    await settleQueue();
+    expect(guarded()).toBe(false);
+    settle(ctx, 3, 0);
+    await settleQueue();
+    expect(engine.settleRound).toHaveBeenCalledTimes(3); // sent, and still unanswered
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  it("drops the guard at sign-out, and a late answer leaves the next sign-in's count right", async () => {
+    const { ctx } = await signedIn();
+    const late = deferred();
+    const next = deferred();
+    engine.settleRound.mockReturnValueOnce(late.promise).mockReturnValueOnce(next.promise);
+    settle(ctx, 1);
+    await settleQueue();
+    act(() => { ctx.logout(); });
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+    await act(async () => { await ctx.login({}); });
+    settle(ctx, 2);
+    await act(async () => { late.resolve({ credits: 1, openStake: 0 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { next.resolve({ credits: 1025, openStake: 0 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  it("takes its guard with it when the provider goes", async () => {
+    const { ctx, unmount } = await signedIn();
+    engine.settleRound.mockReturnValue(new Promise(() => {}));
+    settle(ctx, 1);
+    await settleQueue();
+    expect(guarded()).toBe(true);
+    unmount();
+    expect(guarded()).toBe(false);
+  });
+});
+
 describe("ledger retries and refusals (#23)", () => {
   // Moves the fake clock, then lets every follow-up promise of the queue finish.
   const tick = (ms) => act(async () => {

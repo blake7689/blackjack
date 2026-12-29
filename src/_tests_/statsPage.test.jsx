@@ -505,14 +505,14 @@ describe("History with no limit (#252)", () => {
   it("reaches every one of 1,120 stored rounds, 50 at a time, each shoe in one group", { timeout: 60_000 }, async () => {
     server.list = serve(1120);
     await show();
-    expect(shown().textContent).toBe("50 rounds shown");
+    expect(shown().textContent).toBe("50 rounds loaded");
     expect(shown().getAttribute("aria-live")).toBe("polite");
     for (let loads = 0; more(); loads++) {
       expect(loads).toBeLessThan(30);
       await load();
     }
     expect(ids()).toEqual(Array.from({ length: 1120 }, (_, i) => 1120 - i));
-    expect(shown().textContent).toBe("All 1120 rounds shown");
+    expect(shown().textContent).toBe("All 1120 rounds loaded");
     expect(document.querySelectorAll(".shoe-grp")).toHaveLength(160); // no shoe split in two by a page boundary
     expect([...document.querySelectorAll(".shoe-sum > span:first-child")].every((s) => s.textContent === "7 rounds")).toBe(true);
     expect(screen.queryByText("so far (more of this shoe may follow)")).toBeNull();
@@ -549,7 +549,7 @@ describe("History with no limit (#252)", () => {
     act(() => more().focus());
     await load();
     expect([more(), document.activeElement, ids()]).toEqual([null, box(), [5]]);
-    expect(shown().textContent).toBe("1 round shown");
+    expect(shown().textContent).toBe("1 round loaded");
   });
 
   it.each([
@@ -565,7 +565,7 @@ describe("History with no limit (#252)", () => {
     expect(screen.getByRole("alert").textContent).toBe(message);
     expect(box().contains(screen.getByRole("alert"))).toBe(true);
     expect(ids()).toEqual(before);
-    expect(shown().textContent).toBe("50 rounds shown");
+    expect(shown().textContent).toBe("50 rounds loaded");
     expect([document.activeElement, more().getAttribute("aria-disabled")]).toEqual([more(), "false"]);
     refuse(null);
     await load();

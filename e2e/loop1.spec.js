@@ -12,10 +12,10 @@ test('the play keys and Next hand carry the mockup\'s icons, and keep their acce
   await placeBet(page);
   await key(page, 'Deal').click();
   await expect(key(page, 'Hit')).not.toHaveAttribute('aria-disabled', 'true', { timeout: 15_000 });
-  expect(await Promise.all(['Double', 'Split', 'Surrender', 'Stay', 'Hit'].map((name) => icon(key(page, name))))).toEqual(
+  expect(await Promise.all(['Double', 'Split', 'Surrender', 'Stand', 'Hit'].map((name) => icon(key(page, name))))).toEqual(
     ['#i-double', '#i-split', '#i-surrender', '#i-stay', '#i-hit']);
   await key(page, 'Hit').click();
-  await key(page, 'Stay').click({ timeout: 15_000 });
+  await key(page, 'Stand').click({ timeout: 15_000 });
   await expect(key(page, 'Next hand')).toBeVisible({ timeout: 30_000 });
   expect(await icon(key(page, 'Next hand'))).toBe('#i-next');
 });

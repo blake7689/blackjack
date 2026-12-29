@@ -77,18 +77,39 @@ export function unusedRule(rule, cell, settings) {
   return rule.own || appliesTo(rule, settings) ? null : "this standard figure doesn't hold under your table's rules";
 }
 
+// Whether a rule listed above `rules[at]` (a cell's, in the order tried) plays wherever it would: same way, a range as wide, and a move
+// that can always be made when this one's can.
+export function isCovered(rules, at, cell, settings) {
+  const { index, below, action, noneBelow } = rules[at];
+  return !noneBelow && rules.slice(0, at).some((r) => !r.below === !below && (below ? r.index >= index : r.index <= index)
+    && ["hit", "stand", action].includes(r.action) && !unusedRule(r, cell, settings));
+}
+
+// The chart's move where surrender can't be made, and the cells whose count rules act on `cell`: a pair not split is also its total.
+function acting(cell, code, settings) {
+  const otherwise = code === "p" && !settings.doubleAfterSplit ? "hit" : PLAYS[code];
+  const pair = /^p(\d+)v(.+)$/.exec(cell);
+  const total = pair && `h${pair[1] * 2}v${pair[2]}`;
+  return { otherwise, total, cells: pair && otherwise !== "split" ? [cell, total] : [cell] };
+}
+
+// What a standard hit, stand or double on `cell` adds to its words where surrender is tried first: by the chart, or by a standard figure.
+export function afterSurrender(cell, code, settings, countRules) {
+  const { cells } = acting(cell, code, settings);
+  const first = (settings.surrender !== SurrenderOptions.NONE && "Rrq".includes(code))
+    || rulesFor(countRules).standard.some((d) => d.action === "surrender" && cells.includes(d.cell) && !unusedRule(d, cell, settings));
+  return first ? " when you can't surrender" : "";
+}
+
 // The count rules that act on a chart cell under the table's rules, for the editor's marks: [{ mark, text }], in the order `recommend` takes
 // them (the first that fits is played). `code` is the cell's chart letter. A standard rule that leaves the move as it is goes unmarked.
 export function countRulesAt(cell, code, deviations, settings, countRules) {
   if (!deviations) return [];
   const canGiveUp = settings.surrender !== SurrenderOptions.NONE;
   const surrenders = canGiveUp && "Rrq".includes(code);
-  const otherwise = code === "p" && !settings.doubleAfterSplit ? "hit" : PLAYS[code]; // the move where surrender can't be made
-  const pair = /^p(\d+)v(.+)$/.exec(cell);
-  const total = pair && `h${pair[1] * 2}v${pair[2]}`;
-  const cells = pair && otherwise !== "split" ? [cell, total] : [cell]; // a pair not split is also its total
+  const { otherwise, total, cells } = acting(cell, code, settings);
   // nor is a "surrender else split" pair while it surrenders: the player's rules for its total (which beat a surrender) apply then
-  const ownCells = pair && surrenders && code === "q" ? [cell, total] : cells;
+  const ownCells = total && surrenders && code === "q" ? [cell, total] : cells;
   const { own, standard } = rulesFor(countRules);
   const usable = (rule) => !unusedRule(rule, cell, settings);
   const under = (index) => ({ mark: `<${index}`, when: `under count ${signedCount(index)}` });
@@ -98,7 +119,7 @@ export function countRulesAt(cell, code, deviations, settings, countRules) {
     return { mark, text: `${when}, ${r.action}${cells.includes(r.cell) ? "" : " when you can surrender"}` };
   });
   const rules = surrendersFirst(standard).filter((d) => cells.includes(d.cell) && usable(d));
-  const behindSurrender = surrenders || rules.some((d) => d.action === "surrender");
+  const behind = afterSurrender(cell, code, settings, countRules);
   return mine.concat(rules.flatMap(({ action, index, below, noneBelow, own: moved }) => {
     if (action === "surrender") {
       const { mark, when } = from(index);
@@ -108,6 +129,6 @@ export function countRulesAt(cell, code, deviations, settings, countRules) {
     }
     if (action === otherwise && !moved) return [];
     const { mark, when } = below ? under(index) : from(index);
-    return [{ mark, text: `${when}, ${action}${behindSurrender ? " when you can't surrender" : ""}` }];
+    return [{ mark, text: `${when}, ${action}${behind}` }];
   }));
 }

@@ -26,7 +26,7 @@ test('a saved "Sound on" plays and loads nothing, Sound and Volume cannot be cha
   await login(page);
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.summary')).toContainText('You lost');
   await expect.poll(() => page.evaluate(() => window.__sound.buzzes.length)).toBe(1); // the round's one buzz
@@ -81,7 +81,7 @@ test('with Sound and Vibration off (the default) a hand makes no audio, no sound
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   expect(await page.evaluate(() => window.__sound)).toEqual({ contexts: 0, buzzes: 0 });
   expect(files).toEqual([]);

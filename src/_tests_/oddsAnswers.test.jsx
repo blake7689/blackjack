@@ -160,7 +160,7 @@ describe("GameProvider asks at every decision", () => {
     analyse(job, ({ id, result }) => answer(workers[0], id, result));
     act(() => { finishAnimations(); });
     tick();
-    const stay = screen.getByRole("button", { name: /^Stay/ });
+    const stay = screen.getByRole("button", { name: /^Stand/ });
     expect(stay.querySelector("small").textContent).toMatch(/^\d+% to win$/);
     expect(container.querySelector(".tip-bust").textContent).toMatch(/^Dealer busts \d+%$/);
   });

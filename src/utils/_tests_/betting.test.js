@@ -5,7 +5,7 @@ import { gameReducer, initialGameState, nextAutoAction, sanitizeSettings } from 
 import { RULE_PRESETS } from "../rulePresets";
 import { GamePhases } from "../constants/gamePhases";
 import { STRATEGIES } from "../strategy/recommend";
-import { cleanPlan, countBand, isPlanDirty, MATCH, nextStep, nextStreak, planBet, planDraftOf, planOf, planProblems, PRESETS, samePlan, smallestBet, validPlan } from "../strategy/betting";
+import { cleanPlan, countBand, isPlanDirty, MATCH, nextStep, planBet, planDraftOf, planOf, planProblems, PRESETS, samePlan, smallestBet, validPlan } from "../strategy/betting";
 import { tipFor } from "../strategy/advice";
 import { dropDraft, keepDraft, planDrafts, takeDraft } from "../strategy/savedDraft";
 import { bettingNote, HOUSE_EDGE_NOTE } from "../ruleCatalog";
@@ -85,10 +85,6 @@ describe("the plans", () => {
     expect(smallestBet(plan({ steps: "4,2,9", count: "0,3,2,5,9" }))).toBe(40);
     expect(smallestBet(plan({ maxBet: 10, steps: "4" }))).toBe(10);
     expect(smallestBet(plan({ count: "0,0,0,0,0" }))).toBeNull();
-  });
-
-  it("counts wins or losses in a row, pushes neither adding nor ending", () => {
-    expect([10, 5, 0, -1, -1, 0, 3].reduce((seen, net) => [...seen, nextStreak(seen.at(-1) ?? 0, net)], [])).toEqual([1, 2, 2, -1, -2, -2, 1]);
   });
 
   it("compares plans by how they bet: a rename or a reload is no change", () => {
@@ -242,9 +238,9 @@ describe("the step in the reducer", () => {
     const seen = [];
     for (const cards of [LOSS, LOSS, PUSH, LOSS, WIN, LOSS]) {
       s = play(s, cards);
-      seen.push([s.betStep, s.betStreak]);
+      seen.push(s.betStep);
     }
-    expect(seen).toEqual([[1, -1], [2, -2], [2, -2], [3, -3], [0, 1], [1, -1]]);
+    expect(seen).toEqual([1, 2, 2, 3, 0, 1]);
   });
 
   it("counts insurance in the round's net: a paid insurance on a lost hand is a push", () => {
@@ -258,19 +254,13 @@ describe("the step in the reducer", () => {
     expect(s.betStep).toBe(2);
   });
 
-  it("a forfeited round breaks the streak as a loss but, never settled, leaves the step", () => {
+  it("a forfeited round counts as lost in the session but, never settled, leaves the step", () => {
     let s = play(play(table(preset("martingale")), WIN), LOSS);
-    expect([s.betStep, s.betStreak]).toEqual([1, -1]);
+    expect([s.betStep, s.session.losses]).toEqual([1, 1]);
     s = start(s, LOSS);
     const left = run(s, { type: "RESET_GAME", shoe: stackedShoe(["2"]) });
-    expect([left.betStep, left.betStreak]).toEqual([1, -2]);
-    expect(run(left, { type: "RESET_GAME", shoe: stackedShoe(["2"]) }).betStreak).toBe(-2); // nothing on the table: nothing forfeited
-  });
-
-  it("a streak that counted a refused payout starts over at the next deal", () => {
-    const s = { ...play(table(preset("paroli")), WIN), payoutNotice: "Payout refused" };
-    expect(s.betStreak).toBe(1);
-    expect(start(s, WIN).betStreak).toBe(0);
+    expect([left.betStep, left.session.losses]).toEqual([1, 2]);
+    expect(run(left, { type: "RESET_GAME", shoe: stackedShoe(["2"]) }).session.losses).toBe(2); // nothing on the table: nothing forfeited
   });
 
   it("a refused payout moves the step as the lost round it was, unless the plan changed since", () => {
@@ -295,12 +285,12 @@ describe("the step in the reducer", () => {
   it("is cleared by sign-out", () => {
     const s = play(table(preset("martingale")), LOSS);
     const out = run(s, { type: "SIGN_OUT" });
-    expect([out.betting, out.betStep, out.betStreak]).toEqual([null, 0, 0]);
+    expect([out.betting, out.betStep]).toEqual([null, 0]);
   });
 
   it("stays at 0 with no plan", () => {
     const s = play(table(null), LOSS);
-    expect([s.betStep, s.betStreak]).toEqual([0, -1]);
+    expect(s.betStep).toBe(0);
   });
 });
 
@@ -310,31 +300,25 @@ const between = (extra = {}, settings = {}) => ({
   ...initialGameState, phase: GamePhases.PRE_DEAL, shoe: stackedShoe(["2"]), settings: { ...initialGameState.settings, strategyHelp: "coach", ...settings }, ...extra,
 });
 const line = (state, credits = 100000) => tipFor(state, { credits, busy: false }).text;
-const bet = (text) => Number(/Bet \$([\d,.]+)/.exec(text)?.[1].replace(/,/g, "") ?? NaN);
+const bet = (text) => Number(/Suggested bet \$([\d,.]+)/.exec(text)?.[1].replace(/,/g, "") ?? NaN);
 
 describe("the suggested bet", () => {
   it("is the plan's bet at its step, in place of the strategy's own ramp", () => {
     const martingale = preset("martingale");
-    expect([0, 1, 5].map((betStep) => line(between({ betting: martingale, betStep })))).toEqual(["Bet $25", "Bet $50", "Bet $800"]);
-    expect(line(between({ betting: martingale, strategy: STRATEGIES["basic-dev"], betStep: 2 }))).toBe("Bet $100");
+    expect([0, 1, 5].map((betStep) => line(between({ betting: martingale, betStep })))).toEqual(["Suggested bet $25", "Suggested bet $50", "Suggested bet $800"]);
+    expect(line(between({ betting: martingale, strategy: STRATEGIES["basic-dev"], betStep: 2 }))).toBe("Suggested bet $100");
   });
 
   it("keeps today's ramp suggestion with no plan, whatever the step", () => {
     const state = between({ strategy: STRATEGIES["basic-dev"], betStep: 4, runningCount: 5 });
-    expect(line(state)).toBe("Bet $200 · count +5");
+    expect(line(state)).toBe("Suggested bet $200");
     expect(line(between({ strategy: STRATEGIES.basic }))).toBe("");
   });
 
-  it("names the count only for a plan that bets by it, and sits out at 0", () => {
-    expect(line(between({ betting: preset("count"), runningCount: 3 }))).toBe("Bet $50 · count +3");
-    expect(line(between({ betting: plan({ count: "0,1,1,1,1" }) }))).toBe("Sit out · count 0");
-    expect(line(between({ betting: preset("flat"), runningCount: 9 }))).toBe("Bet $25");
-  });
-
-  it("says the run of wins or losses, but not over a refused payout", () => {
-    expect(line(between({ betting: preset("paroli"), betStreak: 2 }))).toBe("Bet $25 · won 2 in a row");
-    expect(line(between({ betting: preset("paroli"), betStreak: -3 }))).toBe("Bet $25 · lost 3 in a row");
-    expect(line(between({ betting: preset("paroli"), betStreak: 2, payoutNotice: "refused" }))).toBe("Bet $25");
+  it("follows the count for a plan that bets by it, and sits out at 0", () => {
+    expect(line(between({ betting: preset("count"), runningCount: 3 }))).toBe("Suggested bet $50");
+    expect(line(between({ betting: plan({ count: "0,1,1,1,1" }) }))).toBe("Suggested: sit out");
+    expect(line(between({ betting: preset("flat"), runningCount: 9 }))).toBe("Suggested bet $25");
   });
 
   it("is said by Coach alone, and only before the deal", () => {
@@ -344,7 +328,7 @@ describe("the suggested bet", () => {
   });
 
   it("counts the chips already in the circle as still there to bet", () => {
-    expect(line(between({ betting: preset("flat"), betCircle: 20, betSpots: [20, 0, 0] }), 5)).toBe("Bet $25");
+    expect(line(between({ betting: preset("flat"), betCircle: 20, betSpots: [20, 0, 0] }), 5)).toBe("Suggested bet $25");
   });
 
   // Never past the balance, whatever the plan, the step, the count, the spots and the rack's chips.
@@ -375,7 +359,7 @@ describe("the suggested bet", () => {
     expect(over.slice(0, 3)).toEqual([]);
     expect(none).toBeGreaterThan(0);
     expect(line(between({ betting: preset("martingale"), betStep: 5 }, { handSpots: 3, chipValues: "25,100" }), 60)).toBe("");
-    expect(line(between({ betting: preset("martingale"), betStep: 5 }, { handSpots: 3, chipValues: "25,100" }), 250)).toBe("Bet $75 per spot");
+    expect(line(between({ betting: preset("martingale"), betStep: 5 }, { handSpots: 3, chipValues: "25,100" }), 250)).toBe("Suggested bet $75 per spot");
   });
 });
 

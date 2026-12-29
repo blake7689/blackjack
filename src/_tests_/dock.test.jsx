@@ -656,23 +656,23 @@ describe("Dock", () => {
   });
 
   describe("your move", () => {
-    it("the keys in order: Double, Split, Surrender, Triple (when on), Stay, Hit", () => {
+    it("the keys in order: Double, Split, Surrender, Triple (when on), Stand, Hit", () => {
       const { container, rerender, gameState } = show(playing());
-      expect(names(container)).toEqual(["Double", "Split", "Surrender", "Stay", "Hit"]);
+      expect(names(container)).toEqual(["Double", "Split", "Surrender", "Stand", "Hit"]);
       gameState.settings = settings({ tripleDown: true });
       rerender(<Dock busy={false} />);
-      expect(names(container)).toEqual(["Double", "Split", "Surrender", "Triple", "Stay", "Hit"]);
+      expect(names(container)).toEqual(["Double", "Split", "Surrender", "Triple", "Stand", "Hit"]);
     });
 
     it("wires each key to the hand in play", () => {
       const { gameActions } = show(playing(["8", "8"], {}, { selectedHandIndex: 1, hands: [hand(["10", "9"], { status: HandStatus.DONE }), hand(["8", "8"])], settings: settings({ tripleDown: true }) }));
-      for (const name of ["Hit", "Stay", "Double", "Triple", "Split", "Surrender"]) fireEvent.click(key(name));
+      for (const name of ["Hit", "Stand", "Double", "Triple", "Split", "Surrender"]) fireEvent.click(key(name));
       for (const act of ["hit", "stand", "double", "triple", "split", "surrender"]) expect(gameActions[act].mock.calls, act).toEqual([[1]]);
     });
 
     it("a player turn with no hands yet dims every key instead of crashing", () => {
       show({ phase: PLAYER_TURN, hands: [] });
-      for (const name of ["Double", "Split", "Surrender", "Stay", "Hit"]) expect(dimmed(name), name).toBe(true);
+      for (const name of ["Double", "Split", "Surrender", "Stand", "Hit"]) expect(dimmed(name), name).toBe(true);
     });
 
     it("hides what a setting turns off: Surrender none, Triple off", () => {
@@ -687,7 +687,7 @@ describe("Dock", () => {
         expect(dimmed(name), name).toBe(true);
         fireEvent.click(key(name));
       }
-      expect(dimmed("Hit") || dimmed("Stay")).toBe(false);
+      expect(dimmed("Hit") || dimmed("Stand")).toBe(false);
       for (const act of ["split", "double", "triple", "surrender"]) expect(gameActions[act]).not.toHaveBeenCalled();
     });
 
@@ -703,7 +703,7 @@ describe("Dock", () => {
     });
 
     it("dims every key unless it is your turn on a hand still in play with its cards dealt", () => {
-      const off = (game, opts) => { const { unmount } = show(game, opts); const all = ["Hit", "Stay", "Double", "Split", "Surrender"].map(dimmed); unmount(); return all.every(Boolean); };
+      const off = (game, opts) => { const { unmount } = show(game, opts); const all = ["Hit", "Stand", "Double", "Split", "Surrender"].map(dimmed); unmount(); return all.every(Boolean); };
       expect(off(playing(["8", "8"]), { busy: true })).toBe(true);
       expect(off({ ...playing(["8", "8"]), phase: DEALER_TURN })).toBe(true);
       expect(off({ ...playing(["8", "8"]), phase: PEEK })).toBe(true);
@@ -715,7 +715,7 @@ describe("Dock", () => {
     it("a split ace has no Hit unless the rules allow it", () => {
       show(playing(["A", "5"], { isSplit: true }));
       expect(dimmed("Hit")).toBe(true);
-      expect(dimmed("Stay")).toBe(false);
+      expect(dimmed("Stand")).toBe(false);
       cleanup();
       show(playing(["A", "5"], { isSplit: true }, { settings: settings({ hitSplitAces: true }) }));
       expect(dimmed("Hit")).toBe(false);
@@ -810,9 +810,9 @@ describe("Dock", () => {
 
   describe("icons (L1-10: the mockup's key() icons; the accessible names stay the words)", () => {
     const ic = (name) => key(name).querySelector("svg use")?.getAttribute("href") ?? null;
-    it("your move: Double, Split, Surrender, Triple, Stay (-) and Hit (+)", () => {
+    it("your move: Double, Split, Surrender, Triple, Stand (-) and Hit (+)", () => {
       show(playing(["8", "8"], {}, { settings: settings({ tripleDown: true }) }));
-      expect(["Double", "Split", "Surrender", "Triple", "Stay", "Hit"].map(ic)).toEqual(["#i-double", "#i-split", "#i-surrender", "#i-triple", "#i-stay", "#i-hit"]);
+      expect(["Double", "Split", "Surrender", "Triple", "Stand", "Hit"].map(ic)).toEqual(["#i-double", "#i-split", "#i-surrender", "#i-triple", "#i-stay", "#i-hit"]);
       expect(key("Hit").querySelector("svg").getAttribute("aria-hidden")).toBe("true");
     });
 
@@ -925,7 +925,7 @@ describe("Dock", () => {
         const three = show(playing(["10", "6", "2"], {}, { settings: rules }));
         for (const k of ["d", "p", "t", "r"]) press(k);
         for (const act of ["double", "split", "triple", "surrender"]) expect(three.gameActions[act], act).not.toHaveBeenCalled();
-        press("s"); // Stay is still live
+        press("s"); // Stand is still live
         expect(three.gameActions.stand).toHaveBeenCalledOnce();
         cleanup();
         const ace = show(playing(["A", "5"], { isSplit: true }));
@@ -1033,7 +1033,7 @@ describe("Dock", () => {
 
       it("the letter keys still work with a button focused (only Space and Enter are the button's own)", () => {
         const { gameActions } = show(pairInPlay());
-        press("h", {}, key("Stay"));
+        press("h", {}, key("Stand"));
         expect(gameActions.hit).toHaveBeenCalledOnce();
       });
     });
@@ -1115,7 +1115,7 @@ describe("Dock", () => {
 
       it("every key that has one says it: aria-keyshortcuts, and a kbd hint the screen reader skips", () => {
         const { container } = show(pairInPlay());
-        expect(shortcuts(container)).toEqual([["Double", "D"], ["Split", "P"], ["Surrender", "R"], ["Triple", "T"], ["Stay", "S"], ["Hit", "H"]]);
+        expect(shortcuts(container)).toEqual([["Double", "D"], ["Split", "P"], ["Surrender", "R"], ["Triple", "T"], ["Stand", "S"], ["Hit", "H"]]);
         for (const k of container.querySelectorAll("kbd")) expect(k.getAttribute("aria-hidden")).toBe("true");
         cleanup();
         const offers = show(offering(openOffers));
@@ -1138,7 +1138,7 @@ describe("Dock", () => {
     describe("focus once the cards have landed", () => {
       it("your move: Hit takes focus when busy clears, if focus was on nothing or in the dock", () => {
         const { rerender } = show(playing(), { busy: true });
-        key("Stay").focus();
+        key("Stand").focus();
         rerender(<Dock busy={false} />);
         expect(document.activeElement).toBe(key("Hit"));
       });
@@ -1200,10 +1200,10 @@ describe("Dock", () => {
       Object.assign(gameState, playing());
       rerender(<Dock busy={false} />);
       expect(document.activeElement).toBe(key("Hit")); // from a dock key to Hit
-      key("Stay").focus();
+      key("Stand").focus();
       gameState.phase = DEALER_TURN;
       rerender(<Dock busy={false} />);
-      expect(document.activeElement).toBe(key("Stay")); // nothing to move to: it stays
+      expect(document.activeElement).toBe(key("Stand")); // nothing to move to: it stays
       gameState.phase = POST_ROUND;
       rerender(<Dock busy={false} />);
       expect(document.activeElement).toBe(key("Next hand"));

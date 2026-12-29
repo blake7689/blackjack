@@ -101,7 +101,7 @@ function Shoes({ first }) {
         )}
         {nextBefore && <button type="button" className="btn more" aria-disabled={more === "loading"} onClick={loadMore}>Load more</button>}
       </div>
-      <p className="note" aria-live="polite">{!nextBefore && items.length > 1 && "All "}{`${items.length} round${items.length === 1 ? "" : "s"} shown`}</p>
+      <p className="note" aria-live="polite">{!nextBefore && items.length > 1 && "All "}{`${items.length} round${items.length === 1 ? "" : "s"} loaded`}</p>
       <p className="note">{NOT_KEPT}</p>
     </>
   );

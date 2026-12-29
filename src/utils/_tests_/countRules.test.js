@@ -7,8 +7,8 @@ import { SurrenderOptions, BlackjackPayouts } from "../constants/ruleOptions";
 import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { card, gradeDecision, recommend, recommendOffer, STRATEGIES } from "../strategy/recommend";
-import { DEVIATIONS, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, STANDARD_RULES, validRules } from "../strategy/deviations";
-import { changeRules, countRulesAt, draftOf, isDirty, noRoom, recordOf, ruleProblem, unusedRule } from "../strategy/draft";
+import { DEVIATIONS, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, STANDARD_RULES, surrendersFirst, validRules } from "../strategy/deviations";
+import { afterSurrender, changeRules, countRulesAt, draftOf, isCovered, isDirty, noRoom, recordOf, ruleProblem, unusedRule } from "../strategy/draft";
 import { keepDraft, takeDraft } from "../strategy/savedDraft";
 import { basicChart } from "../strategy/charts";
 import { tipFor } from "../strategy/advice";
@@ -297,6 +297,50 @@ describe("the editor's working copy", () => {
     expect(why("pAv6g1D", table({ doubleOn: "9-11" }))).toBe("your table doesn't allow doubling this hand");
   });
 
+  // "Not used: a rule above already covers it." is a claim: taking a covered rule out must change no answer, at any count or choice of moves.
+  it("calls a rule covered only where removing it changes nothing", () => {
+    const cells = [["h16v10", ["10", "6"]], ["h15v10", ["10", "5"]], ["h15v9", ["10", "5"]], ["h9v3", ["5", "4"]], ["p10v6", ["10", "10"]], ["p8v10", ["8", "8"]], ["s18v9", ["ace", "7"]]];
+    const pick = (list, i) => list[i % list.length];
+    let covered = 0;
+    const changed = []; // gathered and asserted once: thousands of expect() calls overran the time limit under coverage
+    for (const [cell, ranks] of cells) {
+      const actions = ["hit", "stand", "double", "surrender", ...(cell[0] === "p" ? ["split"] : [])];
+      const [, way] = /v(\d+|A)$/.exec(cell);
+      for (let seed = 0; seed < 120; seed++) {
+        const extra = [0, 1].map((k) => ruleText({ cell, action: pick(actions, seed + k * 3 + (seed >> 2)), index: ((seed * 7 + k * 11) % 13) - 6, below: (seed >> (k + 1)) % 2 === 1 }));
+        const texts = [...DEVIATIONS.filter((d) => d.cell === cell).map(ruleText), ...extra];
+        if (new Set(texts.map((t) => t.slice(0, -1))).size < texts.length) continue; // one rule a count and way: the editor refuses a second
+        const countRules = texts.join(",");
+        const { own: mine, standard } = rulesFor(countRules);
+        const listed = [...mine, ...surrendersFirst(standard)].filter((r) => r.cell === cell); // as the cell picker lists them
+        for (const surrender of [SurrenderOptions.LATE, SurrenderOptions.NONE]) {
+          const settings = table({ surrender });
+          listed.forEach((rule, i) => {
+            if (unusedRule(rule, cell, settings) || !isCovered(listed, i, cell, settings)) return;
+            covered += 1;
+            const without = countRules.split(",").filter((text) => text !== ruleText(rule)).join(",");
+            const [all, rest] = [own(countRules), own(without)];
+            for (let tc = -8; tc <= 8; tc++) for (const legal of [{ ...ALL, split: true }, NO_SURRENDER, FIRST]) {
+              if (move(ranks, way, rest, tc, legal, settings) !== move(ranks, way, all, tc, legal, settings)) changed.push(`${countRules} without ${ruleText(rule)} at ${tc}`);
+            }
+          });
+        }
+      }
+    }
+    expect(changed).toEqual([]);
+    expect(covered).toBeGreaterThan(50);
+  }, 60_000); // thousands of recommend() calls: past 5 s under coverage
+
+  it("adds \"when you can't surrender\" wherever surrender is tried first, by the chart or a standard figure", () => {
+    const said = " when you can't surrender";
+    expect(afterSurrender("h16v10", "R", table(), null)).toBe(said);
+    expect(afterSurrender("h16v10", "R", table({ surrender: SurrenderOptions.NONE }), null)).toBe("");
+    expect(afterSurrender("h15v9", "H", table(), null)).toBe(said); // the standard +2 surrender
+    expect(afterSurrender("h15v9", "H", table(), "")).toBe("");
+    expect(afterSurrender("p8v10", "H", table(), "h16v9g1R")).toBe("");
+    expect(afterSurrender("h9v3", "H", table(), null)).toBe("");
+  });
+
   it("marks own rules in their cells, in the order they are tried", () => {
     const at = (cell, code, countRules, settings = table()) => countRulesAt(cell, code, true, settings, countRules);
     expect(at("h9v5", "D", "h9v5b-12H,h9v5g3S")).toEqual([
@@ -387,21 +431,21 @@ describe("tips, the why, grading and the post-round line follow the player's rul
     expect(line.rec).toEqual(["hit"]);
     expect(line.b).toBe("differs");
     expect(line.label).toEqual({ kind: "count", text: "Count -1" });
-    expect(line.why).toContain("Your count rule: from -5 up, hit here.");
-    expect(line.why).toContain("Basic strategy would stand.");
+    expect(line.why).toContain("Your rule: at -5 or more, hit.");
+    expect(line.why).toContain("Basic strategy says stand.");
   });
 
   it("words an 'under' rule and names no index where another rule takes over further on", () => {
-    expect(tip(dealt(SEVENTEEN, own("h17v7b5H"))).why).toContain("Your count rule: under +5, hit here.");
+    expect(tip(dealt(SEVENTEEN, own("h17v7b5H"))).why).toContain("Your rule: under +5, hit.");
     const overtaken = tip(dealt(SEVENTEEN, own("h17v7g-5H,h17v7g5S"))).why;
-    expect(overtaken).toContain("Your count rules say to hit here.");
-    expect(overtaken).not.toContain("from -5 up");
+    expect(overtaken).toContain("Your count rules say hit at this count.");
+    expect(overtaken).not.toContain("-5"); // no index is named
   });
 
   it("explains a moved standard rule and a moved insurance rule as the player's", () => {
     const moved = rulesFor("insg5I").standard[0];
     for (const [offer, words] of [["insurance", "take insurance"], ["evenMoney", "take even money"]]) {
-      expect(explain({ action: offer, offer, cell: "insurance", deviation: { ...moved, tc: 6 } })).toBe(`The count is +6. Your count rule: from +5 up, ${words} here.`);
+      expect(explain({ action: offer, offer, cell: "insurance", deviation: { ...moved, tc: 6 } })).toBe(`Your rule: at +5 or more, ${words}.`);
     }
   });
 
@@ -463,7 +507,7 @@ describe("tips, the why, grading and the post-round line follow the player's rul
     const offered = dealt(codes, own("insg-5I"), { insurance: true, surrender: SurrenderOptions.NONE });
     expect(offered.phase).toBe(GamePhases.OFFERS);
     expect(tip(offered).rec).toEqual(["insurance"]);
-    expect(tip(offered).why).toContain("Your count rule: from -5 up, take insurance here.");
+    expect(tip(offered).why).toContain("Your rule: at -5 or more, take insurance.");
     expect(tip(dealt(codes, own(""), { insurance: true, surrender: SurrenderOptions.NONE })).rec).toEqual(["decline"]);
   });
 });

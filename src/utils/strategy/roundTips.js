@@ -106,31 +106,31 @@ const titled = (title, line, bare = line) => (title.length + line.length > 80 ? 
 
 // Every line. Each takes its case's params; a case rotates through its own list by the round's number.
 export const LINES = {
-  mistake: [(p) => starts(p), (p) => titled("One to fix. ", starts(p)), (p) => titled("Worth knowing. ", starts(p))],
-  mistakeWon: ["Paid off, but ", "You won, but ", "A win, but "].map((title) => (p) => titled(title, goesOn(p), starts(p))),
-  spots: [(p) => `${p.summary}. All played right.`, (p) => `${p.summary}. No mistakes.`, (p) => `${p.summary}. Every move correct.`],
-  spotsNoMoves: [(p) => `${p.summary}.`, (p) => `${p.summary}. Nothing to decide.`, (p) => `${p.summary}, off the deal.`],
-  splitUp: [(p) => `The split hands came out ${p.amount} ahead.`, (p) => `Your split made ${p.amount}.`, (p) => `Split and paid: ${p.amount} up.`],
-  splitDown: [(p) => `Split hands: ${p.amount} down. Still the right play.`, (p) => `Split hands lost ${p.amount}. Right call, though.`, (p) => `Right to split, but it finished ${p.amount} down.`],
-  splitEven: [() => "The split broke even.", () => "Split hands, all square.", () => "Split, played out, and level."],
-  insuranceWon: [() => "Insurance paid off: the dealer had blackjack.", () => "Dealer blackjack, but insurance paid 2 to 1.", (p) => `Good cover: insurance won ${p.amount}.`],
-  insuranceLostWon: [() => "Insurance lost, but your hand won.", () => "No dealer blackjack, but you won the hand.", () => "The insurance went; the hand came home."],
-  insuranceLostPush: [() => "Insurance lost; your hand pushed.", () => "No dealer blackjack. Insurance gone, hand level.", () => "A push on the hand, minus the insurance."],
-  insuranceLostLost: [() => "Insurance lost, and the hand too.", () => "No dealer blackjack, and no win on the hand.", () => "Two bets out, neither came back."],
-  insuranceLostSurrender: [() => "Insurance lost; surrender saved half the hand.", () => "No dealer blackjack. Half your hand bet came back.", () => "Insurance gone, but surrender kept half the bet."],
-  push: [(p) => `${p.total} each: a push.`, () => "Dead level. Nothing won, nothing lost.", () => "A push. Your stake comes home."],
-  pushBlackjack: [() => "Blackjack each: a push.", () => "Two naturals cancel out. Stake back.", () => "You both had blackjack. Nobody pays."],
-  surrendered: [(p) => `Surrendered: ${p.amount} saved.`, () => "Half saved. A tidy retreat.", (p) => `Folding kept ${p.amount} yours.`],
-  surrenderLost: [() => "Dealer blackjack: surrender couldn't save any of it.", () => "The dealer's blackjack took the whole bet.", () => "Right to surrender, but blackjack takes it all."],
-  evenMoney: [(p) => `Even money taken: ${p.amount}, guaranteed.`, (p) => `Even money: ${p.amount} banked, no sweat.`, (p) => `You took the sure thing: ${p.amount}.`],
-  blackjack: [(p) => `Blackjack! ${p.odds} turns ${p.bet} into ${p.amount} profit.`, (p) => `A natural, paid ${p.odds}: ${p.amount} won.`, (p) => `Blackjack pays ${p.odds} here: you win ${p.amount}.`],
-  dealerBust: [() => "Dealer busts. Money in.", () => "The dealer went over. You get paid.", () => "Dealer bust: staying alive paid."],
-  won: [() => "Nicely done.", () => "Well played, well paid.", () => "Clean win. Nice work."],
-  dealerBlackjack: [() => "Dealer blackjack. No answer to that one.", () => "The dealer had blackjack. Shake it off.", () => "Dealer blackjack. On to the next one."],
-  unlucky: [(p) => `Unlucky. You win that one ${p.percent} of the time.`, (p) => `Tough one: you usually win it, ${p.percent} of the time.`, (p) => `${p.percent} in your favour, and it still slipped.`],
-  bust: [() => "Right play, wrong card.", () => "Good decision, bad card. It happens.", () => "The card didn't help. The move was right."],
-  bustNoDealer: [() => "A bust, so the dealer didn't need a second card.", () => "Wrong card, right call. The dealer just watched.", () => "Right play, wrong card. The dealer never drew."],
-  outdrawn: [() => "Right play. The dealer just had more.", () => "Correct call; the dealer's hand was better.", () => "Played right, beaten anyway."],
+  mistake: [(p) => starts(p), (p) => titled("Worth knowing. ", starts(p)), (p) => titled("One to remember. ", starts(p))],
+  mistakeWon: ["Nice win! Still, ", "You won! But ", "A win! Even so, "].map((title) => (p) => titled(title, goesOn(p), starts(p))),
+  spots: [(p) => `${p.summary}. Every hand played right.`, (p) => `${p.summary}. Spot-on choices.`, (p) => `${p.summary}. Every move was right.`],
+  spotsNoMoves: [(p) => `${p.summary}.`, (p) => `${p.summary}. No moves needed.`, (p) => `${p.summary}, straight off the deal.`],
+  splitUp: [(p) => `Great split: ${p.amount} up.`, (p) => `Your split made ${p.amount}. Nicely done.`, (p) => `Split and paid: ${p.amount} up.`],
+  splitDown: [(p) => `Right to split. Tough cards: ${p.amount} down.`, (p) => `Good split, bad luck: ${p.amount} down.`, (p) => `The split was right. The cards weren't: ${p.amount} down.`],
+  splitEven: [() => "Split played right, and you broke even.", () => "Good split. All square.", () => "Split well, and finished level."],
+  insuranceWon: [() => "Insurance paid off: the dealer had blackjack.", () => "Smart cover: insurance paid 2 to 1.", (p) => `Good cover: insurance won ${p.amount}.`],
+  insuranceLostWon: [() => "No dealer blackjack, but your hand won.", () => "Insurance lost, but you won the hand. Nice.", () => "Cover not needed, and you won the hand."],
+  insuranceLostPush: [() => "Insurance lost, but your hand is safe: a push.", () => "No dealer blackjack. Insurance gone, hand safe.", () => "Your hand pushed. Only the insurance was lost."],
+  insuranceLostLost: [() => "Right call on insurance. The cards went cold.", () => "No blackjack and no win, but you played it right.", () => "Unlucky: both bets lost, but the calls were right."],
+  insuranceLostSurrender: [() => "Insurance lost, but surrender saved half the hand.", () => "No dealer blackjack. Surrender kept half your bet.", () => "Smart surrender: half your hand bet came back."],
+  push: [(p) => `${p.total} each: a push. Well played.`, () => "Even match. Your stake comes back.", () => "A push. Good play, nothing lost."],
+  pushBlackjack: [() => "Blackjack each! Your stake comes back.", () => "Two naturals: a push. So close!", () => "Great hand, matched by the dealer. Stake back."],
+  surrendered: [(p) => `Smart surrender: ${p.amount} saved.`, () => "Good call. Half your bet is safe.", (p) => `Wise move: ${p.amount} stays yours.`],
+  surrenderLost: [() => "Good call, bad timing: dealer blackjack.", () => "Unlucky: the dealer's blackjack beat a right call.", () => "Dealer blackjack. Your choice was still right."],
+  evenMoney: [(p) => `Even money: ${p.amount}, guaranteed. Nicely taken.`, (p) => `Smart: ${p.amount} banked for sure.`, (p) => `You locked in ${p.amount}. Good call.`],
+  blackjack: [(p) => `Blackjack! ${p.odds} turns ${p.bet} into ${p.amount} profit.`, (p) => `A natural, paid ${p.odds}: ${p.amount} won!`, (p) => `Blackjack! ${p.odds} wins you ${p.amount}.`],
+  dealerBust: [() => "Great play! The dealer went bust.", () => "Dealer bust! Nicely played.", () => "The dealer went over. You get paid."],
+  won: [() => "Nicely done!", () => "Great play, and it paid.", () => "You got it right and got paid."],
+  dealerBlackjack: [() => "Unlucky! The dealer had blackjack.", () => "Bad luck, dealer blackjack. Shake it off.", () => "Dealer blackjack. That was luck, not your play."],
+  unlucky: [(p) => `Right move! Unlucky: you win that ${p.percent} of the time.`, (p) => `Great call. Bad luck: it wins ${p.percent} of the time.`, (p) => `Played perfectly. That one wins ${p.percent} of the time.`],
+  bust: [() => "Right move, unlucky card.", () => "Good decision. The card let you down.", () => "You made the right call. Just bad luck."],
+  bustNoDealer: [() => "Right move, unlucky card. The dealer never drew.", () => "Good call. Bad card before the dealer even drew.", () => "The right play, just the wrong card."],
+  outdrawn: [() => "Right move! The dealer just had better cards.", () => "Well played. This one was just luck.", () => "Right call. Unlucky: the dealer had more."],
 };
 
 // ---- which case a round is ----
@@ -179,7 +179,8 @@ export function roundCase({ decisions, hands, dealer, strategy, settings }, answ
   if (new Set(played.map((h) => h.spot)).size > 1) return { key: choices.length ? "spots" : "spotsNoMoves", params: { summary: summarise(played) } };
   if (played.some((h) => h.isSplit)) {
     const made = cents(played.reduce((sum, h) => sum + h.payout - (h.insurancePayout ?? 0) - h.bet, 0)); // the hands alone, no insurance
-    return { key: made > 0 ? "splitUp" : made < 0 ? "splitDown" : "splitEven", params: { amount: money(made) } };
+    const amount = made || net; // level hands with the insurance lost is money down
+    return { key: amount > 0 ? "splitUp" : amount < 0 ? "splitDown" : "splitEven", params: { amount: money(amount) } };
   }
 
   const [hand] = played;

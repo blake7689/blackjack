@@ -1,13 +1,13 @@
 import { useRef, useState } from "react";
 import ConfirmDialog from "../../components/SettingsControls/ConfirmDialog";
 import { Radio, Row } from "../../components/SettingsControls/Controls";
+import { selectArrows } from "../../components/SettingsControls/radioArrows";
 import { describe } from "../../utils/strategy/advice";
 import { INSURANCE, rulesFor } from "../../utils/strategy/deviations";
 import { countRulesAt } from "../../utils/strategy/draft";
 import { signedCount } from "../../utils/strategy/explain";
 import CellPicker from "./CellPicker";
 import { CODES, PAIR_ONLY } from "./codes";
-import { radioArrows } from "./radioArrows";
 
 // The 340-letter chart (charts.js) as three grids against the dealer's 2-10 and ace (#3). `index` is the row's place in the string.
 const UPS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"];
@@ -115,7 +115,7 @@ export default function ChartGrid({ chart, basic, deviations, countRules, settin
         {/* under the grid and stuck to the screen's foot while the chart is on it: within a thumb's reach, whatever row is being set */}
         <div className="ed-tools">
           <p>{tool === "open" ? "Tap a cell to open it" : tool === "reset" ? "Tap cells to reset them" : `Tap cells: ${CODES[tool].name}`}</p>
-          <div className="ed-pal" role="radiogroup" aria-label="Tapping a cell" onKeyDown={(e) => { if (radioArrows(e)) document.activeElement.click(); }}>
+          <div className="ed-pal" role="radiogroup" aria-label="Tapping a cell" onKeyDown={selectArrows}>
             {TOOLS.filter(([value]) => shown === "pairs" || !PAIR_ONLY.includes(value)).map(([value, name, text]) => (
               <Radio key={value} checked={tool === value} tabIndex={tool === value ? 0 : -1} data-tool={value} data-code={CODES[value] ? value : undefined} aria-label={name}
                 onClick={(e) => { e.currentTarget.focus(); setTool(value); }}>

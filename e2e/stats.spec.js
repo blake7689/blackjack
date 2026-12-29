@@ -21,13 +21,13 @@ async function start(page, stub = {}) {
 
 test('a played round is sent with its summary and shows in Overview, History and Strategy; Table goes back (#15)', async ({ page }) => {
   const api = await stubApi(page);
-  await seedRandom(page, 183); // the smoke test's deal: 14 against a 6. Hit is a miss (basic stands), Stay on 19 is right
+  await seedRandom(page, 183); // the smoke test's deal: 14 against a 6. Hit is a miss (basic stands), Stand on 19 is right
   await login(page);
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.settles).toEqual([settleBody(10)]);
@@ -89,7 +89,7 @@ test('every one of 1,120 stored rounds can be reached with Load more, shoe by sh
     await expect(rows).toHaveCount(Math.min(shown, 1120));
   }
   await expect(more).toHaveCount(0);
-  await expect(page.getByText('All 1120 rounds shown')).toBeVisible();
+  await expect(page.getByText('All 1120 rounds loaded')).toBeVisible();
   await expect(page.locator('.shoe-grp')).toHaveCount(160); // seven to a shoe: none split in two by a page boundary
   expect(api.history.filter((r) => r.limit === '50')).toHaveLength(23);
   await history(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });

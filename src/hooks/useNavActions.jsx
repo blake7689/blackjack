@@ -12,7 +12,7 @@ import { leaveGuard } from "../utils/leaveGuard";
 // opens that section: /settings#rules; `goStats("strategy")` likewise) and Log out (asks first). Each first asks Settings to confirm discarding unsaved changes. The asks are
 // styled confirms (#87: the safe button first, the danger outline): `confirm` is the dialog to render (null when none is open). //
 export function useNavActions() {
-  const { logout } = usePlayer();
+  const { logout, hasUnpaidPayout } = usePlayer();
   const { getPhase, resetGame } = useGameActions();
   const loc = useLocation();
   const nav = useNavigate();
@@ -36,7 +36,7 @@ export function useNavActions() {
   const goStats = (section) => nav(section ? `/stats#${section}` : "/stats");
 
   const logOut = () => setAsking({
-    title: "Log out?", body: <>Your balance stays on your account.<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
+    title: "Log out?", body: <>{hasUnpaidPayout() ? "A payout is still being sent. Logging out now can lose it." : "Your balance stays on your account."}<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
     go: () => { resetGame(); logout(); nav("/"); },
   });
 

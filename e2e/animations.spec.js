@@ -137,7 +137,7 @@ test('a push: one verdict and no tag, the balance badge shows what moved, and no
   });
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
   await page.getByRole('button', { name: 'Hit' }).click({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByText('PUSH', { exact: true })).toHaveCount(1); // the verdict; one hand has no tag
   await expect(page.getByRole('banner').getByText('+$10', { exact: true })).toBeVisible(); // the stake came back

@@ -432,7 +432,7 @@ describe("the Show odds, Strategy help and Strategy words", () => {
   });
 
   it("says what Show odds does on and off", () => {
-    expect([oddsNote(true), oddsNote(false)]).toEqual(["Each move shows its chance of winning. A tie isn't counted; Split is for each hand.", "No figures on the moves."]);
+    expect([oddsNote(true), oddsNote(false)]).toEqual(["Each move shows your chance of winning. A push (tie) is not a win. Split is per hand.", "No figures on the moves."]);
   });
 
   it("offers the two ways Coach marks its move, underline first, and says when they do nothing (#252)", () => {

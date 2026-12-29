@@ -258,4 +258,19 @@ describe("the menu", () => {
     await act(async () => { fireEvent.click(within(group).getByRole("radio", { name: "Red" })); });
     expect(changeSettings).toHaveBeenCalledWith({ feltTheme: "red" });
   });
+
+  it("arrow keys move along the felts and pick the one they land on, wrapping", async () => {
+    const changeSettings = vi.fn(() => Promise.resolve());
+    renderUI(<TopBar />, { game: { settings: { ...initialGameState.settings, feltTheme: "green" } }, actions: { changeSettings } });
+    fireEvent.click(menuButton());
+    const felt = (name) => screen.getByRole("radio", { name });
+    act(() => felt("Green").focus());
+    for (const [key, name] of [["ArrowRight", "Blue"], ["ArrowDown", "Red"], ["ArrowRight", "Green"], ["ArrowLeft", "Red"], ["ArrowUp", "Blue"]]) {
+      await act(async () => { fireEvent.keyDown(document.activeElement, { key }); });
+      expect(document.activeElement, key).toBe(felt(name));
+      expect(changeSettings).toHaveBeenLastCalledWith({ feltTheme: name.toLowerCase() });
+    }
+    fireEvent.keyDown(document.activeElement, { key: "a" }); // not an arrow
+    expect(changeSettings).toHaveBeenCalledTimes(5);
+  });
 });

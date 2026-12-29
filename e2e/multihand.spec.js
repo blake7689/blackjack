@@ -15,9 +15,9 @@ async function sit(page) {
 
 async function stayToTheResults(page) {
   for (let i = 0; i < 8; i++) {
-    await expect(btn(page, 'Stay').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
+    await expect(btn(page, 'Stand').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
     if (await btn(page, 'Next hand').count()) return;
-    await btn(page, 'Stay').click();
+    await btn(page, 'Stand').click();
   }
 }
 

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { selectArrows } from "./radioArrows";
 import "./SettingsControls.css";
 
 // The Settings page's building blocks (#84, DESIGN section 5): an accordion section, a row with a radio group, a switch, a slider, and the
@@ -115,7 +116,7 @@ export function Row({ id, label, hint, note, className = "seg", role = "radiogro
     <div className={`rrow${layout ? ` ${layout}` : ""}`}>
       <span className="rl" id={`fl-${id}`}>{label}<HintI id={hintId(id)} text={hint} /></span>
       <HintText id={hintId(id)} text={hint} />
-      <div role={role} aria-labelledby={`fl-${id}`} aria-describedby={describedBy(id, hint, note)} className={className}>{children}</div>
+      <div role={role} aria-labelledby={`fl-${id}`} aria-describedby={describedBy(id, hint, note)} className={className} onKeyDown={role === "radiogroup" ? selectArrows : undefined}>{children}</div>
       <Note id={id} text={note} />
     </div>
   );

@@ -7,7 +7,7 @@ import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranc
 import { cardsRemaining, shownTrueCount } from "./cards";
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { gradeDecision, STRATEGIES } from "./strategy/recommend";
-import { nextStep, nextStreak, PRESETS, samePlan } from "./strategy/betting";
+import { nextStep, PRESETS, samePlan } from "./strategy/betting";
 import { roundSummary } from "./strategy/roundSummary";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
 import { money } from "./money";
@@ -108,7 +108,6 @@ export const initialGameState = {
   // moves both by the round's net. Session only.
   betting: null,
   betStep: 0,
-  betStreak: 0,
   stepBefore: null, // the step the latest settle moved from, in case its payout is refused; null once the plan changes
   betTc: 0, // the shown true count the round was bet at
   betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
@@ -287,8 +286,7 @@ function forfeit({ phase, hands, session }) {
 function resetTable(state, shoe, phase) {
   const refunded = state.phase === GamePhases.PRE_DEAL && state.betCircle > 0 ? credit(state, local(state.betCircle)) : state;
   const session = forfeit(state);
-  const betStreak = session === state.session ? state.betStreak : nextStreak(state.betStreak, -1); // a forfeit is a round lost; the step stays (not settled)
-  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {}, lastRound: null, session, betStreak }, true);
+  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {}, lastRound: null, session }, true);
 }
 
 // The player may act on a hand only on their turn, on the selected hand, while it is still in play. //
@@ -544,7 +542,6 @@ export function gameReducer(state, action) {
         payoutNotice: null,
         refusedPayout: 0,
         payoutNoticeOld: false,
-        ...(state.payoutNotice && { betStreak: 0 }), // a round counted as won was not paid: start the streak over
         autoDealPending: false,
         answers: {},
         lastRound: null,
@@ -688,7 +685,7 @@ export function gameReducer(state, action) {
       const staked = stakedOn(hands);
       const net = roundNet(hands);
       const session = { ...tallied(addToSession(state.session, state), net), rounds: n, last: { seq: state.creditSeq + 1, staked } };
-      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), stepBefore: state.betStep, betStreak: nextStreak(state.betStreak, net),
+      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), stepBefore: state.betStep,
         lastRound: { n, decisions, hands, dealer, strategy, settings } },
         { kind: "settle", amount: payout, ...(round && { round }) });
     }

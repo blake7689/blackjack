@@ -23,7 +23,7 @@ const title = (help, odds) => `${help === 'off' ? '' : `, ${help === 'coach' ? '
 // The longest words, put into the line as it stands (strategy.spec.js has the words' own list): Coach's on a turn names only the move, with
 // its label after the "i" (#252). Post Round Tips ("check") writes after a round only.
 const LONGEST = {
-  check: 'Paid off, but under count +10, stand on soft 19 against an ace if no surrender.',
+  check: 'A win! Even so, from count +10, stand on soft 19 against an ace if no surrender.',
   coach: 'Spot 3: Surrender',
 };
 const LABEL = 'Close call'; // surrender is the move, so it can't also be one you can't make
@@ -169,8 +169,8 @@ function auditInPage({ kind }) {
   return out;
 }
 
-// Where a key shows its figure (#15, #252) it is part of its name ("Stay 44% to win", "Surrender $5 back"), so a move key is matched with or without one.
-const MOVES = /^(Double|Split|Surrender|Triple|Stay|Hit)$/;
+// Where a key shows its figure (#15, #252) it is part of its name ("Stand 44% to win", "Surrender $5 back"), so a move key is matched with or without one.
+const MOVES = /^(Double|Split|Surrender|Triple|Stand|Hit)$/;
 const btn = (page, name) => page.getByRole('button', MOVES.test(name) ? { name: new RegExp(`^${name}( ?(about )?\\d+% ?to win| ?\\$[\\d,.]+ ?back)?$`) } : { name, exact: true });
 const waived = (kind, size, text) => WAIVERS.some((w) => w.kind === kind && (!w.sizes || w.sizes.includes(size)) && w.match.test(text));
 
@@ -237,7 +237,7 @@ for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, f
         expect(box.x >= 0 && box.y >= 0 && box.x + box.width <= w && box.y + box.height <= h, JSON.stringify(box)).toBe(true);
         await page.keyboard.press('Escape');
       }
-      await btn(page, 'Stay').click();
+      await btn(page, 'Stand').click();
       await nextReady(page);
       await audit(page, size, '5 results');
       await btn(page, 'Next hand').click();
@@ -274,10 +274,10 @@ for (const [help, sizes, odds, thin] of [...RUNS, ...ODDS_RUNS, ['off', EXTRA, f
         await expect(page.locator('.side-spot').first()).toBeVisible({ timeout: 10_000 });
         await audit(page, size, '9 split, first hand doubled (side stake)');
       }
-      for (let i = 0; i < 8; i++) { // Stay until every hand is done
-        await expect(btn(page, 'Stay').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
+      for (let i = 0; i < 8; i++) { // Stand until every hand is done
+        await expect(btn(page, 'Stand').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
         if (await btn(page, 'Next hand').count()) break;
-        await btn(page, 'Stay').click();
+        await btn(page, 'Stand').click();
       }
       await nextReady(page);
       await audit(page, size, '10 split results');
@@ -445,7 +445,7 @@ for (const [w, h] of [[320, 568], [360, 740], [375, 667], [390, 844], [568, 320]
       await page.getByRole('button', { name: '£100,000 chip', exact: true }).click();
       await page.getByRole('button', { name: /^Bet spot 1,/ }).click();
       await btn(page, 'Deal').click();
-      await btn(page, 'Stay').click({ timeout: 20_000 });
+      await btn(page, 'Stand').click({ timeout: 20_000 });
       await nextReady(page);
       const result = await check('B2 results', 'Next hand');
       expect(result.figures.join(' ')).toMatch(/[+-]£100,000 .*£(99,899,999|100,099,999)\.50/);
@@ -474,11 +474,11 @@ for (const [w, h] of SIZES) {
       await placeBet(page);
       await btn(page, 'Deal').click();
       await hitReady(page);
-      await btn(page, 'Stay').click();
+      await btn(page, 'Stand').click();
       await nextReady(page);
       await expect(page.locator('.tip-line .tip-text')).toContainText(/(next time|count [+-]?\d+)[:,]? hit /i, { timeout: 20_000 }); // the miss, by the long strategy's chart
       await audit(page, size, 'E1 the line after a miss by a long strategy');
-      await page.locator('.tip-line .tip-text').evaluate((el, to) => { el.textContent = to; }, LONGEST.check);
+      await page.locator('.tip-line .tip-text').evaluate((el, to) => { el.innerHTML = `<span class="tip-row tip-said">${to}</span>`; }, LONGEST.check);
       await audit(page, size, 'E1b the longest line after a round');
 
       const step = async (name) => { await audit(page, size, name, 'settings'); await noSideways(page, size, name); };
@@ -492,9 +492,9 @@ for (const [w, h] of SIZES) {
       await btn(page, 'Next hand').click();
       // the ramp asks for $99,899,001: the line suggests the balance instead (#250). Then the widest line it could write, put in as it stands.
       await placeBet(page); // the next bet takes the round's line away
-      await expect(page.locator('.tip-line .tip-text')).toContainText(/Bet \$[45],\d{3} · (won|lost) 1 in a row · count/); // one round settled: the streak (#252) sits in the line
+      await expect(page.locator('.tip-line .tip-text')).toContainText(/Session [+-]?\$[\d,]+ · \d won, \d lost.*Suggested bet \$[45],\d{3}/); // one round settled: the session, then the bet (#252)
       await page.locator('.tip-line .tip-text').evaluate((el) => {
-        el.innerHTML = '<span class="tip-row">Session -$100,000 · 99 won, 99 lost · 100% correct<span class="tip-long"> moves</span></span><span class="tip-row">Bet $99,899,001 per spot · lost 99 in a row · count +10</span>';
+        el.innerHTML = '<span class="tip-row">Session -$100,000 · 99 won, 99 lost · 100% correct<span class="tip-long"> moves</span></span><span class="tip-row">Suggested bet $99,899,001 per spot</span>';
       });
       helpOf.set(page, 'coach');
       await audit(page, size, 'E3 the largest suggested bet');
@@ -745,10 +745,10 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
       await figuresIn(page, odds);
       await audit(page, size, 'M5 four hands');
       for (let i = 0; i < 8; i++) {
-        await expect(btn(page, 'Stay').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
+        await expect(btn(page, 'Stand').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
         if (await btn(page, 'Next hand').count()) break;
         if (help === 'check') await expect(page.locator('.tip-line .tip-text')).toHaveText(''); // nothing during a hand
-        await btn(page, 'Stay').click();
+        await btn(page, 'Stand').click();
       }
       await nextReady(page);
       await audit(page, size, 'M6 results');

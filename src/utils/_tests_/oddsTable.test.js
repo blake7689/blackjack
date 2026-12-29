@@ -197,7 +197,7 @@ describe("oddsView", () => {
     expect(figures(view)).toEqual([
       ["double", "Double", "29%", false],
       ["surrender", "Surrender", "$5", false],
-      ["stand", "Stay", "42%", true],
+      ["stand", "Stand", "42%", true],
       ["hit", "Hit", "30%", false],
     ]);
     expect(view.list.map((f) => f.after)).toEqual([" to win", undefined, " to win", " to win"]);

@@ -35,8 +35,9 @@ function Why({ text, name }) {
 const B_WORDS = { same: "Same as basic strategy", differs: "Not what basic strategy says" };
 
 // One row of the before-play line (#252). Each figure is its own box, so one that does not fit drops out whole, never cut (TipLine.css).
-// On the narrowest screens "correct moves" is said as "correct".
+// On the narrowest screens "correct moves" is said as "correct". A string is a round's tip: a sentence, which wraps.
 function Row({ parts }) {
+  if (typeof parts === "string") return <span className="tip-row tip-said">{parts}</span>;
   return (
     <span className="tip-row">
       {parts.map((part, i) => (
@@ -59,7 +60,8 @@ export default function TipLine({ tip, odds }) {
   return (
     <div className={`tip-line on${odds ? " odds" : ""}${figures.length ? " figs" : ""}${tip.why || odds ? " play" : ""}`}>
       <span className="tip-words">
-        <span className="tip-tip" data-coach={tip.label !== undefined || undefined}>
+        {/* short words and "Close call" always fit one line, so only they may be centred: longer ones must not move when the label wraps */}
+        <span className="tip-tip" data-coach={tip.label !== undefined || undefined} data-short={tip.text?.length <= 14 || undefined}>
           {tip.b && <span className={`tip-b ${tip.b}`}><span aria-hidden="true">b</span><span className="sr-only">{B_WORDS[tip.b]}</span></span>}
           <span className="tip-text">{tip.lines ? tip.lines.map((parts, i) => <Row key={i} parts={parts} />) : tip.text}</span>
           {tip.why && <Why key={tip.key} text={tip.why} name={tip.whyName} />}

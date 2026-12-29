@@ -9,11 +9,14 @@
 /* the words are one box that wraps inside itself, so the "i" and the label never sit in among its lines */
 .tip-tip { display: flex; align-items: center; justify-content: center; min-width: 0; text-align: center; }
 .tip-text { min-width: 0; }
-/* before play (#252): the session, then the next bet, a row each. Two rows are one line each (a figure that does not fit wraps whole, out of
+/* before play (#252): the session (or the last round's tip), then the next bet, a row each. Two rows are one line each (a figure that does not fit wraps whole, out of
    sight: the last one, "correct moves", goes first); a session alone may wrap. */
 .tip-row { display: block; }
 .tip-row:not(:only-child) { height: 12px; overflow: hidden; }
 .tip-part { display: inline-block; white-space: pre; }
+/* a round's tip is a sentence: it wraps, and where it takes both lines the bet's row is out of sight below */
+.tip-row.tip-said { height: auto; }
+.tip-text:has(> .tip-said) { max-height: 24px; overflow: hidden; }
 @media (max-width: 359px) { .tip-long { display: none; } }
 /* during a hand the tip starts at the left and the bust chance sits at the far right, its room kept so nothing rewraps when it arrives */
 .tip-line.play .tip-tip { flex: 1; justify-content: flex-start; text-align: left; }
@@ -44,8 +47,13 @@
 /* Coach on a phone: beside the bust chance's room, the words, the "i" and the label flow as one paragraph, or a long answer takes a third line (#252).
    Not by whether there is a label: one can arrive with the figures, and nothing may move then. */
 @media (max-width: 430px) { .tip-line.play .tip-tip[data-coach] { display: block; } }
-/* both lines kept, or the words jump up when the label wraps in (not on short screens: the figures need the second line) */
-@media (max-width: 430px) and (min-height: 521px) { .tip-line.play.odds .tip-tip[data-coach] { min-height: 24px; } }
+/* both lines kept, or the words jump up when the label wraps in (not on short screens: the figures need the second line). Short words are
+   centred in the two, level with the bust chance; longer ones stay at the top, and the bust chance moves up to their first line. */
+@media (max-width: 430px) and (min-height: 521px) {
+  .tip-line.play.odds .tip-tip[data-coach] { min-height: 24px; }
+  .tip-line.play.odds .tip-tip[data-coach][data-short] { align-content: center; }
+  .tip-line.play.odds .tip-tip[data-coach]:not([data-short]) ~ .tip-bust { top: 2px; }
+}
 .tip-figs { display: none; }
 .tip-figs .best { font-weight: 800; color: var(--accent-tx); }
 /* short screens: the keys have no second line (Dock.css), so the bar carries the figures too, everything flowing as one paragraph of two lines */

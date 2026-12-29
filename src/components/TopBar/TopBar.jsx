@@ -10,6 +10,7 @@ import { cardsRemaining, shownTrueCount } from "../../utils/cards";
 import { reducedMotion } from "../../utils/cardAnimation";
 import { money, signed } from "../../utils/money";
 import { FELTS } from "../../utils/theme";
+import { selectArrows } from "../SettingsControls/radioArrows";
 import "./TopBar.css";
 
 const TAPS = 7;
@@ -152,7 +153,7 @@ export default function TopBar({ tapEnabled = false, onRules }) {
             <button type="button" className="menu-i" onClick={pick(() => goSettings())}><Icon id="i-settings" />Settings</button>
             <hr />
             <p className="menu-h" id={feltLabel}>Felt</p>
-            <div className="felts" role="radiogroup" aria-labelledby={feltLabel}>
+            <div className="felts" role="radiogroup" aria-labelledby={feltLabel} onKeyDown={selectArrows}>
               {FELTS.map(([key, name]) => (
                 <button key={key} type="button" className="fs" role="radio" aria-checked={settings.feltTheme === key} aria-label={name} data-felt={key} onClick={setFelt(key)}><i /></button>
               ))}

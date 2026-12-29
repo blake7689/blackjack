@@ -150,7 +150,7 @@ export const MOVE_HINTS = [
   { value: "tipbar", label: "Tip bar only", hint: "Nothing on the buttons; the tip bar says it." },
 ];
 export const MOVE_HINTS_OFF = "Only with Coach, which shows the move before you play."; // the line under it with any other Strategy help
-export const oddsNote = (on) => (on ? "Each move shows its chance of winning. A tie isn't counted; Split is for each hand." : "No figures on the moves.");
+export const oddsNote = (on) => (on ? "Each move shows your chance of winning. A push (tie) is not a win. Split is per hand." : "No figures on the moves.");
 const STRATEGY_NOTES = {
   basic: "Always plays the same hand the same way.",
   "basic-dev": "Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more.",

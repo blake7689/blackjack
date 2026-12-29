@@ -7,7 +7,7 @@ import { money } from "../money";
 import { composition } from "./odds";
 
 // The dock's keys, in the dock's order, with its labels.
-const TURN = [["double", "Double"], ["split", "Split"], ["surrender", "Surrender"], ["triple", "Triple"], ["stand", "Stay"], ["hit", "Hit"]];
+const TURN = [["double", "Double"], ["split", "Split"], ["surrender", "Surrender"], ["triple", "Triple"], ["stand", "Stand"], ["hit", "Hit"]];
 
 const onTurn = ({ phase, hands, selectedHandIndex }) => {
   const hand = hands[selectedHandIndex];

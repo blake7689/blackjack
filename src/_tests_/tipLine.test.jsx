@@ -18,12 +18,19 @@ const bubble = () => screen.queryByRole("note");
 
 describe("TipLine", () => {
   it("before play puts the session and the next bet on a row each, \"moves\" set apart so a narrow screen can drop it", () => {
-    const lines = [["Session +$75", "6 won, 4 lost", "92% correct moves"], ["Bet $50", "count +1"]];
+    const lines = [["Session +$75", "6 won, 4 lost", "92% correct moves"], ["Suggested bet $50"]];
     const { container } = render(<TipLine tip={{ text: lines.flat().join(" · "), rec: [], lines }} />);
     const rows = [...container.querySelectorAll(".tip-row")];
-    expect(rows.map((r) => r.textContent)).toEqual(["Session +$75 · 6 won, 4 lost · 92% correct moves", "Bet $50 · count +1"]);
+    expect(rows.map((r) => r.textContent)).toEqual(["Session +$75 · 6 won, 4 lost · 92% correct moves", "Suggested bet $50"]);
     expect(rows[0].querySelector(".tip-long").textContent).toBe(" moves");
     expect(rows[1].querySelector(".tip-long")).toBeNull();
+  });
+
+  it("sets a round's tip apart as a sentence that may wrap, with the bet's row under it", () => {
+    const lines = ["Nicely done!", ["Suggested: sit out"]];
+    const { container } = render(<TipLine tip={{ text: "Nicely done! · Suggested: sit out", rec: [], lines }} />);
+    const rows = [...container.querySelectorAll(".tip-row")];
+    expect(rows.map((r) => [r.textContent, r.classList.contains("tip-said")])).toEqual([["Nicely done!", true], ["Suggested: sit out", false]]);
   });
 
   it("is an empty slot with help off", () => {
@@ -148,7 +155,7 @@ const ringed = (c) => [...c.querySelectorAll(".key.rec")].map((k) => k.querySele
 describe("Coach's ring on the dock keys", () => {
   const dock = (game, recs) => renderUI(<Dock busy={false} recs={recs} />, { game, player: { player: { userName: "tester", credits: 1000 } } });
 
-  it.each([["hit", "Hit"], ["stand", "Stay"], ["double", "Double"], ["surrender", "Surrender"]])("rings %s on the %s key and describes it as Recommended", (move, label) => {
+  it.each([["hit", "Hit"], ["stand", "Stand"], ["double", "Double"], ["surrender", "Surrender"]])("rings %s on the %s key and describes it as Recommended", (move, label) => {
     const { container } = dock(dealt(["6", "6", "5", "7"]), [move]);
     expect(ringed(container)).toEqual([label]);
     expect(description(key(label))).toBe("Recommended");
@@ -207,7 +214,7 @@ describe("the table with Strategy help", () => {
     expect(container.querySelectorAll("[aria-live], [role=status], [role=alert]")).toHaveLength(1);
     expect(container.querySelector(".msg").textContent).not.toContain("Double");
     fireEvent.click(why());
-    expect(bubble().textContent).toContain("double your bet against a 6");
+    expect(bubble().textContent).toContain("You have the edge: double against a 6.");
     expect(container.querySelector(".msg").textContent).not.toContain("edge");
     expect(container.querySelectorAll("[aria-live]")).toHaveLength(1);
   });
@@ -224,7 +231,7 @@ describe("the table with Strategy help", () => {
     while (s.phase !== GamePhases.POST_ROUND) s = run(s, { type: nextAutoAction(s) });
     Object.assign(gameState, s);
     rerender(<GameBoard />);
-    const line = "One to fix. Next time: hit 16 against a 10.";
+    const line = "Worth knowing. Next time: hit 16 against a 10.";
     expect(tipText(container)).toBe(line);
     const heard = () => container.querySelector(".msg .sr-only:last-child").textContent;
     expect(heard()).toBe(`Round tip: ${line}`);
@@ -256,7 +263,7 @@ describe("the table with Strategy help", () => {
 describe("Suggested move (#252)", () => {
   const HAND = ["6", "6", "5", "7"];
 
-  it("Underline marks the key and describes it; Tip bar only puts nothing on the keys and says the same words", () => {
+  it("Underline draws the line under the key; Tip bar only draws none, says the same words and still tells a screen reader the key", () => {
     const line = board(dealt(HAND, { rules: { moveHint: "underline" } }));
     expect(ringed(line.container)).toEqual(["Double"]);
     expect(description(key("Double"))).toBe("Recommended");
@@ -264,14 +271,18 @@ describe("Suggested move (#252)", () => {
     const { container } = board(dealt(HAND, { rules: { moveHint: "tipbar" } }));
     expect(tipText(container)).toBe("Double");
     expect(container.querySelector(".rec")).toBeNull();
-    expect(screen.queryByText("Recommended")).toBeNull();
-    expect(container.querySelectorAll("footer [aria-describedby]")).toHaveLength(0);
+    expect(description(key("Double"))).toBe("Recommended");
+    expect(screen.getByText("Recommended").hidden).toBe(true); // a description only, nothing on show
+    expect(container.querySelectorAll("footer [aria-describedby]")).toHaveLength(1);
+    // never on a key that can't be pressed
+    for (const name of ["Stand", "Hit", "Split"]) expect(key(name).hasAttribute("aria-describedby"), name).toBe(false);
   });
 
   it.each([["underline", ["Surrender"]], ["tipbar", []]])("at the offers, %s marks %j", (moveHint, marked) => {
     const { container } = board(dealt(["10", "A", "6", "7"], { rules: { surrender: "early", moveHint } }));
     expect(tipText(container)).toBe("No insurance · Surrender");
     expect(ringed(container)).toEqual(marked);
+    expect(description(key("Surrender"))).toBe("Recommended");
   });
 });
 

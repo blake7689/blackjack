@@ -9,3 +9,8 @@ export function radioArrows(e) {
   radios[(at + STEP[e.key] + radios.length) % radios.length].focus();
   return true;
 }
+
+// The same, and the radio it lands on is picked, unless that one is dimmed.
+export function selectArrows(e) {
+  if (radioArrows(e) && document.activeElement.getAttribute("aria-disabled") !== "true") document.activeElement.click();
+}

@@ -10,39 +10,39 @@ import { RULE_PRESETS } from "../rulePresets";
 
 const SENTENCES = [
   // the count decided
-  "The count is {count}. From {index} up, insurance pays off.",
-  "The count is {count}. From {index} up, take even money.",
-  "The count is {count}. From {index} up, stand here.",
-  "The count is {count}. From {index} up, split here.",
-  "The count is {count}. From {index} up, double here.",
-  "The count is {count}. From {index} up, surrender here.",
-  "The count is {count}. Under {index}, hit here.",
+  "Insurance pays off from count {index}.",
+  "Take even money from count {index}.",
+  "At count {index} or more, stand.",
+  "At count {index} or more, split.",
+  "At count {index} or more, double.",
+  "At count {index} or more, surrender.",
+  "Under count {index}, hit.",
   // the player's own chart differs from basic strategy
-  "Your own chart says to hit here.",
-  "Your own chart says to stand here.",
-  "Your own chart says to double here.",
-  "Your own chart says to split here.",
-  "Your own chart says to surrender here.",
-  "Your own chart says not to surrender here.",
+  "Your chart says hit.",
+  "Your chart says stand.",
+  "Your chart says double.",
+  "Your chart says split.",
+  "Your chart says surrender.",
+  "Your chart says not to surrender.",
   // offers
-  "Blackjack pays only 6:5 here, so a sure 1 to 1 is worth more.",
-  "Insurance loses money unless the shoe is rich in tens.",
-  "Keeping your blackjack earns more over time than even money.",
-  "This hand is worth more than half your bet, so play it.",
+  "Blackjack pays only 6:5, so take the sure 1 to 1.",
+  "Insurance loses money unless many tens are left.",
+  "Your blackjack earns more without it.",
+  "Playing on is worth more than half your bet.",
   // basic strategy's reasons
-  "This hand loses so often that getting half back is the better deal.",
-  "Split aces and eights: two new hands do better than a 12 or a 16.",
-  "Against {dealer}, two hands do better than playing this pair as one.",
-  "Keep your 20: splitting trades a very strong hand for two weaker ones.",
-  "A soft hand can't bust with one more card, so double against a weak {up}.",
-  "You have the edge here, so double your bet against {dealer}.",
-  "A soft hand can't bust with one more card, and it can still improve.",
-  "One card can't bust you, so take it.",
-  "Standing on {total} against {dealer} loses more money over time than taking a card.",
-  "Your soft {total} is already strong enough to stand on.",
-  "{total} is strong enough: another card is more likely to hurt than help.",
-  "The dealer's {up} busts often, so don't risk busting first.",
-  "Standing is the best choice for {total} against {dealer}.",
+  "You'd lose this often, so taking half back is better.",
+  "Two hands beat playing a 12 or a 16.",
+  "Two hands beat one against {dealer}.",
+  "Keep your 20. It's very strong.",
+  "You can't bust, and the dealer's {up} is weak.",
+  "You have the edge: double against {dealer}.",
+  "You can't bust, and the hand can get better.",
+  "One card can't bust you.",
+  "Standing on {total} against {dealer} loses more than hitting.",
+  "Soft {total} is strong enough.",
+  "{total} is strong enough. Another card likely hurts.",
+  "The dealer's {up} busts often. Don't bust first.",
+  "Standing is best for {total} against {dealer}.",
 ];
 
 const V = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
@@ -61,9 +61,9 @@ function collect() {
   const note = (raw) => {
     const key = raw
       .replace(/([Aa]gainst) an? (?:\d+|ace)/g, "$1 {dealer}")
-      .replace(/(dealer's) \d+/, "$1 {up}").replace(/(a weak) \w+/, "$1 {up}")
-      .replace(/(count is) [+-]?\d+/, "$1 {count}").replace(/(From|Under) [+-]?\d+/, "$1 {index}")
-      .replace(/(Standing on|Your soft|choice for) \d+/, "$1 {total}").replace(/^\d+ (is strong)/, "{total} $1");
+      .replace(/(dealer's) \d+/, "$1 {up}")
+      .replace(/(count) [+-]?\d+/, "$1 {index}")
+      .replace(/(Standing on|Soft|best for) \d+/, "$1 {total}").replace(/^\d+ (is strong)/, "{total} $1");
     (seen.get(key) ?? seen.set(key, new Set()).get(key)).add(raw);
   };
   const ask = (hand, up, settings, strategy, tc, mine) => {
@@ -109,17 +109,17 @@ describe("every sentence explain() can say (#252)", () => {
       for (const [, word] of sentence.matchAll(/\ban (\w+)/g)) expect(["8", "ace"], sentence).toContain(word);
     }
     expect(raw).toEqual(expect.arrayContaining([
-      "Against an 8, two hands do better than playing this pair as one.",
-      "Against an ace, two hands do better than playing this pair as one.",
-      "You have the edge here, so double your bet against an ace.",
-      "Standing on 16 against an 8 loses more money over time than taking a card.",
+      "Two hands beat one against an 8.",
+      "Two hands beat one against an ace.",
+      "You have the edge: double against an ace.",
+      "Standing on 16 against an 8 loses more than hitting.",
     ]));
   });
 
   it("only calls a 2 to 6 weak or often bust", () => {
     for (const sentence of raw) {
       // a chart of the player's own never gets basic strategy's reason where it differs, but may agree with it on the same cell
-      const up = /(?:a weak|dealer's) (\w+)/.exec(sentence)?.[1];
+      const up = /dealer's (\w+)/.exec(sentence)?.[1];
       if (up) expect(["2", "3", "4", "5", "6"], sentence).toContain(up);
     }
   });
@@ -129,30 +129,30 @@ describe("every sentence explain() can say (#252)", () => {
       ...["hit", "stand", "double", "split", "surrender"].map((m) => words.basicNote(m)),
       words.basicNote("decline", "insurance"), words.basicNote("decline", "evenMoney"), words.basicNote("decline", "surrender"), words.basicNote("surrender", "surrender"),
       ...["double", "split", "surrender"].map((m) => words.blockedNote(m)),
-      // "nearly" where the other move averages less, "just as good" where it averages at least as much
+      // "almost" where the other move averages less, "just as good" where it averages at least as much
       ...[false, true].flatMap((asGood) => [
         ...["hit", "stand", "double", "split", "surrender", "triple"].map((m) => words.closeNote(m, undefined, asGood)),
         ...["insurance", "evenMoney", "surrender"].flatMap((offer) => [words.closeNote(offer, offer, asGood), words.closeNote("decline", offer, asGood)]),
       ]),
-      words.winsMoreNote({ name: "Split", win: 0.4, ev: 0.1, approx: true }, { name: "Stay", win: 0.3, ev: 0.2 }),
-      words.winsMoreNote({ name: "Stay", win: 0.4, ev: 0.3 }, { name: "Hit", win: 0.3, ev: 0.2 }),
-      words.PERCENT_NOTE, words.INSURANCE_NOTE, words.LATE_NOTE,
+      words.winsMoreNote({ name: "Split", win: 0.4, ev: 0.1, approx: true }, { name: "Stand", win: 0.3, ev: 0.2 }),
+      words.winsMoreNote({ name: "Stand", win: 0.4, ev: 0.3 }, { name: "Hit", win: 0.3, ev: 0.2 }),
+      words.INSURANCE_NOTE, words.LATE_NOTE,
     ];
     expect(notes).toEqual([
-      "Basic strategy would hit.", "Basic strategy would stand.", "Basic strategy would double.", "Basic strategy would split.", "Basic strategy would surrender.",
-      "Basic strategy would not take insurance.", "Basic strategy would not take even money.", "Basic strategy would not surrender.", "Basic strategy would surrender.",
-      "Doubling is the first choice here, but you can't right now.", "Splitting is the first choice here, but you can't right now.", "Surrender is the first choice here, but you can't right now.",
-      "Close call: hitting is nearly as good.", "Close call: standing is nearly as good.", "Close call: doubling is nearly as good.", "Close call: splitting is nearly as good.",
-      "Close call: surrendering is nearly as good.", "Close call: tripling is nearly as good.",
-      "Close call: taking insurance is nearly as good.", "Close call: saying no is nearly as good.", "Close call: taking even money is nearly as good.",
-      "Close call: keeping your blackjack is nearly as good.", "Close call: surrendering is nearly as good.", "Close call: playing on is nearly as good.",
+      "Basic strategy says hit.", "Basic strategy says stand.", "Basic strategy says double.", "Basic strategy says split.", "Basic strategy says surrender.",
+      "Basic strategy says not to take insurance.", "Basic strategy says not to take even money.", "Basic strategy says not to surrender.", "Basic strategy says surrender.",
+      "Doubling is best here, but not possible now.", "Splitting is best here, but not possible now.", "Surrender is best here, but not possible now.",
+      "Close call: hitting is almost as good.", "Close call: standing is almost as good.", "Close call: doubling is almost as good.", "Close call: splitting is almost as good.",
+      "Close call: surrendering is almost as good.", "Close call: tripling is almost as good.",
+      "Close call: taking insurance is almost as good.", "Close call: saying no is almost as good.", "Close call: taking even money is almost as good.",
+      "Close call: keeping your blackjack is almost as good.", "Close call: surrendering is almost as good.", "Close call: playing on is almost as good.",
       "Close call: hitting is just as good.", "Close call: standing is just as good.", "Close call: doubling is just as good.", "Close call: splitting is just as good.",
       "Close call: surrendering is just as good.", "Close call: tripling is just as good.",
       "Close call: taking insurance is just as good.", "Close call: saying no is just as good.", "Close call: taking even money is just as good.",
       "Close call: keeping your blackjack is just as good.", "Close call: surrendering is just as good.", "Close call: playing on is just as good.",
-      "Split wins more often (about 40% vs 30%), but Stay earns more on average.",
-      "With the cards seen, though, Stay wins more often (40% vs 30%) and earns more.",
-      "Percentages are your chance to win; ties aren't counted.", "Insurance shows the chance the dealer has blackjack.", "If the dealer has blackjack, surrender loses the whole bet.",
+      "Split wins more often (about 40% vs 30%), but Stand earns more.",
+      "Stand wins more often (40% vs 30%) and earns more with these cards.",
+      "Insurance % is the chance of dealer blackjack.", "Surrender loses the whole bet if the dealer has blackjack.",
     ]);
     // blockedChoice only ever names a move blockedNote has words for
     const named = new Set();

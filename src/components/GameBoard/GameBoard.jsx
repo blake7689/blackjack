@@ -239,7 +239,7 @@ export default function GameBoard() {
       {/* #3: the tips slot, 0 px tall with Strategy help and Show odds off */}
       <TipLine tip={line} odds={odds} />
 
-      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={settings.moveHint === "underline" ? tip?.rec : undefined} figures={odds?.list} />
+      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={tip?.rec} figures={odds?.list} />
       <div className="flight-layer" ref={layerRef} />
       {rules && <Suspense fallback={null}><RulesSheet settings={settings} onClose={() => setRules(false)} /></Suspense>}
     </div>

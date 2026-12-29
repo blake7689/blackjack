@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 // Post-deploy smoke test (#119): the live site and the real API, nothing stubbed. It plays one safe round
-// (Stay only, offers declined) and checks the ledger: one bet, one settle, and a balance that adds up.
+// (Stand only, offers declined) and checks the ledger: one bet, one settle, and a balance that adds up.
 // Never log or attach the credentials or the token: nothing here prints them.
 
 const COLD = 120_000; // sign-in and /me can each wait out a 30+ s Azure cold start
@@ -48,11 +48,11 @@ test('live site: sign in, play one round, the ledger and the balance agree (#119
   await page.getByRole('button', { name: /^Bet spot 1,/ }).click();
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
 
-  // Live rules and shoe are unknown: decline every offer, Stay on every hand, never hit, double or split.
+  // Live rules and shoe are unknown: decline every offer, Stand on every hand, never hit, double or split.
   const results = page.getByRole('button', { name: 'Next hand' });
   await expect.poll(async () => {
     if (await results.isVisible()) return 'done';
-    for (const button of [page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks' }), page.getByRole('button', { name: 'Stay' })]) {
+    for (const button of [page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks' }), page.getByRole('button', { name: 'Stand' })]) {
       if (await button.isVisible() && await button.isEnabled()) await button.click({ timeout: 5_000 }).catch(() => {}); // a key is dimmed (aria-disabled) until it can act, and can vanish between check and click
     }
     return 'playing';

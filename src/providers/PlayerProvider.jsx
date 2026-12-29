@@ -7,6 +7,8 @@ import {
 } from "../utils/playerEngine";
 import { newRequestId, sendLedgerCall } from "../utils/ledgerCall";
 
+const warnUnpaid = (e) => { e.preventDefault(); e.returnValue = ""; };
+
 export function PlayerProvider({ children }) {
   const [player, setPlayer] = useState(null);
   const [creditChange, setCreditChange] = useState(null);
@@ -36,8 +38,19 @@ export function PlayerProvider({ children }) {
   const shoeKeyRef = useRef("");
   const getShoeKey = useCallback(() => shoeKeyRef.current, []); // the Analytics page finds this sign-in's rounds by it
 
+  // Payouts sent or queued and not answered yet. A reload, a closed tab or a log out (the queue drops them) can lose one, so both warn.
+  const unpaidRef = useRef(0);
+  const countUnpaid = useCallback((n) => {
+    unpaidRef.current = n;
+    if (n > 0) window.addEventListener("beforeunload", warnUnpaid);
+    else window.removeEventListener("beforeunload", warnUnpaid);
+  }, []);
+  useEffect(() => () => window.removeEventListener("beforeunload", warnUnpaid), []);
+  const hasUnpaidPayout = useCallback(() => unpaidRef.current > 0, []);
+
   const signIn = useCallback((p) => {
     sessionRef.current += 1;
+    countUnpaid(0);
     if (p) {
       setNotice(null);
       shoeKeyRef.current = newRequestId();
@@ -48,7 +61,7 @@ export function PlayerProvider({ children }) {
     roundRefusedRef.current = false;
     setPlayer(p);
     return p;
-  }, []);
+  }, [countUnpaid]);
 
   const setCredits = useCallback((credits) => {
     playerRef.current = { ...playerRef.current, credits };
@@ -150,8 +163,9 @@ export function PlayerProvider({ children }) {
   // Sends one ledger call after the ones before it (the queue stays serial, so a retrying call blocks the rest),
   // then shows the server's balance plus local changes. It stops quietly if the player signed out or changed
   // since it was queued, so one player's retry is never charged to another. report(seq, outcome) tells the game.
-  const enqueue = useCallback(({ seq, quiet, newRound, optimistic, call }, report) => {
+  const enqueue = useCallback(({ seq, quiet, newRound, optimistic, call, payout }, report) => {
     const session = sessionRef.current;
+    if (payout) countUnpaid(unpaidRef.current + 1);
     const stop = () => !playerRef.current || sessionRef.current !== session;
     pendingRef.current += optimistic;
     queueRef.current = queueRef.current.then(async () => {
@@ -204,8 +218,10 @@ export function PlayerProvider({ children }) {
         dropBadge(seq);
         report(seq, "rejected");
       }
+    }).finally(() => {
+      if (payout && sessionRef.current === session) countUnpaid(unpaidRef.current - 1); // a sign-out already reset the count
     });
-  }, [setCredits, dropBadge]);
+  }, [setCredits, dropBadge, countUnpaid]);
 
   // Applies one credit event from the game reducer: local chip moves, ledger bets, and the round's settlement. //
   const applyCreditEvent = useCallback((event, report) => {
@@ -239,7 +255,7 @@ export function PlayerProvider({ children }) {
         round = { ...summary, shoeId: `${shoeKeyRef.current}:${shoeSeq}` };
       }
       const roundId = roundIdRef.current;
-      enqueue({ seq: event.seq, optimistic: event.amount, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
+      enqueue({ seq: event.seq, optimistic: event.amount, payout: event.amount > 0, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
     }
   }, [enqueue, setCredits, showChange]);
 
@@ -275,8 +291,8 @@ export function PlayerProvider({ children }) {
   }, [creditChange]);
 
   const value = useMemo(
-    () => ({ player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp }),
-    [player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp]
+    () => ({ player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout }),
+    [player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

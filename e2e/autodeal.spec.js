@@ -15,7 +15,7 @@ test('auto deal continues, rebets and deals the next round with no click (#88)',
   await expect(page.getByRole('img', { name: 'king of diamonds' })).toBeVisible();
   await page.getByRole('button', { name: 'Hit' }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
 
   // Round 1 settles, then the second opening bet reaches the ledger with no further click.
   await expect.poll(() => api.bets.length, { timeout: 30_000 }).toBe(2);

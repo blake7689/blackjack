@@ -61,9 +61,6 @@ export function smallestBet({ unit, maxBet, steps, count }) {
   return times.length ? Math.min(maxBet, unit * Math.min(...steps.split(",").map(Number)) * Math.min(...times)) : null;
 }
 
-// Rounds won (above 0) or lost (below 0) in a row; a push neither adds to it nor ends it.
-export const nextStreak = (streak, net) => (net > 0 ? Math.max(0, streak) + 1 : net < 0 ? Math.min(0, streak) - 1 : streak);
-
 // Whether two plans (or null) bet the same way: a rename, or a list loaded again, is no change.
 const betsAs = (p) => p && JSON.stringify([p.unit, p.maxBet, p.steps, p.onWin, p.onLoss, p.atEnd, p.count ?? null]);
 export const samePlan = (a, b) => betsAs(a) === betsAs(b);

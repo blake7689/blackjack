@@ -316,7 +316,7 @@ describe("GameBoard flights", () => {
     expect(container.querySelector(".board").classList.contains("busy")).toBe(true);
     expect(screen.getByText("Dealing")).toBeTruthy();
     expect(screen.queryByText("Your move")).toBeNull();
-    for (const name of ["Hit", "Stay", "Double", "Split"]) expect(screen.getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true"); // dimmed, still there
+    for (const name of ["Hit", "Stand", "Double", "Split"]) expect(screen.getByRole("button", { name }).getAttribute("aria-disabled")).toBe("true"); // dimmed, still there
     expect(container.querySelector(".board.busy .options-wrap")).not.toBeNull(); // .board.busy .options-wrap { pointer-events: none }
     act(() => { reserve(performance.now() + 3000); }); // a later end replaces the check, it does not stack
     advance(2100);

@@ -26,13 +26,13 @@ const Icon = ({ id }) => <svg aria-hidden="true" focusable="false"><use href={`#
 // shortcut: its `aria-keyshortcuts`, and the hint shown on desktop) are decoration: the label or `name` is the accessible name. A `name` that does not hold the
 // label's words (2x) gets the label as generated content (.glyph), so axe's label-content-name-mismatch has no visible text to compare. The hotkey hint is
 // generated content too (kbd[data-text]): as real text it would count as visible label text and mismatch `name` (Deal). //
-// `rec`: the id of the hidden "Recommended" when Coach suggests this key (#3), which also draws the line under it; a dimmed key is never marked.
+// `rec`: { id, line } when Coach suggests this key (#3): `id` of the hidden "Recommended", `line` draws the underline (Suggested move). A dimmed key is never marked.
 // `figure` (#15): the key holds an odds line. null until there is a figure to show, so nothing moves when it arrives. A key with a `sub` of
 // its own has no figure; `best` marks that line instead.
 function Key({ label, name, sub, best, figure, kind = "", off = false, focus = false, icon, hotkey, bar, rec, onClick }) {
   const marked = off ? undefined : rec;
   return (
-    <button type="button" className={`key ${kind}${figure === undefined ? "" : " odds"}${marked ? " rec" : ""}`} aria-label={name} aria-describedby={marked} aria-keyshortcuts={hotkey} aria-disabled={off || undefined} data-focus={focus || undefined}
+    <button type="button" className={`key ${kind}${figure === undefined ? "" : " odds"}${marked?.line ? " rec" : ""}`} aria-label={name} aria-describedby={marked?.id} aria-keyshortcuts={hotkey} aria-disabled={off || undefined} data-focus={focus || undefined}
       onClick={off ? undefined : onClick}>
       {icon && <Icon id={icon} />}
       <span>{label}</span>
@@ -114,7 +114,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
   const actions = useGameActions();
   const ref = useRef(null);
   const recId = useId();
-  const rec = (move) => (recs.includes(move) ? recId : undefined); // Coach's key or keys (#3)
+  const rec = (move) => (recs.includes(move) ? { id: recId, line: settings.moveHint === "underline" } : undefined); // Coach's key or keys (#3)
   const fig = (move) => (settings.showOdds ? figures.find((f) => f.move === move) ?? null : undefined); // Show odds (#15)
   const credits = player ? player.credits : 0; // a signed-out player has nothing to bet or double with
   // The betting face is up from the first moment of Next hand (#147), but nothing bets while the table shuffles or the cards are swept (END_ROUND): `wait`.
@@ -253,7 +253,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     );
     rowB = (
       <>
-        <Key label="Stay" figure={fig("stand")} icon="i-stay" rec={rec("stand")} kind="solid big" {...bind("S", !yours, () => actions.stand(sel))} />
+        <Key label="Stand" figure={fig("stand")} icon="i-stay" rec={rec("stand")} kind="solid big" {...bind("S", !yours, () => actions.stand(sel))} />
         <Key label="Hit" figure={fig("hit")} icon="i-hit" rec={rec("hit")} kind="primary big" focus={phase === GamePhases.PLAYER_TURN} {...bind("H", !can.hit, () => actions.hit(sel))} />
       </>
     );

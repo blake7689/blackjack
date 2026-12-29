@@ -11,7 +11,7 @@ import { money, signed } from "../money";
 import { percent } from "../stats";
 import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
 import { countBand, planBet } from "./betting";
-import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, PERCENT_NOTE, signedCount, winsMoreNote } from "./explain";
+import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, signedCount, winsMoreNote } from "./explain";
 import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES } from "./recommend";
 import { roundTip } from "./roundTips";
 
@@ -55,7 +55,7 @@ function offerValues(offer, state, credits, answer) {
 }
 
 // The "i"'s sentences about the figures: with Show odds, another move winning more often than `pick` (the suggested move; "best" = the best
-// average return) and what the percentages are; always, what late surrender risks with no peek.
+// average return) and what insurance's percentage is; always, what late surrender risks with no peek.
 function figureNotes(state, credits, answer, pick) {
   const { phase, hands, dealer, offers, selectedHandIndex, settings } = state;
   const hand = hands[selectedHandIndex];
@@ -83,10 +83,8 @@ function figureNotes(state, credits, answer, pick) {
   const { surrender, dealerHoleBehaviour } = settings;
   if (surrender === SurrenderOptions.LATE && dealerHoleBehaviour !== DealerHoleOptions.US_PEEK && dealer.cards[0].value >= 10
     && legal.some(([move]) => move === "surrender")) notes.push(LATE_NOTE);
-  if (!settings.showOdds) return notes;
-  // Insurance's figure is not a chance of winning: say what it is. Where it is the only figure, only that.
-  if (!insured || offers.surrender) notes.push(PERCENT_NOTE);
-  if (insured) notes.push(INSURANCE_NOTE);
+  // Insurance's figure is not a chance of winning: say what it is.
+  if (settings.showOdds && insured) notes.push(INSURANCE_NOTE);
   return notes;
 }
 
@@ -96,7 +94,7 @@ const AFTER = new Set([GamePhases.POST_ROUND, GamePhases.END_ROUND, GamePhases.P
 // null when the tip line has nothing of Strategy help's or the "i"'s to show (help off and no decision, or Show odds off). Else
 // { text, rec } (rec: "hit" | "stand" | "double" | "split" | "surrender" | "insurance" | "evenMoney" | "decline", the keys Coach marks),
 // with an "i" also { why, key, whyName }, Coach also { b: "same" | "differs" | undefined (basic strategy alone), label: { kind, text } |
-// null }; before play also { lines: [[part]] } (the same words, one row per list), after a round { announce, announceKey } for the
+// null }; before play also { lines: [[part] | sentence] } (the same words, one row each), after a round { announce, announceKey } for the
 // board's live region. Check ("Post Round Tips") says nothing while a hand is played.
 export function tipFor(state, { credits, busy }) {
   const { phase, hands, dealer, offers, selectedHandIndex, settings, strategy, session, shoe, runningCount, lastRound } = state;
@@ -108,10 +106,9 @@ export function tipFor(state, { credits, busy }) {
   const coach = help === "coach";
   if (help === "off" && !settings.showOdds) return null;
 
-  // With Coach off the "i" is there for the percentages alone.
-  const about = !coach && settings.showOdds && acting
-    ? { why: figureNotes(state, credits, answer, "best").join(" "), whyName: "About these figures", key: `${hand.tag}:${hand.cards.length}:${phase}` }
-    : undefined;
+  // With Coach off the "i" is there for the figures' notes alone: none, no "i".
+  const notes = !coach && settings.showOdds && acting ? figureNotes(state, credits, answer, "best").join(" ") : "";
+  const about = notes ? { why: notes, whyName: "About these figures", key: `${hand.tag}:${hand.cards.length}:${phase}` } : undefined;
   if (help === "off") return about ? { text: "", rec: [], ...about } : null;
 
   const quiet = { text: "", rec: [], ...(!coach && about) };
@@ -121,9 +118,10 @@ export function tipFor(state, { credits, busy }) {
 
   const line = lastRound && AFTER.has(phase) ? roundTip(lastRound, state.answers) : null;
   // worded apart from the line on show, so it is not found twice
-  if (line) return { ...quiet, text: line, announce: `Round tip: ${line}`, announceKey: lastRound.n };
+  const said = line ? { announce: `Round tip: ${line}`, announceKey: lastRound.n } : undefined;
 
   if (phase === GamePhases.PRE_DEAL || phase === GamePhases.END_ROUND) {
+    // the first row is what happened (the round's tip, else the session so far), the second what to do next
     const sofar = [];
     if (session.rounds > 0) {
       sofar.push(`Session ${signed(session.net)}`, `${session.wins} won, ${session.losses} lost`);
@@ -131,20 +129,17 @@ export function tipFor(state, { credits, busy }) {
     }
     const next = [];
     // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp
-    const { betting: plan, betStep, betStreak, payoutNotice } = state;
+    const { betting: plan, betStep } = state;
     if (coach && phase === GamePhases.PRE_DEAL && (plan || strategy.betRamp)) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
       const bet = affordable(plan ? planBet(plan, betStep, count) : suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
-      if (bet !== null) next.push(bet ? `Bet ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}` : "Sit out");
-      // not over a refused payout: the streak counted that round as paid
-      if (betStreak && !payoutNotice) next.push(`${betStreak > 0 ? "won" : "lost"} ${Math.abs(betStreak)} in a row`);
-      if (!plan || plan.count) next.push(`count ${signedCount(count)}`);
-      if (next.length) next[0] = `${next[0][0].toUpperCase()}${next[0].slice(1)}`;
+      if (bet !== null) next.push(bet ? `Suggested bet ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}` : "Suggested: sit out");
     }
-    const lines = [sofar, next].filter((parts) => parts.length);
-    return { ...quiet, text: lines.flat().join(" · "), ...(lines.length && { lines }) };
+    const lines = [line ?? sofar, next].filter((row) => row.length);
+    return { ...quiet, ...said, text: lines.flat().join(" · "), ...(lines.length && { lines }) };
   }
+  if (line) return { ...quiet, ...said, text: line };
 
   if (!coach) return quiet;
 

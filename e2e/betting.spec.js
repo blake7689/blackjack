@@ -48,13 +48,13 @@ test('a betting strategy made in the editor is picked, drives the bet line with 
   await picker(page).getByRole('radio', { name: 'Ladder' }).click();
   await expect.poll(() => api.saves.at(-1)?.bettingId).toBe(api.bettingPuts[0].id);
   await btn(page, 'Table').click();
-  await expect(line(page)).toHaveText('Bet $10'); // the first step; no count: the plan does not bet by it
+  await expect(line(page)).toHaveText('Suggested bet $10'); // the first step; no count: the plan does not bet by it
   await placeBet(page);
   await btn(page, 'Deal').click();
-  await btn(page, 'Stay').click({ timeout: 20_000 });
+  await btn(page, 'Stand').click({ timeout: 20_000 });
   await btn(page, 'Next hand').click({ timeout: 30_000 });
   await placeBet(page); // the next bet takes the round's line away
-  await expect(line(page)).toContainText('Bet $30 · lost 1 in a row'); // the second step: this seed's 19 loses
+  await expect(line(page)).toContainText('Suggested bet $30'); // the second step: this seed's 19 loses
   expect(api.settles.map((s) => s.payout)).toEqual([0]);
 
   await analytics(page, 'Strategy'); // the section is where it was left, or closed: open it
@@ -71,7 +71,7 @@ test('a betting strategy made in the editor is picked, drives the bet line with 
 test('a saved betting strategy is loaded with the account, and a 21st is refused in the API\'s words (#252)', async ({ page }) => {
   const plan = (i) => ({ id: id(i), name: `Plan ${String(i).padStart(2, '0')}`, unit: 5, maxBet: 50, steps: '1,2', onWin: 'next', onLoss: 'first', atEnd: 'first' });
   const api = await sit(page, { bettingStrategies: Array.from({ length: 20 }, (_, i) => plan(i)) }, { bettingId: id(3), strategyHelp: 'coach' });
-  await expect(line(page)).toHaveText('Bet $5');
+  await expect(line(page)).toHaveText('Suggested bet $5');
   await analytics(page, 'Strategy');
   await expect(page.locator('[data-betting]')).toHaveCount(20);
   await expect(picker(page).getByRole('radio', { name: 'Plan 03' })).toHaveAttribute('aria-checked', 'true');
@@ -140,7 +140,7 @@ test('a round with a mistake is settled with its dealer card and cost, and Overv
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
   await expect(hit).toBeEnabled({ timeout: 20_000 });
   await expect(figures).toHaveCount(0);
-  await page.getByRole('button', { name: /^Stay/ }).click();
+  await page.getByRole('button', { name: /^Stand/ }).click();
   await expect(btn(page, 'Next hand')).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => api.settles.length).toBe(1);
   const { round } = api.settles[0];

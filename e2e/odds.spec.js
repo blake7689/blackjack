@@ -2,9 +2,9 @@ import { test, expect, stubApi, seedRandom, login, placeBet, VEGAS } from './fix
 import { expectNoSeriousA11y } from './a11y';
 
 // Show odds (#15) in a real browser, with the real analysis worker. Seeds as in smoke.spec.js and layout-sizes.spec.js (Vegas, 6 decks):
-//   183: 14 against a 6 (Stay is best; Hit draws the 5 of hearts); 1522024: 8,8 against a 6; 207: 16 against an ace (insurance).
+//   183: 14 against a 6 (Stand is best; Hit draws the 5 of hearts); 1522024: 8,8 against a 6; 207: 16 against an ace (insurance).
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
-// With figures on, a key's name ends in its figure ("Stay 44% to win", "Surrender $5 back") where the figure shows, and is the bare word where
+// With figures on, a key's name ends in its figure ("Stand 44% to win", "Surrender $5 back") where the figure shows, and is the bare word where
 // it doesn't (#252: the chance of winning, no cents anywhere at the table).
 const move = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}( ?${name === 'Split' ? 'about ' : ''}\\d+% ?to win| ?\\$[\\d,.]+ ?back)?$`) });
 const FIGURE = /^\d+% to win$/;
@@ -65,22 +65,22 @@ test('on your turn each legal move shows its figure within 150 ms, the best bold
   await sit(page);
   await deal(page);
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
-  for (const name of ['Double', 'Stay', 'Hit']) await expect(figure(page, name)).toHaveText(FIGURE);
+  for (const name of ['Double', 'Stand', 'Hit']) await expect(figure(page, name)).toHaveText(FIGURE);
   await expect(figure(page, 'Surrender')).toHaveText('$5 back'); // the money kept, not a chance
   await noCents(page);
   await expect(figure(page, 'Split')).toHaveText(/^\s*$/); // no pair: the place is kept
   await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/);
   await expect(page.locator('.dock .key small.best')).toHaveCount(1);
-  await expect(figure(page, 'Stay')).toHaveClass(/\bbest\b/);
+  await expect(figure(page, 'Stand')).toHaveClass(/\bbest\b/);
   if (compact(page)) {
-    await expect(figure(page, 'Stay')).toBeHidden();
+    await expect(figure(page, 'Stand')).toBeHidden();
     await expect(tip(page).locator('.tip-figs')).toBeVisible();
-    await expect(tip(page).locator('.tip-figs')).toHaveText(/^Double \d+% to win · Surrender \$5 back · Stay \d+% to win · Hit \d+% to win$/);
-    await expect(tip(page).locator('.tip-figs .best')).toHaveText(/^Stay /);
+    await expect(tip(page).locator('.tip-figs')).toHaveText(/^Double \d+% to win · Surrender \$5 back · Stand \d+% to win · Hit \d+% to win$/);
+    await expect(tip(page).locator('.tip-figs .best')).toHaveText(/^Stand /);
   } else {
-    await expect(figure(page, 'Stay')).toBeVisible();
+    await expect(figure(page, 'Stand')).toBeVisible();
     await expect(tip(page).locator('.tip-figs')).toBeHidden();
-    await expect(page.getByRole('button', { name: new RegExp(`^Stay ?${(await figure(page, 'Stay').textContent()).replace(' to', ' ?to')}$`) })).toBeVisible(); // part of the key's name
+    await expect(page.getByRole('button', { name: new RegExp(`^Stand ?${(await figure(page, 'Stand').textContent()).replace(' to', ' ?to')}$`) })).toBeVisible(); // part of the key's name
   }
   await expect(page.locator('[aria-live]')).toHaveCount(1); // the figures are not read out as they change
   const boxes = () => page.locator('.dock .key').evaluateAll((keys) => keys.map((k) => JSON.stringify(k.getBoundingClientRect())));
@@ -98,7 +98,7 @@ test('on your turn each legal move shows its figure within 150 ms, the best bold
   expect(turns).toHaveLength(2);
   for (const ms of turns) expect(ms).toBeLessThan(150);
 
-  await move(page, 'Stay').click();
+  await move(page, 'Stand').click();
   await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
   await expect(tip(page)).toHaveText(''); // nothing to work out at the results
 });
@@ -114,7 +114,7 @@ test('a pair: Split is worked out too and takes the bold, and each split hand ge
   await expect(page.locator('.player-hand')).toHaveCount(2);
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
   await expect(figure(page, 'Hit')).toHaveText(FIGURE);
-  await move(page, 'Stay').click(); // the second hand gets its card, then its own figures
+  await move(page, 'Stand').click(); // the second hand gets its card, then its own figures
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
   await expect(figure(page, 'Hit')).toHaveText(FIGURE);
   const turns = await page.evaluate(() => window.turns);
@@ -133,7 +133,7 @@ test('at the offers, insurance says the chance the dealer has blackjack; refusin
   await expect(page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks', exact: true }).locator('small')).toHaveCount(0);
   await noCents(page);
   await btn(page, 'About these figures').click();
-  await expect(page.getByRole('note')).toHaveText('Insurance shows the chance the dealer has blackjack.');
+  await expect(page.getByRole('note')).toHaveText('Insurance % is the chance of dealer blackjack.');
   await expectNoSeriousA11y(page, 'the offers with odds');
 });
 
@@ -255,7 +255,7 @@ for (const help of ['off', 'coach', 'check']) {
     await sit(page, { strategyHelp: help });
     await deal(page);
     await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
-    for (const name of ['Double', 'Stay', 'Hit']) {
+    for (const name of ['Double', 'Stand', 'Hit']) {
       await expect(figure(page, name)).toBeVisible();
       await expect(figure(page, name)).toHaveText(FIGURE);
     }
@@ -312,7 +312,7 @@ test('with no Worker the game plays on, with places and no figures (#15)', async
   await deal(page);
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
   await expect(figure(page, 'Hit')).toHaveText(/^\s*$/);
-  await move(page, 'Stay').click();
+  await move(page, 'Stand').click();
   await expect(btn(page, 'Next hand')).toBeEnabled({ timeout: 30_000 });
 });
 
@@ -334,20 +334,20 @@ for (const [w, h] of [[320, 568], [568, 320]]) {
     const boxes = await tip(page).evaluate((line) => [line.getBoundingClientRect(), ...[...line.querySelectorAll('.tip-text, .tip-bust, .tip-figs > span')].flatMap((e) => [...e.getClientRects()])].filter((r) => r.width).map((r) => [r.top, r.bottom]));
     expect(boxes.slice(1).filter(([top, bottom]) => top < boxes[0][0] - 1 || bottom > boxes[0][1] + 1), 'no third line').toEqual([]);
     await why.click();
-    await expect(page.getByRole('note')).toContainText('Percentages are your chance to win; ties aren\'t counted.');
+    await expect(page.getByRole('note')).toHaveText('Two hands beat playing a 12 or a 16.');
     await expect(why).toHaveAttribute('aria-expanded', 'true');
     await expectNoSeriousA11y(page, `six figures, why open, ${w}x${h}`);
   });
 }
 
-test('Coach off: the "i" says what the figures are; the best average is bold (#252)', async ({ page }) => {
+test('Coach off: no "i" where there is nothing to say about the figures; the best average is bold (#252)', async ({ page }) => {
   await sit(page);
   await deal(page);
   await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
   await expect(page.locator('.key.rec')).toHaveCount(0);
   await expect(page.locator('.dock .key small.best')).toHaveCount(1);
-  await btn(page, 'About these figures').click();
-  await expect(page.getByRole('note')).toContainText('Percentages are your chance to win; ties aren\'t counted.');
+  await expect(figure(page, 'Hit')).toHaveText(FIGURE);
+  await expect(btn(page, 'About these figures')).toHaveCount(0);
 });
 
 // Long hints wrap in the bubble instead of being cut off (#250, reworded by #252). Every "i" in Settings, at 320 px.
@@ -391,7 +391,7 @@ test('every Settings hint shows whole on a 320 px screen (#250, #252)', async ({
 
 // #252: the figures come from a worker, after the keys and the tip are already on screen. Its script is held back here, then let go.
 // Compared: the tip bar, its words (line by line), the "b" and the "i", every key, its label and the cards.
-const places = (page) => page.evaluate(() => [...document.querySelectorAll('.tip-line, .tip-text, .tip-b, .why, .dock .key, .dock .key > span:not(.sr-only), .seats .fan-slot')]
+const places = (page) => page.evaluate(() => [...document.querySelectorAll('.tip-line, .tip-text:not(:empty), .tip-b, .why, .dock .key, .dock .key > span:not(.sr-only), .seats .fan-slot')]
   .map((e) => `${e.matches('.tip-line, .tip-text, .tip-b, .why') ? e.classList[0] : (e.matches('.key') ? e.querySelector('span') : e).textContent.trim().slice(0, 16)} ${[...e.getClientRects()].map((r) => [r.x, r.y, r.width, r.height].map(Math.round).join()).join(' ')}`));
 // What moved by more than a pixel (the best figure is bold, so a big key's label can round 1 px over), as "before -> after".
 const moved = (before, after) => after.flatMap((now, i) => {
@@ -433,5 +433,23 @@ for (const [w, h] of SIZES) for (const { name, seed, settings, close, offers } o
     const after = await places(page);
     expect(after).toHaveLength(before.length);
     expect(moved(before, after)).toEqual([]);
+  });
+}
+
+// At phone widths the words on the left sit level with the bust chance at the far right (#252 round 2).
+for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
+  test(`at ${w}x${h} the tip's words and "i" are centred on the bust chance (#252)`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h });
+    await sit(page, { strategyHelp: 'coach', strategyId: 'basic-dev' });
+    await deal(page);
+    await expect(tip(page).locator('.tip-bust')).toHaveText(/^Dealer busts \d+%$/, { timeout: 15_000 });
+    await expect(tip(page).locator('.tip-text')).toHaveText('Stand');
+    const off = await tip(page).evaluate((line) => {
+      const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
+      const bust = mid(line.querySelector('.tip-bust'));
+      return [...line.querySelectorAll('.tip-tip > *')].filter((el) => el.getClientRects().length).map((el) => [el.className, Math.round((mid(el) - bust) * 10) / 10]);
+    });
+    expect(off.length, 'the "b", the words and the "i"').toBeGreaterThanOrEqual(3);
+    expect(off.filter(([, d]) => Math.abs(d) > 1.5)).toEqual([]);
   });
 }

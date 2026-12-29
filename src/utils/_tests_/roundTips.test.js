@@ -219,6 +219,17 @@ function checkClaims(key, line, s, round, moved) {
   const note = `${key}: "${line}" (moved ${moved}, hands ${JSON.stringify(hands.map((h) => [h.cards.map((c) => c.rank).join(" "), h.bet, h.payout, h.result]))}, dealer ${dealer.cards.map((c) => c.rank).join(" ")})`;
   const is = (value, what = true) => expect(value, note).toBe(what);
 
+  // what a wording claims beyond its case
+  if (/you broke even/i.test(line)) is(moved, 0);
+  if (/2 to 1/.test(line)) is(hand.insurancePayout, cents(3 * hand.insurance));
+  if (/only the insurance/i.test(line)) is(moved, -hand.insurance);
+  if (/both bets lost/i.test(line)) is(moved, cents(-hand.bet - hand.insurance));
+  if (/half (your|the)( hand)? (bet|hand)|saved half|half your bet/i.test(line)) is(cents(hand.payout), cents(hand.bet / 2));
+  if (/nothing lost|stake (comes )?back/i.test(line)) is(moved, 0);
+  if (/nice win|you won|a win!/i.test(line)) is(moved > 0);
+  if (key.startsWith("split")) is(decisions.some((d) => d.action === "split"));
+  if (/great (play|call)|nicely (done|played|taken)|you got it right|played (it )?(right|perfectly|well)|well played|right (move|call|play)|good (call|split|decision)/i.test(line)) is(decisions.length > 0);
+
   if (key.startsWith("mistake")) {
     is(wrong.length > 0);
     is(moved > 0, key === "mistakeWon");
@@ -246,7 +257,8 @@ function checkClaims(key, line, s, round, moved) {
     }
     case "splitUp": case "splitDown": case "splitEven": {
       is(played.some((h) => h.isSplit));
-      const made = cents(played.reduce((sum, h) => sum + h.payout - insurancePaid(h) - h.bet, 0));
+      // the hands alone; level hands leave what the round moved (a lost insurance is money down)
+      const made = cents(played.reduce((sum, h) => sum + h.payout - insurancePaid(h) - h.bet, 0)) || moved;
       is(Math.sign(made), key === "splitUp" ? 1 : key === "splitDown" ? -1 : 0);
       if (key !== "splitEven") expect(amounts, note).toEqual([money(made)]);
       break;
@@ -377,11 +389,16 @@ describe("every line is true, over random rounds through the real reducer (#252)
             expect(line).not.toBe(previous);
             expect(line).not.toMatch(/undefined|NaN|null|\bmisses\b| {2}/);
             if (line.length > longest.length) longest = line;
-            try {
-              checkClaims(found.key, line, s, round, bank.moved);
-            } catch (error) {
-              const kind = `${found.key} ${error.message.split("\n")[0].replace(/\d+/g, "#").slice(0, 60)}`;
-              if (!failures.has(kind)) failures.set(kind, `${error.message.slice(0, 900)} [deviations ${strategy.deviations}, ${strategy.name}]`);
+            // all three wordings of the case are held to this round, not only the one its number picks
+            const wordings = [0, 1, 2].map((n) => roundTip({ ...round, n }, s.answers));
+            expect(wordings).toContain(line);
+            for (const words of wordings) {
+              try {
+                checkClaims(found.key, words, s, round, bank.moved);
+              } catch (error) {
+                const kind = `${found.key} ${error.message.split("\n")[0].replace(/\d+/g, "#").slice(0, 60)}`;
+                if (!failures.has(kind)) failures.set(kind, `${error.message.slice(0, 900)} [deviations ${strategy.deviations}, ${strategy.name}]`);
+              }
             }
           }
           previous = line;
@@ -430,7 +447,7 @@ describe("LINES", () => {
       const said = list.map((line) => line(params));
       expect(new Set(said).size, key).toBe(3);
       for (const words of said) {
-        expect(words, key).toMatch(/^[A-Z0-9].*\.$/);
+        expect(words, key).toMatch(/^[A-Z0-9].*[.!]$/);
         expect(words.length, words).toBeLessThanOrEqual(75);
         expect(words).not.toMatch(/undefined|miss(es)?\b/i);
       }
@@ -446,7 +463,7 @@ describe("a round's line", () => {
 
   it("names a move that differs and what to do next time", () => {
     const s = play(["10", "10", "6", "7"], ["STAND"], { rules: { surrender: "none" } });
-    expect(lineOf(s)).toBe("One to fix. Next time: hit 16 against a 10."); // round 1 takes the second wording
+    expect(lineOf(s)).toBe("Worth knowing. Next time: hit 16 against a 10."); // round 1 takes the second wording
   });
 
   it("names the costliest of several mistakes, and the first while nothing is priced", () => {
@@ -491,15 +508,25 @@ describe("a round's line", () => {
   it("shows the winning chance only where the hand was likely to win", () => {
     const s = play(["10", "6", "9", "K", "5"], ["STAND"]); // 19 against 6 + K + 5 = 21
     const [stand] = s.lastRound.decisions;
-    expect(lineOf(s, { [stand.request]: { win: { stand: 0.6 } } })).toBe("Tough one: you usually win it, 60% of the time.");
-    expect(lineOf(s, { [stand.request]: { win: { stand: 0.599 } } })).toBe("Correct call; the dealer's hand was better.");
-    expect(lineOf(s, {})).toBe("Correct call; the dealer's hand was better.");
+    expect(lineOf(s, { [stand.request]: { win: { stand: 0.6 } } })).toBe("Great call. Bad luck: it wins 60% of the time.");
+    expect(lineOf(s, { [stand.request]: { win: { stand: 0.599 } } })).toBe("Well played. This one was just luck.");
+    expect(lineOf(s, {})).toBe("Well played. This one was just luck.");
   });
 
   it("is worded differently for the same case two rounds running", () => {
     const s = play(["10", "10", "9", "7"], ["STAND"]);
     const next = [1, 2, 3].map((n) => roundTip({ ...s.lastRound, n }, {}));
     expect(new Set(next).size).toBe(3);
+  });
+});
+
+// An insured split that comes out level on the hands has still lost the insurance stake: no wording may say the player broke even.
+describe("a level split after a lost insurance (#252 round 2)", () => {
+  it("does not say you broke even, when the insurance is gone", () => {
+    const s = play(["8", "A", "8", "7", "10", "10"], ["TAKE_INSURANCE", "SPLIT", "STAND", "STAND"], { strategy: STRATEGIES["basic-dev"], runningCount: 30, rules: { surrender: "none" } });
+    expect(s.session.net).toBe(-5);
+    expect(roundCase(s.lastRound, {}).key).toBe("splitDown");
+    for (const n of [0, 1, 2]) expect(roundTip({ ...s.lastRound, n }, {})).not.toMatch(/you broke even/i);
   });
 });
 
@@ -629,7 +656,7 @@ describe("advice is what the strategy says (#252)", () => {
     const wrong = s.lastRound.decisions[1];
     expect(wrong).toMatchObject({ ranks: rank === "A" ? ["ace", "ace"] : ["8", "8"], legal: { split: false } });
     expect(s.session.net).toBeGreaterThan(0);
-    expect(lineOf(s)).toBe(`You won, but next time ${said} against a 6 if no split.`);
+    expect(lineOf(s)).toBe(`You won! But next time ${said} against a 6 if no split.`);
     checkAdvice(lineOf(s), s.lastRound, wrong.tc);
   });
 });

@@ -64,6 +64,45 @@ afterEach(() => {
   document.documentElement.classList.remove("no-totals");
 });
 
+// Every radio group on the page, the pickers included (#252 round 2): an arrow moves to the next option and picks it; a dimmed one is only moved to.
+describe("Settings: arrow keys in the radio groups", () => {
+  const groups = () => SECTION_NAMES.flatMap((name) => {
+    show(name);
+    return within(document.getElementById(sectionButton(name).getAttribute("aria-controls"))).queryAllByRole("radiogroup").map((group) => [name, group.getAttribute("aria-labelledby")]);
+  });
+  const radiosOf = (id) => [...document.querySelector(`[role="radiogroup"][aria-labelledby="${id}"]`).querySelectorAll('[role="radio"]')];
+
+  it("moves and picks in every one, right and back left", () => {
+    open(withSettings({ strategyHelp: "coach" }));
+    const all = groups();
+    expect(all.length).toBeGreaterThan(10);
+    for (const [section, id] of all) {
+      show(section);
+      let radios = radiosOf(id);
+      const from = Math.max(0, radios.findIndex((r) => r.getAttribute("aria-checked") === "true"));
+      for (const [key, step] of [["ArrowRight", 1], ["ArrowLeft", 0]]) {
+        act(() => (radios[(from + (key === "ArrowLeft" ? 1 : 0)) % radios.length]).focus());
+        fireEvent.keyDown(document.activeElement, { key });
+        radios = radiosOf(id);
+        const to = radios[(from + step) % radios.length];
+        expect(document.activeElement, `${id} ${key}`).toBe(to);
+        expect(to.getAttribute("aria-checked"), `${id} ${key}`).toBe("true");
+      }
+    }
+  });
+
+  it("moves to a dimmed option without picking it", () => {
+    open(withSettings({ strategyHelp: "off", moveHint: "underline" }));
+    show("Gameplay");
+    const [underline, tipbar] = within(screen.getByRole("radiogroup", { name: "Suggested move" })).getAllByRole("radio");
+    act(() => underline.focus());
+    fireEvent.keyDown(underline, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tipbar);
+    expect([underline.getAttribute("aria-checked"), tipbar.getAttribute("aria-checked")]).toEqual(["true", "false"]);
+    expect(bar()).toBeNull(); // nothing changed
+  });
+});
+
 describe("Settings: the page", () => {
   it("asks a visitor to log in", () => {
     renderUI(<Settings />, { player: { player: null } });
@@ -1730,7 +1769,7 @@ describe("Settings: what the chosen option does", () => {
     open(withSettings({ showOdds: true }));
     show("Gameplay");
     const toggle = screen.getByRole("switch", { name: /^Show odds/ });
-    expect(described(toggle)[1]).toBe("Each move shows its chance of winning. A tie isn't counted; Split is for each hand.");
+    expect(described(toggle)[1]).toBe("Each move shows your chance of winning. A push (tie) is not a win. Split is per hand.");
     fireEvent.click(toggle);
     expect(document.getElementById("nt-showOdds").textContent).toBe("No figures on the moves.");
   });

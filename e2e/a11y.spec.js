@@ -92,13 +92,13 @@ test('game board mid-round has no serious accessibility violations (#120)', asyn
 
 test('game board at the results has no serious accessibility violations, and announces them (#85)', async ({ page }) => {
   await stubApi(page);
-  await seedRandom(page, 183); // the smoke test's deal: Hit makes 19, Stay, the dealer draws to 19 (a push)
+  await seedRandom(page, 183); // the smoke test's deal: Hit makes 19, Stand, the dealer draws to 19 (a push)
   await openTable(page);
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.board.busy')).toHaveCount(0);
   await expect(page.locator('.msg .verdict')).toBeVisible();
@@ -134,7 +134,7 @@ test('the top bar, its menu and the dock keys are at least 44 px, in every face 
   await offers.getByRole('button', { name: 'No thanks' }).click();
   await expect(page.getByRole('button', { name: 'Hit', exact: true })).toBeEnabled({ timeout: 15_000 });
   await small('your move');
-  await page.getByRole('button', { name: 'Stay', exact: true }).click();
+  await page.getByRole('button', { name: 'Stand', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await small('results');
 });

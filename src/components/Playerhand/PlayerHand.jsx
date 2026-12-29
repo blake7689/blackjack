@@ -23,15 +23,19 @@ const SEAT_GAP = 90; // ms between one seat's chips setting off and the next
 function useArrival(amount, fromNothing, launch) {
   const [shown, setShown] = useState(fromNothing ? 0 : amount);
   const was = useRef(fromNothing ? 0 : amount);
+  const lands = useRef(0); // when the chips in the air land
   useLayoutEffect(() => {
     const before = was.current;
     was.current = amount;
     if (amount !== before) {
       const ms = launch(amount - before);
-      if (ms > 0) {
-        const timer = setTimeout(() => setShown(amount), ms);
-        return () => clearTimeout(timer);
-      }
+      lands.current = ms > 0 ? performance.now() + ms : 0;
+    }
+    // A re-run (StrictMode, on a seat that mounts with its rebet) goes on waiting for the flight it already set off.
+    const wait = lands.current - performance.now();
+    if (wait > 0) {
+      const timer = setTimeout(() => setShown(amount), wait);
+      return () => clearTimeout(timer);
     }
     setShown(amount);
     // `launch` reads the DOM at the moment of the change; the amount alone says when.

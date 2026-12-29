@@ -1,11 +1,11 @@
 import { useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Radio } from "../../components/SettingsControls/Controls";
+import { radioArrows } from "../../components/SettingsControls/radioArrows";
 import "../../components/SettingsControls/Dialog.css";
 import { useDialogFocus } from "../../hooks/useDialogFocus";
 import { CODES, PAIR_ONLY } from "./codes";
 import CountRules from "./CountRules";
-import { radioArrows } from "./radioArrows";
 
 // One cell (#3): the chart letters this hand can take (the current one is checked and focused; picking closes) and the cell's count rules (#252), which
 // apply as they are saved. `line` says in words what the count does here. With no `code` it is the insurance rule alone.
@@ -32,7 +32,7 @@ export default function CellPicker({ title, cell, code, basic, line, deviations,
           </div>
         )}
         {deviations
-          ? <CountRules cell={cell} countRules={countRules} settings={settings} onChange={onRules} />
+          ? <CountRules cell={cell} code={code} countRules={countRules} settings={settings} onChange={onRules} />
           : <p className="note">Count rules are off for this strategy. Turn on Deviations, above the chart, to use them.</p>}
         <div className="btn-row">
           {code !== basic && <button type="button" className="btn" onClick={() => onPick(basic)}>Reset to basic</button>}

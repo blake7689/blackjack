@@ -493,19 +493,19 @@ describe("count rules in the cell picker", () => {
   it("changes and removes a rule; a cancelled or unchanged one writes nothing out", async () => {
     await editing();
     openCell("h16v10");
-    expect(rows()).toEqual(["At +1 or more, stand"]);
+    expect(rows()).toEqual(["At +1 or more, stand when you can't surrender"]);
     await inDialog("Change rule: at +1 or more, stand");
     await inDialog("Save rule"); // as it was
     expect(within(dialog()).getByRole("button", { name: "Cancel" })).toBeTruthy();
     await inDialog("Change rule: at +1 or more, stand");
     set("Count", 4);
     await inDialog("Cancel rule");
-    expect(rows()).toEqual(["At +1 or more, stand"]);
+    expect(rows()).toEqual(["At +1 or more, stand when you can't surrender"]);
     expect(document.activeElement.getAttribute("aria-label")).toBe("Change rule: at +1 or more, stand");
     await inDialog("Change rule: at +1 or more, stand");
     set("Count", 4);
     await inDialog("Save rule");
-    expect(rows()).toEqual(["At +4 or more, stand"]);
+    expect(rows()).toEqual(["At +4 or more, stand when you can't surrender"]);
     await inDialog("Remove rule: at +4 or more, stand");
     expect(rows()).toEqual([]);
     expect(said()).toBe("Rule removed: at +4 or more, stand");
@@ -543,8 +543,24 @@ describe("count rules in the cell picker", () => {
   it("lists the standard surrender before the other standard moves, as they are played", async () => {
     await editing({});
     openCell("h15v10");
-    expect(rows()).toEqual(["At 0 or more, surrender", "At +4 or more, stand"]);
+    expect(rows()).toEqual(["At 0 or more, surrender", "At +4 or more, stand when you can't surrender"]);
     expect(cell("h15v10").getAttribute("aria-label")).toMatch(/under count 0.*at count \+4 or more/);
+  });
+
+  it("says a rule covered by one above is not used, and words a standard move behind a surrender (#252 round 2)", async () => {
+    await editing({ countRules: "h9v3g1D,h9v3g3H,h9v3g5D,h16v10g1S" });
+    openCell("h9v3");
+    // the player's own are tried from the highest index down, so each still plays where the one above it does not: none is marked
+    expect(rows()).toEqual(["At +5 or more, double", "At +3 or more, hit", "At +1 or more, double"]);
+    await inDialog("Cancel");
+    openCell("h16v10"); // chart "R": the standard stand only comes up where surrender can't be made
+    expect(rows()).toEqual(["At +1 or more, stand when you can't surrender"]);
+  });
+
+  it("says \"a rule above already covers it\" on a standard figure the player's own rule takes all of", async () => {
+    await editing({ countRules: "h16v10g-2H,h16v10g1S" });
+    openCell("h16v10");
+    expect(rows()).toEqual(["At -2 or more, hit", "At +1 or more, stand when you can't surrenderNot used: a rule above already covers it."]);
   });
 
   it("says a pair not split also follows its hard total, and why a rule is not used", async () => {
