@@ -397,6 +397,28 @@ describe("getSessionStart (#238)", () => {
     expect(asked().at(-1)).toBe("p9");
   });
 
+  // History has no limit (#252), so a sitting past 1,000 rounds is followed to its start.
+  it("goes on past 10 pages while the last one still held a round of its own", async () => {
+    const pages = { first: { items: [mine(2000, "newest")], nextBefore: 1900 } };
+    for (let i = 1; i <= 14; i += 1) {
+      const top = 2000 - 100 * i;
+      pages[top] = { items: i <= 12 ? [mine(top - 1, `t${i}`)] : many(top - 1, 3), nextBefore: top - 100 };
+    }
+    const asked = serve(pages);
+    expect(await getSessionStart("key", never)).toBe("t12");
+    expect(asked()).toHaveLength(14); // pages 11 to 13 held its rounds or followed one that did; the first without stops it
+  });
+
+  it.each([["stays", 900], ["goes back up", 950]])("stops past 10 pages when the cursor %s, rather than loop", async (_, stuck) => {
+    const pages = { first: { items: [mine(2000, "newest")], nextBefore: 1900 } };
+    for (let top = 1900; top > 900; top -= 100) pages[top] = { items: [mine(top - 1, `t${top}`)], nextBefore: top - 100 };
+    pages[900] = { items: [mine(899, "last")], nextBefore: stuck };
+    pages[950] = { items: [mine(949, "again")], nextBefore: 900 };
+    const asked = serve(pages);
+    await getSessionStart("key", never);
+    expect(asked().length).toBeLessThanOrEqual(12);
+  });
+
   it("is null when none of the 10 pages has a round of its own", async () => {
     const pages = { first: { items: many(1000, 3), nextBefore: "p1" } };
     for (let i = 1; i <= 12; i += 1) pages[`p${i}`] = { items: many(900 - i, 3), nextBefore: `p${i + 1}` };

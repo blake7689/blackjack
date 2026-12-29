@@ -130,7 +130,7 @@ export default function Editor() {
               {badRamp && <p className="ferr" id="ed-ramp-err">The unit is a whole number from 1 to 99999, and each count takes 0 to 999 units.</p>}
             </>
           )}
-          <ChartGrid key={draft.id} chart={draft.chart} basic={basicChart(settings)} onChange={(chart) => edit({ chart })} />
+          <ChartGrid key={draft.id} chart={draft.chart} basic={basicChart(settings)} deviations={draft.deviations} settings={settings} onChange={(chart) => edit({ chart })} />
           {draft.error && <p className="st-err" role="alert">{draft.error}</p>}
           <div className="btn-row ed-act">
             <button type="button" className="btn primary" aria-disabled={!canSave} onClick={onSave}>{inFlight === "save" ? "Saving..." : "Save"}</button>

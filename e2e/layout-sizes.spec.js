@@ -99,8 +99,9 @@ function auditInPage({ kind }) {
     return false;
   };
   const subjects = kind === 'settings' ? all.filter((e) => e.matches(INT)) : all.filter((e) => !e.matches('.print,.print-hit'));
-  // What a player can see of a piece: its box cut to the scrollers it sits in (the chip rack's off-screen chips and a scrolled-away hand lie under their neighbours in the box, not on screen)
-  const visibleBox = (e) => { let { left, top, right, bottom } = e.getBoundingClientRect(); for (let p = e.parentElement; p && p !== root; p = p.parentElement) { const c = getComputedStyle(p); if (!/auto|scroll/.test(c.overflowX + c.overflowY)) continue; const pr = p.getBoundingClientRect(); if (/auto|scroll/.test(c.overflowX)) { left = Math.max(left, pr.left); right = Math.min(right, pr.right); } if (/auto|scroll/.test(c.overflowY) && kind === 'table') { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); } } return { left, top, right, bottom }; };
+  // What a player can see of a piece: its box cut to the scrollers it sits in (the chip rack's off-screen chips and a scrolled-away hand lie under their neighbours in the box, not on screen).
+  // A settings page scrolls as a whole, so it does not cut; a box that scrolls inside it does (#252: the history rounds under the button below the box).
+  const visibleBox = (e) => { let { left, top, right, bottom } = e.getBoundingClientRect(); for (let p = e.parentElement; p && p !== root; p = p.parentElement) { const c = getComputedStyle(p); if (!/auto|scroll/.test(c.overflowX + c.overflowY)) continue; const pr = p.getBoundingClientRect(); if (/auto|scroll/.test(c.overflowX)) { left = Math.max(left, pr.left); right = Math.min(right, pr.right); } if (/auto|scroll/.test(c.overflowY) && (kind === 'table' || !p.matches('.settings-screen'))) { top = Math.max(top, pr.top); bottom = Math.min(bottom, pr.bottom); } } return { left, top, right, bottom }; };
   const shown = new Set();
   for (let i = 0; i < subjects.length; i++) for (let j = i + 1; j < subjects.length; j++) {
     const a = subjects[i], b = subjects[j]; if (ok(a, b)) continue;
@@ -507,6 +508,21 @@ for (const [w, h] of SIZES) {
       // A short name in the field while the editor is audited: a text field scrolls its own long value, which the audit would count as cut text.
       await page.getByLabel('Name', { exact: true }).fill('Mine');
       await step('E5 the editor, hard hands');
+      // The builder (#252): every cell holds its letter and count marks; the longest tool line is whole; the reset question fits the screen.
+      const wide = () => page.locator('.cc').evaluateAll((list) => list.filter((el) => el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight).map((el) => el.dataset.cell));
+      await expect(page.locator('[data-cell="h16v10"]')).toHaveAttribute('data-count', /\+1/);
+      expect.soft(await wide(), `${size}: cells cutting their letter or mark`).toEqual([]);
+      const tool = (name) => page.getByRole('radiogroup', { name: 'Tapping a cell' }).getByRole('radio', { name, exact: true });
+      await tool('Split if you can double after, else hit').click();
+      expect.soft(await page.locator('.ed-tools p').evaluate((el) => el.scrollWidth - el.clientWidth), `${size}: the line over the tools is cut`).toBeLessThanOrEqual(0);
+      await page.locator('[data-cell="h16v10"]').click();
+      await step('E5b painting a move');
+      await tool('Open cell').click();
+      await btn(page, 'Reset chart').click();
+      const reset = await page.getByRole('dialog').boundingBox();
+      expect.soft(reset.x >= 0 && reset.y >= 0 && reset.x + reset.width <= w && reset.y + reset.height <= h, `${size}, reset question: ${JSON.stringify(reset)}`).toBe(true);
+      await step('E5c the reset question');
+      await btn(page, 'Keep my changes').click();
       const part = (name) => page.getByRole('radiogroup', { name: 'Chart' }).getByRole('radio', { name });
       await part(/^Soft/).click();
       await step('E6 soft hands');
@@ -587,6 +603,18 @@ for (const [w, h] of SIZES) {
     });
   });
 }
+
+// The cut above must hide only what a scroller hides: two controls that lie on each other in view are still reported, one scrolled out of its box is not.
+test('the audit still sees an overlap inside a box that scrolls on a settings page (#252)', async ({ page, isMobile }) => {
+  test.skip(isMobile, 'once is enough');
+  const button = (name, top) => `<button style="position:absolute;left:0;top:${top}px;width:100px;height:44px">${name}</button>`;
+  await page.setContent(`<div class="settings-screen" style="height:300px;overflow-y:auto">
+    <div style="position:relative;height:100px;overflow-y:auto">${button('one', 0)}${button('two', 20)}${button('hidden', 200)}</div>
+    ${button('below', 200)}</div>`);
+  const { overlaps } = await page.evaluate(auditInPage, { kind: 'settings' });
+  expect(overlaps).toHaveLength(1);
+  expect(overlaps[0]).toMatch(/"one".* x .*"two"/);
+});
 
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.

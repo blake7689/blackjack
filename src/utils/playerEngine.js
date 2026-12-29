@@ -115,14 +115,19 @@ export const getRoundStats = (params) => getListed(`/player/me/rounds/stats${que
 
 // Where the Session range starts, by the server's clock: the createdAt of this sign-in's oldest round (its shoeIds are `<key>:<n>`), null before one.
 // It pages through the whole history (100 a page, newest first), since rounds from another device may sit between this sign-in's; a page with none of
-// them is no reason to stop. shortcut: at most 10 pages (the latest 1,000 rounds), so past that the answer is the oldest of this sign-in's rounds seen
-// (null if none); a session filter in the API would lift it.
+// them is no reason to stop. Past 10 pages it goes on only while the last page still held one, so a long sitting is reached in full (History has no
+// limit, #252), and only while the cursor still moves down, so a bad answer cannot loop for ever. shortcut: rounds of this sign-in lying behind
+// 1,000 of another device's are not found; a session filter in the API would be exact.
 export async function getSessionStart(key, stale) {
   let start = null;
   let before;
-  for (let page = 0; page === 0 || (page < 10 && before && !stale()); page += 1) {
+  let mine;
+  let older = true;
+  for (let page = 0; page === 0 || (before && !stale() && (page < 10 || (mine && older))); page += 1) {
     const { items, nextBefore } = await getRounds({ limit: 100, before });
-    start = items.findLast((round) => round.shoeId?.startsWith(`${key}:`))?.createdAt ?? start;
+    mine = items.findLast((round) => round.shoeId?.startsWith(`${key}:`));
+    start = mine?.createdAt ?? start;
+    older = !(nextBefore >= before);
     before = nextBefore;
   }
   return start;

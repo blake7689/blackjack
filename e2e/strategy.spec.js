@@ -192,7 +192,7 @@ test('a new strategy, saved and picked, is what Coach plays; it survives a reloa
   await cell.click();
   await page.getByRole('dialog', { name: 'Hard 14 vs 6' }).getByRole('radio', { name: 'Hit', exact: true }).click();
   await expect(cell).toBeFocused(); // WebKit does not focus a button on click: the editor does it, so focus can come back
-  await expect(cell).toHaveAccessibleName('Hard 14 vs 6: Hit. Differs from basic (Stand)');
+  await expect(cell).toHaveAccessibleName('Hard 14 vs 6: Hit. Changed from basic (Stand)');
   await page.locator('label.sw', { hasText: 'Suggest a bet' }).click(); // the checkbox sits under its track: tap the row
   await page.getByLabel('Unit', { exact: true }).fill('10');
   await btn(page, 'Save').click();
@@ -493,3 +493,151 @@ for (const [width, height_] of [[320, 568], [360, 640], [390, 844], [430, 932]])
     }
   });
 }
+
+// The builder (#252): colours, the key, painting, resets and count marks, in a real browser.
+const builder = async (page) => {
+  await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, dealerHitsSoft17: false } });
+  await login(page);
+  await openStrategy(page);
+  await btn(page, 'New strategy').click();
+};
+const tool = (page, name) => page.getByRole('radiogroup', { name: 'Tapping a cell' }).getByRole('radio', { name, exact: true });
+const at = (page, cell) => page.locator(`[data-cell="${cell}"]`);
+const sideways = (page) => page.evaluate(() => Math.max(...[document.documentElement, document.querySelector('.stats')].map((el) => el.scrollWidth - el.clientWidth)));
+
+test('the builder at 320 px: pick a move, tap cells, reset one and the chart, with nothing cut or scrolling sideways (#252)', async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await builder(page);
+  const press = (locator) => locator[hasTouch ? 'tap' : 'click']();
+  await page.locator('label.sw', { hasText: 'Deviations' }).click();
+  await expect(at(page, 'h16v10')).toHaveAttribute('data-count', '+1');
+  // the count mark is drawn under the letter, inside the cell
+  expect(await at(page, 'h16v10').evaluate((el) => [getComputedStyle(el, '::after').content, el.scrollHeight <= el.clientHeight, el.scrollWidth <= el.clientWidth]))
+    .toEqual([expect.stringMatching(/Rh.*\+1/s), true, true]);
+
+  const palette = page.locator('.ed-pal button');
+  await expect(palette).toHaveCount(11);
+  expect(await palette.evaluateAll((list) => list.filter((el) => el.getBoundingClientRect().height < 44 || el.scrollWidth > el.clientWidth).map((el) => el.getAttribute('aria-label')))).toEqual([]);
+  const status = page.locator('.ed-tools p');
+  const cut = [];
+  for (const name of await palette.evaluateAll((list) => list.map((el) => el.getAttribute('aria-label')))) {
+    await press(tool(page, name));
+    await expect(tool(page, name)).toHaveAttribute('aria-checked', 'true');
+    const over = await status.evaluate((el) => el.scrollWidth - el.clientWidth);
+    if (over > 0) cut.push(`${await status.textContent()} (${over} px)`);
+  }
+  expect.soft(cut, 'the line over the tools is not cut').toEqual([]);
+
+  await press(tool(page, 'Stand'));
+  await press(at(page, 'h11v6'));
+  await press(at(page, 'h11v7'));
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(at(page, 'h11v6')).toHaveAttribute('data-code', 'S');
+  await expect(at(page, 'h11v7')).toHaveAttribute('data-differs', 'true');
+  const ring = (cell) => at(page, cell).evaluate((el) => { const s = getComputedStyle(el, '::before'); return s.content === 'none' ? null : `${s.borderTopWidth} ${s.borderTopStyle}`; });
+  expect([await ring('h11v6'), await ring('h11v8')]).toEqual(['2px solid', null]);
+  await press(tool(page, 'Reset cell'));
+  await press(at(page, 'h11v7'));
+  await expect(page.locator('.cc[data-differs]')).toHaveCount(1);
+  await expect(at(page, 'h11v7')).toHaveAttribute('data-code', 'D');
+
+  await press(btn(page, 'Reset chart'));
+  const dialog = page.getByRole('dialog', { name: 'Reset the whole chart?' });
+  await expect(dialog).toBeInViewport({ ratio: 1 });
+  await expectNoSeriousA11y(page, 'the reset question');
+  await press(dialog.getByRole('button', { name: 'Keep my changes' }));
+  await expect(page.locator('.cc[data-differs]')).toHaveCount(1);
+  await press(btn(page, 'Reset chart'));
+  await press(dialog.getByRole('button', { name: 'Reset chart' }));
+  await expect(page.locator('.cc[data-differs]')).toHaveCount(0);
+  await expect(btn(page, 'Reset chart')).toHaveAttribute('aria-disabled', 'true');
+  expect(await sideways(page)).toBe(0);
+  await expectNoSeriousA11y(page, 'the builder');
+
+  await press(tool(page, 'Open cell'));
+  await press(at(page, 'h16v10'));
+  await expect(page.getByRole('dialog', { name: 'Hard 16 vs 10' })).toContainText('Count rule: at count +1 or more, stand');
+  await expectNoSeriousA11y(page, 'the cell picker with a count rule');
+});
+
+test('the chart is one keyboard grid: no cell the arrows reach lies under the page head, the column headings or the tools (#252)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await builder(page);
+  await at(page, 'h5v2').focus();
+  const covered = [];
+  const walk = async (key, times) => {
+    for (let i = 0; i < times; i++) {
+      await page.keyboard.press(key);
+      const bad = await page.evaluate(() => {
+        const el = document.activeElement;
+        const r = el.getBoundingClientRect();
+        const hidden = [[r.x + r.width / 2, r.y + 2], [r.x + r.width / 2, r.bottom - 2]].some(([x, y]) => document.elementFromPoint(x, y) !== el);
+        return hidden ? el.dataset.cell : null;
+      });
+      if (bad) covered.push(`${key} to ${bad}`);
+    }
+  };
+  await walk('ArrowDown', 15);
+  await expect(at(page, 'h20v2')).toBeFocused();
+  await walk('End', 1);
+  await walk('ArrowUp', 15);
+  await expect(at(page, 'h5vA')).toBeFocused();
+  await walk('Home', 1);
+  expect(covered).toEqual([]);
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('dialog', { name: 'Hard 5 vs 2' })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(at(page, 'h5v2')).toBeFocused();
+  await expect(at(page, 'h5v2')).toHaveAttribute('data-code', 'S');
+  // the tools: Tab leaves the grid in one press and the arrows pick
+  await page.keyboard.press('Tab');
+  await expect(tool(page, 'Open cell')).toBeFocused();
+  await page.keyboard.press('ArrowRight');
+  await expect(tool(page, 'Hit')).toBeFocused();
+  await expect(tool(page, 'Hit')).toHaveAttribute('aria-checked', 'true');
+});
+
+// axe does not read letters drawn by CSS, so the colours are measured here.
+test('every move\'s letters, the outline and the picked tool keep their contrast in all felts, dark and light (#252)', async ({ page }) => {
+  await builder(page);
+  await page.locator('label.sw', { hasText: 'Deviations' }).click();
+  for (const [i, name] of ['Hit', 'Stand', 'Double, else hit', 'Double, else stand', 'Split', 'Split if you can double after, else hit', 'Surrender, else hit', 'Surrender, else stand', 'Surrender, else split'].entries()) {
+    await tool(page, name).click();
+    await at(page, `h${5 + i}v2`).click();
+    await at(page, `h${5 + i}v3`).click();
+  }
+  await expect.poll(() => page.locator('.cc[data-differs]').count()).toBeGreaterThan(9);
+  const bad = [];
+  for (const mode of ['dark', 'light']) {
+    for (const felt of ['green', 'blue', 'red']) {
+      await page.locator('html').evaluate((el, look) => Object.assign(el.dataset, look), { mode, felt });
+      for (const picked of ['Open cell', 'Hit', 'Stand', 'Split', 'Surrender, else hit', 'Double, else hit', 'Reset cell']) {
+        await tool(page, picked).click();
+        bad.push(...(await page.evaluate(() => {
+          const rgb = (colour) => colour.match(/[\d.]+/g).slice(0, 4).map(Number);
+          const light = (colour) => { const [r, g, b] = rgb(colour).map((v) => { const c = v / 255; return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+          const ratio = (a, b) => { const [hi, lo] = [light(a), light(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
+          const found = [];
+          const need = (what, a, b, min) => { if ((rgb(a)[3] ?? 1) < 1 || (rgb(b)[3] ?? 1) < 1 || ratio(a, b) < min) found.push(`${what}: ${a} on ${b} is ${ratio(a, b).toFixed(2)} (needs ${min})`); };
+          const coloured = document.querySelectorAll('.cc, .ed-key li[data-code] .mv, .ed-pal button');
+          for (const el of coloured) {
+            const s = getComputedStyle(el);
+            const name = el.dataset.code ?? el.dataset.tool;
+            need(`letters of ${name}`, s.color, s.backgroundColor, 4.5);
+            if (el.matches('.cc[data-differs]')) need(`outline on ${name}`, getComputedStyle(el, '::before').borderTopColor, s.backgroundColor, 3);
+          }
+          const around = getComputedStyle(document.querySelector('.ed-tools')).backgroundColor;
+          need('the line over the tools', getComputedStyle(document.querySelector('.ed-tools p')).color, around, 4.5);
+          need('the frame of the picked tool', getComputedStyle(document.querySelector('.ed-pal [aria-checked="true"]')).borderTopColor, around, 3);
+          need('the key\'s words', getComputedStyle(document.querySelector('.ed-key')).color, around, 4.5);
+          need('the key\'s outline sample', getComputedStyle(document.querySelector('.ed-key .ring'), '::before').borderTopColor, around, 3);
+          return found;
+        })).map((line) => `${mode} ${felt}, ${picked} picked: ${line}`));
+      }
+      await tool(page, 'Open cell').click();
+      await expectNoSeriousA11y(page, `the builder, ${mode} ${felt}`);
+    }
+  }
+  expect([...new Set(bad)]).toEqual([]);
+});

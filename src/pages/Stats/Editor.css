@@ -19,15 +19,47 @@
 .ed .chart .cr:first-child { position: sticky; top: var(--s-head-h); z-index: 2; padding: 4px 0; background: var(--sec-body); }
 .cr { display: grid; grid-template-columns: 34px repeat(10, minmax(0, 1fr)); gap: 1px; align-items: center; }
 .cr > [role="columnheader"], .cr > [role="rowheader"] { font-size: 12px; font-weight: 700; color: var(--tx-3); text-align: center; font-variant-numeric: tabular-nums; }
-.cc { display: block; box-sizing: border-box; width: 100%; min-width: 0; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: var(--surf); color: var(--tx); font: 700 12px var(--font-ui); }
-/* the code is drawn here, not written in the button: axe takes written letters the name does not hold for a label mismatch */
-.cc::after, .seg.moves b::after { content: attr(data-short); }
-.cc[data-differs] { border: 3px solid var(--tx); }
-.cc:focus-visible { position: relative; outline: 2px solid var(--accent); outline-offset: 1px; }
+.cc { display: block; box-sizing: border-box; position: relative; width: 100%; min-width: 0; min-height: 44px; padding: 0; border: 1px solid rgb(0 0 0 / .35); border-radius: 4px; background: var(--mv); color: var(--mv-ink); font: 700 12px/1.15 var(--font-ui);
+ }
+/* the codes are drawn here, not written in the buttons: axe takes written letters the name does not hold for a label mismatch */
+.cc::after, .seg.moves b::after, .ed-pal b::after, .ed-key .mv::after { content: attr(data-short); }
+.cc::after { white-space: pre; }
+.cc[data-count]::after { content: attr(data-short) "\A" attr(data-count); } /* a count rule, under the letter */
+/* changed from basic: a ring in the letter's own ink inside the colour, so it shows on every move in both modes */
+.cc[data-differs]::before, .ed-key .ring::before { content: ""; position: absolute; inset: 1px; border: 2px solid var(--mv-ink, var(--tx)); border-radius: 2px; }
+.cc:focus-visible { z-index: 1; outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* one colour a move family, the same in both modes (the approved mock-up's; split is its amber); the letters say which exactly */
+.ed [data-code="H"], .cell-dlg [data-code="H"] { --mv: #f5c4b3; --mv-ink: #4a1b0c; }
+.ed [data-code="S"], .cell-dlg [data-code="S"] { --mv: #c0dd97; --mv-ink: #173404; }
+.ed :is([data-code="D"], [data-code="d"]), .cell-dlg :is([data-code="D"], [data-code="d"]) { --mv: #b5d4f4; --mv-ink: #042c53; }
+.ed :is([data-code="P"], [data-code="p"]), .cell-dlg :is([data-code="P"], [data-code="p"]) { --mv: #fac775; --mv-ink: #412402; }
+.ed :is([data-code="R"], [data-code="r"], [data-code="q"]), .cell-dlg :is([data-code="R"], [data-code="r"], [data-code="q"]) { --mv: #d1d1d1; --mv-ink: #2c2c2c; }
+
+.ed-key { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--tx-2); }
+.ed-key li { display: flex; align-items: center; gap: 6px; }
+.ed-key b { font-size: 12px; }
+.ed-key .mv, .seg.moves b { display: inline-flex; flex: none; position: relative; box-sizing: border-box; align-items: center; justify-content: center; width: 28px; height: 22px; border: 1px solid rgb(0 0 0 / .35); border-radius: 4px; background: var(--mv, var(--surf)); color: var(--mv-ink); }
+
+/* A focused cell is not left under the sticky headings or tools: padding on the scroller, since focus() ignores an element's own scroll margin
+   while it is on the screen at all. The page's bottom space moves inside it, or the tools would stick that far above the foot. */
+.settings-screen.stats { padding-bottom: 0; }
+.stats .s-body { padding-bottom: 120px; }
+.settings-screen.stats:has(.ed-tools) { scroll-padding: calc(var(--s-head-h) + 28px) 0 calc(128px + var(--safe-b)); }
+@media (min-width: 560px) { .settings-screen.stats:has(.ed-tools) { scroll-padding-bottom: calc(82px + var(--safe-b)); } }
+.ed-tools { position: sticky; bottom: 0; z-index: 3; margin: 0 -12px; padding: 4px 0 calc(4px + var(--safe-b)); border-top: 1px solid var(--line-2); background: var(--sec-body); }
+.ed-tools p { margin: 0 0 4px; overflow: hidden; font-size: 13px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; text-align: center; color: var(--tx-2); }
+.ed-pal { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
+@media (min-width: 560px) { .ed-pal { grid-template-columns: repeat(11, minmax(0, 1fr)); } }
+.ed-pal button { box-sizing: border-box; min-width: 0; min-height: 44px; padding: 0; border: 3px solid transparent; border-radius: var(--r1); background: var(--mv, var(--surf-3)) padding-box; color: var(--mv-ink, var(--tx)); font: 700 12px var(--font-ui); }
+/* the picked one: a frame in the text colour with an ink line inside it */
+.ed-pal button[aria-checked="true"] { border-color: var(--tx); box-shadow: inset 0 0 0 2px var(--mv-ink, var(--bg)); }
+.ed-pal button:focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
+.ed-reset { margin-top: 10px; }
 
 /* the cell picker scrolls inside on a short screen (568x320) */
 .dlg.cell-dlg { max-height: 100%; overflow-y: auto; padding: 16px; }
 .dlg.cell-dlg p { margin-bottom: 12px; }
 .seg.moves { flex-direction: column; flex-wrap: nowrap; margin-bottom: 12px; }
 .seg.moves button { flex: none; justify-content: flex-start; gap: 12px; text-align: left; }
-.seg.moves b { min-width: 24px; }
+.seg.moves b { width: 32px; height: 28px; }

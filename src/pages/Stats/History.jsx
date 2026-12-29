@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import Net from "../../components/Charts/Net";
 import { cents } from "../../utils/blackjackLogic";
 import { money } from "../../utils/money";
@@ -14,15 +14,16 @@ function Tag({ result }) {
   return tag ? <span className={`tag ${tag[0]}`}>{tag[1]}</span> : null;
 }
 
-// One round: cards, a tag per hand and the net; it opens to each hand's cards and graded choices. //
-function Round({ round }) {
+// One round: cards, a tag per hand and the net; it opens to each hand's cards and graded choices. Memoized: the list has no limit, and a
+// Load more must not draw again the hundreds already there. //
+const Round = memo(function Round({ round }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const { dealer, hands } = readDetail(round.detail);
   const insurance = insuranceNet(round.detail);
   return (
     <li className="rnd">
-      <button type="button" className="rnd-h" aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
+      <button type="button" className="rnd-h" data-round={round.id} aria-expanded={open} aria-controls={id} onClick={() => setOpen((o) => !o)}>
         <span className="rnd-cards">{hands.map((h) => h.cards.join(" ")).join(" · ")} vs {dealer.join(" ")}</span>
         <Net value={netOf(round)} />
         <span className="rnd-tags">
@@ -42,7 +43,7 @@ function Round({ round }) {
       </div>
     </li>
   );
-}
+});
 
 function Shoe({ rounds, partial }) {
   const presets = [...new Set(rounds.map((r) => r.preset).filter(Boolean))].join(", ");
@@ -62,28 +63,45 @@ function Shoe({ rounds, partial }) {
   );
 }
 
-// The pages fetched so far, grouped by shoe; `first` is the section's own load. //
+// The pages fetched so far, grouped by shoe, in a box that scrolls; `first` is the section's own load. //
 function Shoes({ first }) {
   const [{ items, nextBefore }, setPages] = useState(first);
-  const [more, setMore] = useState(null); // "loading" | "failed"
-  const loadMore = async () => {
+  const [more, setMore] = useState(null); // "loading" | "failed" | "busy" (429: the API takes 120 history reads a minute)
+  const box = useRef(null);
+  const toFocus = useRef(null); // the first round just added, when Load more still had the focus
+  useEffect(() => {
+    if (toFocus.current === null) return;
+    // the button may be gone now; the page stays put, and the box moves only if a new shoe's heading pushed the row below it
+    const row = box.current.querySelector(`[data-round="${toFocus.current}"]`) ?? box.current;
+    row.focus({ preventScroll: true });
+    box.current.scrollTop += Math.max(0, row.getBoundingClientRect().bottom - box.current.getBoundingClientRect().bottom);
+    toFocus.current = null;
+  }, [items]);
+  const loadMore = async (e) => {
     if (more === "loading") return;
+    const button = e.currentTarget;
     setMore("loading");
     try {
       const page = await getRounds({ ...first.query, limit: PAGE, before: nextBefore });
+      if (document.activeElement === button) toFocus.current = page.items[0]?.id ?? 0;
       setPages((p) => ({ items: [...p.items, ...page.items], nextBefore: page.nextBefore }));
       setMore(null);
-    } catch {
-      setMore("failed");
+    } catch (err) {
+      setMore(err.status === 429 ? "busy" : "failed");
     }
   };
   // The next page is older, so only the shoe of the oldest round shown can go on there.
   const oldest = items.at(-1).shoeId;
   return (
     <>
-      {groupByShoe(items).map((rounds) => <Shoe key={rounds[0].id} rounds={rounds} partial={!!nextBefore && rounds[0].shoeId === oldest} />)}
-      {more === "failed" && <p className="st-err" role="alert">Couldn&apos;t load more rounds.</p>}
-      {nextBefore && <button type="button" className="btn more" aria-disabled={more === "loading"} onClick={loadMore}>Load more</button>}
+      <div ref={box} className="rnd-box" role="region" aria-label="Round history" tabIndex={0}>
+        {groupByShoe(items).map((rounds) => <Shoe key={rounds[0].id} rounds={rounds} partial={!!nextBefore && rounds[0].shoeId === oldest} />)}
+        {(more === "failed" || more === "busy") && (
+          <p className="st-err" role="alert">Couldn&apos;t load more rounds.{more === "busy" && " Too many requests: wait a minute, then try again."}</p>
+        )}
+        {nextBefore && <button type="button" className="btn more" aria-disabled={more === "loading"} onClick={loadMore}>Load more</button>}
+      </div>
+      <p className="note" aria-live="polite">{!nextBefore && items.length > 1 && "All "}{`${items.length} round${items.length === 1 ? "" : "s"} shown`}</p>
       <p className="note">{NOT_KEPT}</p>
     </>
   );

@@ -474,6 +474,107 @@ describe("History", () => {
   });
 });
 
+describe("History with no limit (#252)", () => {
+  const show = async () => { await view(); await open("History"); };
+  const box = () => screen.getByRole("region", { name: "Round history" });
+  const more = () => screen.queryByRole("button", { name: "Load more" });
+  const ids = () => [...document.querySelectorAll(".rnd-h")].map((b) => Number(b.dataset.round));
+  const shown = () => box().nextElementSibling;
+  const load = async () => { fireEvent.click(more()); await flush(); };
+  // `total` stored rounds, newest (highest id) first, seven to a shoe, paged by id as the API does.
+  const serve = (total) => ({ before, limit }) => {
+    const top = before ? Number(before) - 1 : total;
+    const items = Array.from({ length: Math.min(Number(limit), top) }, (_, i) => row(top - i, { shoeId: `shoe-${Math.ceil((top - i) / 7)}` }));
+    return page(items, top > items.length ? items.at(-1).id : null);
+  };
+  const refuse = (status) => { server.refusal = status; };
+  const paged = (total) => {
+    server.list = serve(total);
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url, options) => (server.refusal && url.includes("before=")
+      ? Promise.resolve({ ok: false, status: server.refusal, headers: { get: () => "30" }, text: async () => JSON.stringify({ message: "Slow down" }) })
+      : fetched(url, options))));
+  };
+
+  it("is a labelled region that takes focus, so the arrows can scroll it", async () => {
+    await show();
+    expect([box().tabIndex, box().className]).toEqual([0, "rnd-box"]);
+    expect(box().querySelectorAll(".rnd")).toHaveLength(1);
+  });
+
+  it("reaches every one of 1,120 stored rounds, 50 at a time, each shoe in one group", { timeout: 60_000 }, async () => {
+    server.list = serve(1120);
+    await show();
+    expect(shown().textContent).toBe("50 rounds shown");
+    expect(shown().getAttribute("aria-live")).toBe("polite");
+    for (let loads = 0; more(); loads++) {
+      expect(loads).toBeLessThan(30);
+      await load();
+    }
+    expect(ids()).toEqual(Array.from({ length: 1120 }, (_, i) => 1120 - i));
+    expect(shown().textContent).toBe("All 1120 rounds shown");
+    expect(document.querySelectorAll(".shoe-grp")).toHaveLength(160); // no shoe split in two by a page boundary
+    expect([...document.querySelectorAll(".shoe-sum > span:first-child")].every((s) => s.textContent === "7 rounds")).toBe(true);
+    expect(screen.queryByText("so far (more of this shoe may follow)")).toBeNull();
+    expect(requests.map((r) => r.params.before)).toEqual([undefined, ...Array.from({ length: 22 }, (_, i) => String(1071 - 50 * i))]);
+  });
+
+  it("moves the focus to the first round added while Load more still has it, also when the button goes", async () => {
+    server.list = serve(130);
+    await show();
+    act(() => more().focus());
+    await load();
+    expect(document.activeElement.dataset.round).toBe("80");
+    act(() => more().focus());
+    await load();
+    expect([more(), document.activeElement.dataset.round]).toEqual([null, "30"]);
+  });
+
+  it("leaves the focus where the player took it while the page was on its way", async () => {
+    const next = deferred();
+    server.list = (params) => (params.before ? next.promise : page([row(5)], 5));
+    await show();
+    act(() => more().focus());
+    fireEvent.click(more());
+    act(() => head("History").focus());
+    await act(async () => { next.resolve(page([row(4)])); });
+    await flush();
+    expect(ids()).toEqual([5, 4]);
+    expect(document.activeElement).toBe(head("History"));
+  });
+
+  it("keeps the focus in the box when the last page turns out to be empty", async () => {
+    server.list = (params) => (params.before ? page([]) : page([row(5)], 5));
+    await show();
+    act(() => more().focus());
+    await load();
+    expect([more(), document.activeElement, ids()]).toEqual([null, box(), [5]]);
+    expect(shown().textContent).toBe("1 round shown");
+  });
+
+  it.each([
+    [429, "Couldn't load more rounds. Too many requests: wait a minute, then try again."],
+    [500, "Couldn't load more rounds."],
+  ])("keeps the rows after a %i, says so, holds the focus on the button and loads on the next press", async (status, message) => {
+    paged(120);
+    await show();
+    const before = ids();
+    refuse(status);
+    act(() => more().focus());
+    await load();
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect(box().contains(screen.getByRole("alert"))).toBe(true);
+    expect(ids()).toEqual(before);
+    expect(shown().textContent).toBe("50 rounds shown");
+    expect([document.activeElement, more().getAttribute("aria-disabled")]).toEqual([more(), "false"]);
+    refuse(null);
+    await load();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(ids()).toHaveLength(100);
+    expect(document.activeElement.dataset.round).toBe("70");
+  });
+});
+
 describe("Strategy", () => {
   const show = async (options) => { const result = await view(options); await open("Strategy"); return result; };
   const radio = (name) => within(body("strategy")).getByRole("radio", { name });

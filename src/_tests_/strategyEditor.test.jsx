@@ -241,7 +241,7 @@ describe("the chart", () => {
     expect(document.activeElement).toBe(cell("h11v6"));
     expect(cell("h11v6").dataset.code).toBe("S");
     expect(cell("h11v6").dataset.differs).toBe("true");
-    expect(cell("h11v6").getAttribute("aria-label")).toBe("Hard 11 vs 6: Stand. Differs from basic (Double, else hit)");
+    expect(cell("h11v6").getAttribute("aria-label")).toBe("Hard 11 vs 6: Stand. Changed from basic (Double, else hit)");
     expect(radio(/^Hard/).textContent).toBe("Hard 1 differ");
     expect(radio(/^Soft/).textContent).toBe("Soft 0 differ");
     expect(screen.getByText(/: 1 in all\./)).toBeTruthy();
@@ -283,6 +283,172 @@ describe("the chart", () => {
     fireEvent.click(within(dialog()).getByRole("button", { name: "Cancel" }));
     expect(dialog()).toBeNull();
     expect(cell("h5v2").dataset.code).toBe("H");
+  });
+});
+
+describe("the builder (#252)", () => {
+  const open = async (settings = {}) => {
+    server.settings = ok({ v: 5, ...settings });
+    const ctx = await mount();
+    await press("New strategy");
+    return ctx;
+  };
+  const tools = () => screen.getByRole("radiogroup", { name: "Tapping a cell" });
+  const tool = (name) => within(tools()).getByRole("radio", { name });
+  const use = (name) => fireEvent.click(tool(name));
+  const status = () => tools().previousElementSibling.textContent;
+  const live = () => document.querySelector('span[aria-live="polite"]').textContent;
+  const differs = () => [...document.querySelectorAll(".cc[data-differs]")].map((c) => c.dataset.cell);
+  const resetChart = () => button("Reset chart");
+
+  it("has a key naming every move's colour by its letter, the outline, and the count marks only with deviations", async () => {
+    await open();
+    const key = () => [...screen.getByRole("list", { name: "Key" }).querySelectorAll("li")];
+    const moves = () => key().filter((li) => li.dataset.code).map((li) => [li.dataset.code, li.querySelector(".mv").dataset.short, li.textContent]);
+    expect(moves()).toEqual([["H", "H", "Hit"], ["S", "S", "Stand"], ["D", "D", "Double, else hit"], ["d", "Ds", "Double, else stand"], ["P", "P", "Split"],
+      ["p", "Ph", "Split if you can double after, else hit"], ["R", "Rh", "Surrender, else hit"], ["r", "Rs", "Surrender, else stand"], ["q", "Rp", "Surrender, else split"]]);
+    expect(key().slice(9).map((li) => li.textContent)).toEqual(["Outline: you changed it"]);
+    expect(screen.queryByText(/Insurance is not in the chart/)).toBeNull();
+    expect(document.querySelectorAll("[data-count]")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
+    expect(key().slice(9).map((li) => li.textContent)).toEqual(["Outline: you changed it", "+3another move at that count or more", "<0another move under that count"]);
+    expect(screen.getByText("Insurance is not in the chart: take it at count +3 or more.")).toBeTruthy();
+    expect(document.querySelectorAll("[data-count]").length).toBeGreaterThan(0);
+  });
+
+  it("offers each tool by name, one tab stop, the arrows picking the next one and wrapping", async () => {
+    await open();
+    const radios = () => within(tools()).getAllByRole("radio");
+    expect(radios().map((r) => r.getAttribute("aria-label"))).toEqual(["Open cell", "Hit", "Stand", "Double, else hit", "Double, else stand", "Split",
+      "Split if you can double after, else hit", "Surrender, else hit", "Surrender, else stand", "Surrender, else split", "Reset cell"]);
+    const on = () => radios().filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.getAttribute("aria-label"));
+    const stop = () => radios().filter((r) => r.tabIndex === 0).map((r) => r.getAttribute("aria-label"));
+    expect([on(), stop()]).toEqual([["Open cell"], ["Open cell"]]);
+    expect(status()).toBe("Tap a cell to open it");
+    act(() => tool("Open cell").focus());
+    const arrow = (k) => fireEvent.keyDown(document.activeElement, { key: k });
+    arrow("ArrowLeft"); // wraps
+    expect([on(), stop(), document.activeElement.getAttribute("aria-label")]).toEqual([["Reset cell"], ["Reset cell"], "Reset cell"]);
+    expect(status()).toBe("Tap cells to reset them");
+    arrow("ArrowRight");
+    arrow("ArrowDown");
+    expect([on(), status()]).toEqual([["Hit"], "Tap cells: Hit"]);
+    arrow("Escape");
+    arrow("a");
+    expect(on()).toEqual(["Hit"]);
+    // the cell codes are on the move keys, so colour is not the only sign
+    expect(radios().slice(1, -1).map((r) => r.querySelector("b").dataset.short)).toEqual(["H", "S", "D", "Ds", "P", "Ph", "Rh", "Rs", "Rp"]);
+  });
+
+  it("paints the picked move on each cell tapped, says so, keeps the focus there and saves it", async () => {
+    await open();
+    expect(cell("h11v6").getAttribute("aria-haspopup")).toBe("dialog");
+    use("Stand");
+    expect(cell("h11v6").getAttribute("aria-haspopup")).toBeNull();
+    fireEvent.click(cell("h11v6"));
+    expect(dialog()).toBeNull();
+    expect([cell("h11v6").dataset.code, live(), document.activeElement]).toEqual(["S", "Hard 11 vs 6 set to Stand", cell("h11v6")]);
+    fireEvent.click(cell("h16vA"));
+    expect([cell("h16vA").dataset.code, live()]).toEqual(["S", "Hard 16 vs A set to Stand"]);
+    fireEvent.click(cell("h20v2")); // already stands: said, not a change
+    expect(differs()).toEqual(["h11v6", "h16vA"]);
+    await press("Save");
+    const { chart } = of("PUT")[0].body;
+    expect([...chart].filter((code, i) => code !== CHART[i])).toHaveLength(2);
+  });
+
+  it("outlines a changed cell, and the Reset cell tool puts it back", async () => {
+    await open();
+    use("Surrender, else stand");
+    fireEvent.click(cell("h11v6"));
+    fireEvent.click(cell("h5v2"));
+    expect(differs()).toEqual(["h5v2", "h11v6"]);
+    expect(cell("h5v2").getAttribute("aria-label")).toBe("Hard 5 vs 2: Surrender, else stand. Changed from basic (Hit)");
+    use("Reset cell");
+    fireEvent.click(cell("h11v6"));
+    expect([differs(), cell("h11v6").dataset.code, live()]).toEqual([["h5v2"], "D", "Hard 11 vs 6 set to Double, else hit"]);
+    fireEvent.click(cell("h6v2")); // unchanged: stays as it is
+    expect(differs()).toEqual(["h5v2"]);
+    use("Open cell");
+    fireEvent.click(cell("h5v2"));
+    expect(dialog("Hard 5 vs 2")).toBeTruthy();
+  });
+
+  it("offers Reset to basic in the dialog of a changed cell only, and gives the focus back to the cell", async () => {
+    await open();
+    act(() => cell("h11v6").focus());
+    fireEvent.click(cell("h11v6"));
+    expect(within(dialog()).queryByRole("button", { name: "Reset to basic" })).toBeNull();
+    fireEvent.click(within(dialog()).getByRole("radio", { name: "Stand" }));
+    fireEvent.click(cell("h11v6"));
+    await inDialog("Reset to basic");
+    expect([dialog(), cell("h11v6").dataset.code, differs()]).toEqual([null, "D", []]);
+    expect(document.activeElement).toBe(cell("h11v6"));
+  });
+
+  it("asks before resetting the whole chart, counting every part, and keeps the changes if told to", async () => {
+    await open();
+    expect(resetChart().getAttribute("aria-disabled")).toBe("true");
+    await press("Reset chart");
+    expect(dialog()).toBeNull();
+    use("Stand");
+    fireEvent.click(cell("h5v2"));
+    fireEvent.click(radio(/^Pairs/));
+    fireEvent.click(cell("p2v2"));
+    fireEvent.click(cell("pAvA"));
+    expect(resetChart().getAttribute("aria-disabled")).toBe("false");
+    act(() => resetChart().focus());
+    await press("Reset chart");
+    expect(dialog("Reset the whole chart?").textContent).toContain("Every changed cell (3) in Hard, Soft and Pairs goes back to basic strategy.");
+    expect(document.activeElement.textContent).toBe("Keep my changes"); // the safe answer first
+    fireEvent.keyDown(document.activeElement, { key: "Escape" });
+    await flush();
+    expect([dialog(), differs()]).toEqual([null, ["p2v2", "pAvA"]]);
+    expect(document.activeElement).toBe(resetChart());
+    await press("Reset chart");
+    await inDialog("Keep my changes");
+    expect(differs()).toEqual(["p2v2", "pAvA"]);
+    await press("Reset chart");
+    await inDialog("Reset chart");
+    expect([dialog(), differs()]).toEqual([null, []]);
+    expect(screen.getByText(/: 0 in all\./)).toBeTruthy();
+    expect([radio(/^Hard/).textContent, radio(/^Pairs/).textContent]).toEqual(["Hard 0 differ", "Pairs 0 differ"]);
+    expect(resetChart().getAttribute("aria-disabled")).toBe("true");
+    await press("Save");
+    expect(of("PUT")[0].body.chart).toBe(CHART);
+  });
+
+  it.each([
+    ["stands on soft 17", false, { h11vA: "+1", h12v6: "<-1", h10vA: "+4" }],
+    ["hits soft 17", true, { h11vA: undefined, h12v6: undefined, h10vA: undefined }],
+  ])("marks the count plays of a table that %s, in the cell, its name and its dialog", async (_, dealerHitsSoft17, marks) => {
+    await open({ dealerHitsSoft17, surrender: "late" });
+    fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
+    for (const [at, mark] of Object.entries(marks)) expect(cell(at).dataset.count, at).toBe(mark);
+    expect(cell("h16v10").dataset.count).toBe("+1"); // whatever the soft 17 rule
+    expect(cell("h16v10").getAttribute("aria-label")).toBe("Hard 16 vs 10: Surrender, else hit. Count rule: at count +1 or more, stand when you can't surrender");
+    fireEvent.click(cell("h16v10"));
+    const described = dialog().getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id).textContent);
+    expect(described).toEqual(["Basic strategy: Surrender, else hit", "Count rule: at count +1 or more, stand when you can't surrender."]);
+    await inDialog("Cancel");
+    fireEvent.click(cell("h5v2"));
+    expect(dialog().getAttribute("aria-describedby").split(" ")).toHaveLength(1); // no rule, no line
+  });
+
+  it("marks 15 v 10 by the surrender rule, following the move in the cell", async () => {
+    await open({ dealerHitsSoft17: false, surrender: "late" });
+    fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
+    const marks = () => cell("h15v10").dataset.count.split("\n").sort();
+    expect(marks()).toEqual(["+4", "<0"]); // the chart surrenders: under 0 it hits
+    use("Hit");
+    fireEvent.click(cell("h15v10"));
+    expect(marks()).toEqual(["+0", "+4"]);
+  });
+
+  it("marks 15 v 10 with no surrender at the table", async () => {
+    await open({ dealerHitsSoft17: false, surrender: "none" });
+    fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
+    expect(cell("h15v10").dataset.count).toBe("+4");
   });
 });
 

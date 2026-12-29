@@ -1,8 +1,13 @@
 import { useRef, useState } from "react";
+import ConfirmDialog from "../../components/SettingsControls/ConfirmDialog";
 import { Radio, Row } from "../../components/SettingsControls/Controls";
 import { describe } from "../../utils/strategy/advice";
+import { INSURANCE } from "../../utils/strategy/deviations";
+import { countRulesAt } from "../../utils/strategy/draft";
+import { signedCount } from "../../utils/strategy/explain";
 import CellPicker from "./CellPicker";
 import { CODES } from "./codes";
+import { radioArrows } from "./radioArrows";
 
 // The 340-letter chart (charts.js) as three grids against the dealer's 2-10 and ace (#3). `index` is the row's place in the string.
 const UPS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"];
@@ -17,7 +22,14 @@ const ARROWS = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowR
 const within = (n, max) => Math.min(max, Math.max(0, n));
 const title = (cell) => describe(cell, "hard ").replace(/^./, (c) => c.toUpperCase());
 
-export default function ChartGrid({ chart, basic, onChange }) {
+// What a tap on a cell does: open it (the picker), set the picked move, or put the cell back to basic.
+const TOOLS = [["open", "Open cell", "Open"], ...Object.entries(CODES).map(([code, { name }]) => [code, name]), ["reset", "Reset cell", "Reset"]];
+
+// `basic` is what the strategy started from: the outline and both resets are measured against it.
+export default function ChartGrid({ chart, basic, deviations, settings, onChange }) {
+  const [tool, setTool] = useState("open");
+  const [said, setSaid] = useState(""); // a painted cell, for a screen reader
+  const [resetting, setResetting] = useState(false);
   const [shown, setShown] = useState("hard");
   const [at, setAt] = useState([0, 0]); // the grid's one tab stop: [row, column]
   const [asking, setAsking] = useState(null); // the cell whose picker is open
@@ -26,6 +38,14 @@ export default function ChartGrid({ chart, basic, onChange }) {
   const place = (row, column) => row.index * 10 + column;
   const differing = ({ rows: list }) => list.reduce((n, row) => n + UPS.filter((_, c) => chart[place(row, c)] !== basic[place(row, c)]).length, 0);
   const total = PARTS.reduce((n, p) => n + differing(p), 0);
+  const rulesAt = (cell, index) => countRulesAt(cell, chart[index], deviations, settings);
+  const write = (index, code) => onChange(chart.slice(0, index) + code + chart.slice(index + 1));
+  const tap = (cell, index) => {
+    if (tool === "open") return setAsking({ cell, index });
+    const code = tool === "reset" ? basic[index] : tool;
+    write(index, code);
+    setSaid(`${title(cell)} set to ${CODES[code].name}`);
+  };
 
   const onKeyDown = (e) => {
     const step = ARROWS[e.key];
@@ -35,7 +55,9 @@ export default function ChartGrid({ chart, basic, onChange }) {
     else if (e.key === "End") c = 9;
     else return;
     e.preventDefault();
-    grid.current.querySelector(`[data-cell="${part.rows[r].key}v${UPS[c]}"]`).focus(); // its onFocus moves the tab stop
+    const next = grid.current.querySelector(`[data-cell="${part.rows[r].key}v${UPS[c]}"]`);
+    next.focus(); // its onFocus moves the tab stop
+    next.scrollIntoView({ block: "nearest" }); // WebKit's focus() ignores scroll-padding, so the cell can stay under the head or the tools
   };
 
   return (
@@ -48,35 +70,64 @@ export default function ChartGrid({ chart, basic, onChange }) {
         ))}
       </Row>
       <p className="note">Outlined cells differ from basic strategy for your current rules: {total} in all.</p>
-      <div className="chart" role="grid" aria-label={`${part.name} hands against the dealer's card`} ref={grid} onKeyDown={onKeyDown}>
-        <div className="cr" role="row">
-          <span role="columnheader"><span className="sr-only">Your hand</span></span>
-          {UPS.map((up) => <span key={up} role="columnheader">{up}</span>)}
-        </div>
-        {part.rows.map((row, r) => (
-          <div className="cr" role="row" key={row.key}>
-            <span role="rowheader">{row.label}</span>
-            {UPS.map((up, c) => {
-              const code = chart[place(row, c)];
-              const usual = basic[place(row, c)];
-              const differs = code !== usual;
-              const cell = `${row.key}v${up}`;
-              return (
-                <div role="gridcell" key={up}>
-                  <button type="button" className="cc" data-cell={cell} data-code={code} data-short={CODES[code].short} data-differs={differs || undefined} aria-haspopup="dialog"
-                    tabIndex={at[0] === r && at[1] === c ? 0 : -1}
-                    aria-label={`${title(cell)}: ${CODES[code].name}${differs ? `. Differs from basic (${CODES[usual].name})` : ""}`}
-                    onFocus={() => setAt([r, c])}
-                    onClick={(e) => { e.currentTarget.focus(); setAsking({ cell, index: place(row, c) }); }} /* WebKit does not focus on click; the code is drawn by CSS */ />
-                </div>
-              );
-            })}
+      <ul className="ed-key" aria-label="Key">
+        {Object.entries(CODES).map(([code, { short, name }]) => <li key={code} data-code={code}><b className="mv" data-short={short} aria-hidden="true" />{name}</li>)}
+        <li><b className="mv ring" aria-hidden="true" />Outline: you changed it</li>
+        {deviations && <li><b>+3</b>another move at that count or more</li>}
+        {deviations && <li><b>&lt;0</b>another move under that count</li>}
+      </ul>
+      <div className="ed-chart">
+        <div className="chart" role="grid" aria-label={`${part.name} hands against the dealer's card`} ref={grid} onKeyDown={onKeyDown}>
+          <div className="cr" role="row">
+            <span role="columnheader"><span className="sr-only">Your hand</span></span>
+            {UPS.map((up) => <span key={up} role="columnheader">{up}</span>)}
           </div>
-        ))}
+          {part.rows.map((row, r) => (
+            <div className="cr" role="row" key={row.key}>
+              <span role="rowheader">{row.label}</span>
+              {UPS.map((up, c) => {
+                const code = chart[place(row, c)];
+                const usual = basic[place(row, c)];
+                const differs = code !== usual;
+                const cell = `${row.key}v${up}`;
+                const rules = rulesAt(cell, place(row, c));
+                return (
+                  <div role="gridcell" key={up}>
+                    <button type="button" className="cc" data-cell={cell} data-code={code} data-short={CODES[code].short} data-differs={differs || undefined} aria-haspopup={tool === "open" ? "dialog" : undefined}
+                      data-count={rules.map((r) => r.mark).join("\n") || undefined}
+                      tabIndex={at[0] === r && at[1] === c ? 0 : -1}
+                      aria-label={`${title(cell)}: ${CODES[code].name}${differs ? `. Changed from basic (${CODES[usual].name})` : ""}${rules.length ? `. Count rule: ${rules.map((r) => r.text).join("; ")}` : ""}`}
+                      onFocus={() => setAt([r, c])}
+                      onClick={(e) => { e.currentTarget.focus(); tap(cell, place(row, c)); }} /* WebKit does not focus on click; the code is drawn by CSS */ />
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        {/* under the grid and stuck to the screen's foot while the chart is on it: within a thumb's reach, whatever row is being set */}
+        <div className="ed-tools">
+          <p>{tool === "open" ? "Tap a cell to open it" : tool === "reset" ? "Tap cells to reset them" : `Tap cells: ${CODES[tool].name}`}</p>
+          <div className="ed-pal" role="radiogroup" aria-label="Tapping a cell" onKeyDown={(e) => { if (radioArrows(e)) document.activeElement.click(); }}>
+            {TOOLS.map(([value, name, text]) => (
+              <Radio key={value} checked={tool === value} tabIndex={tool === value ? 0 : -1} data-tool={value} data-code={CODES[value] ? value : undefined} aria-label={name}
+                onClick={(e) => { e.currentTarget.focus(); setTool(value); }}>
+                {text ?? <b data-short={CODES[value].short} aria-hidden="true" />}
+              </Radio>
+            ))}
+          </div>
+        </div>
       </div>
+      <span className="sr-only" aria-live="polite">{said}</span>
+      {deviations && <p className="note">Insurance is not in the chart: take it at count {signedCount(INSURANCE.index)} or more.</p>}
+      <button type="button" className="btn ed-reset" aria-disabled={!total} onClick={() => total && setResetting(true)}>Reset chart</button>
+      {resetting && (
+        <ConfirmDialog title="Reset the whole chart?" body={`Every changed cell (${total}) in Hard, Soft and Pairs goes back to basic strategy.`}
+          safe="Keep my changes" danger="Reset chart" onSafe={() => setResetting(false)} onDanger={() => { setResetting(false); onChange(basic); }} />
+      )}
       {asking && (
-        <CellPicker title={title(asking.cell)} code={chart[asking.index]} basic={basic[asking.index]} onClose={() => setAsking(null)}
-          onPick={(code) => { setAsking(null); onChange(chart.slice(0, asking.index) + code + chart.slice(asking.index + 1)); }} />
+        <CellPicker title={title(asking.cell)} code={chart[asking.index]} basic={basic[asking.index]} rules={rulesAt(asking.cell, asking.index)}
+          onClose={() => setAsking(null)} onPick={(code) => { setAsking(null); write(asking.index, code); }} />
       )}
     </>
   );

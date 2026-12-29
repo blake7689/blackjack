@@ -1,13 +1,13 @@
 // The tip line after a round (#252): every line of every case, and which one a round gets. Pure: a round's snapshot (gameReducer's
 // `lastRound`) plus the odds answers of its decisions; no Math.random (the e2e seeds count the draws). Every line must be true in
 // every round that can reach its case.
-import { cents, roundNet } from "../blackjackLogic";
+import { cents, earlyOffer, roundNet } from "../blackjackLogic";
 import { BlackjackPayouts, SurrenderOptions } from "../constants/ruleOptions";
 import { HandResult } from "../constants/handResult";
 import { money } from "../money";
 import { appliesTo, DEVIATIONS } from "./deviations";
 import { signedCount } from "./explain";
-import { blockedChoice, card, isMatch, recommendDecision } from "./recommend";
+import { blockedChoice, card, isMatch, recommendDecision, recommendOffer } from "./recommend";
 
 // ---- which choices were wrong (also what a per-round mistake cost is made from) ----
 
@@ -79,7 +79,9 @@ function advise({ decision, rec }, strategy, settings) {
   if (phase === "play") {
     cant = blockedChoice({ cards: ranks.map(card) }, card(up), legal, strategy, settings)
       ?? (action !== "surrender" && !legal.surrender && settings.surrender !== SurrenderOptions.NONE && rules.some((d) => d.action === "surrender") ? "surrender" : null)
-      ?? (!legal.double && rules.some((d) => d.action === "double" && tc >= d.index) ? "double" : null);
+      ?? (!legal.double && rules.some((d) => d.action === "double" && tc >= d.index) ? "double" : null)
+      // early surrender is offered at the deal only, so a three-card or split hand is never surrendered, but a fresh one with these cells is
+      ?? (earlyOffer(card(up), settings) && recommendOffer("surrender", { cards: ranks.map(card) }, card(up), legal, strategy, tc, settings).action === "surrender" ? "surrender" : null);
     // the editor allows the split letters on any cell: a hand that is no pair was never going to split
     if (cant === "split" && !(ranks.length === 2 && card(ranks[0]).value === card(ranks[1]).value)) cant = null;
   }

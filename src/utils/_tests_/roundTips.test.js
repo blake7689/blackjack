@@ -153,8 +153,7 @@ const VERB = { hit: "hit", "stand on": "stand", double: "double", split: "split"
 
 // "next time, hit 16 against a 10" must be what the strategy really says about that hand, on a hand that has every choice (or all but the
 // one the line says you can't make).
-// `known` (the player's choices at that moment) lets the property test step round the one open case below.
-function checkAdvice(line, { strategy, settings }, tc, known) {
+function checkAdvice(line, { strategy, settings }, tc) {
   const found = /(next time|from count ([+-]?\d+)|under count ([+-]?\d+)|at count ([+-]?\d+))[:,]? (.+)\.$/i.exec(line);
   expect(found, line).not.toBeNull();
   const [, , from, under, at, said] = found;
@@ -199,9 +198,6 @@ function checkAdvice(line, { strategy, settings }, tc, known) {
   };
   // surrendered at the deal comes before anything on the turn
   const says = early && cant !== "surrender" ? "surrender" : recommend({ cards }, up, legal, strategy, count, settings).action;
-  if (known && VERB[verb] !== says) {
-    if (early && says === "surrender") return; // open: a three-card or split hand, where no surrender is left to name
-  }
   expect(VERB[verb], `${line} (strategy says ${says} at count ${count}, rules surrender=${settings.surrender})`).toBe(says);
 }
 
@@ -228,7 +224,7 @@ function checkClaims(key, line, s, round, moved) {
     const gaveUp = all.filter((m) => m.decision.offer === "surrender" && m.rec.action === "surrender").map((m) => m.decision.spot);
     const listed = all.filter((m) => m.decision.phase !== "play" || !gaveUp.includes(m.decision.spot));
     const worst = listed.reduce((top, m) => ((m.cost ?? 0) > (top.cost ?? 0) ? m : top));
-    checkAdvice(line, round, worst.decision.tc, worst.decision.legal);
+    checkAdvice(line, round, worst.decision.tc);
     return;
   }
   is(wrong.length, 0);

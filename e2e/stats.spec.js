@@ -73,6 +73,84 @@ test('History pages 50 rounds at a time, grouped by shoe, and Load more adds the
   expect(api.history.map(({ limit, before }) => [limit, before])).toEqual([['50', undefined], ['50', '11']]);
 });
 
+// History has no limit (#252).
+const many = (n) => sampleRounds(n).map((r, i) => ({ ...r, createdAt: new Date(Date.now() - i * 1000).toISOString() }));
+const history = (page) => page.getByRole('region', { name: 'Round history' });
+
+test('every one of 1,120 stored rounds can be reached with Load more, shoe by shoe (#252)', async ({ page }) => {
+  test.slow(); // 22 pages of cards
+  const api = await start(page, { rounds: many(1120) });
+  await section(page, 'History').click();
+  const rows = page.locator('.rnd');
+  await expect(rows).toHaveCount(50);
+  const more = page.getByRole('button', { name: 'Load more' });
+  for (let shown = 100; shown < 1120 + 50; shown += 50) {
+    await more.click();
+    await expect(rows).toHaveCount(Math.min(shown, 1120));
+  }
+  await expect(more).toHaveCount(0);
+  await expect(page.getByText('All 1120 rounds shown')).toBeVisible();
+  await expect(page.locator('.shoe-grp')).toHaveCount(160); // seven to a shoe: none split in two by a page boundary
+  expect(api.history.filter((r) => r.limit === '50')).toHaveLength(23);
+  await history(page).evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await expect(rows.last()).toBeInViewport();
+});
+
+test('History scrolls in its box and loads more from the keyboard alone, the focus going to the first round added (#252)', async ({ page }) => {
+  await start(page, { rounds: many(120) });
+  await section(page, 'History').click();
+  const box = history(page);
+  await expect(page.locator('.rnd')).toHaveCount(50);
+  const { inner, outer, screen } = await box.evaluate((el) => ({ inner: el.scrollHeight, outer: el.clientHeight, screen: innerHeight }));
+  expect(inner).toBeGreaterThan(outer);
+  expect(outer).toBeLessThan(screen);
+
+  await section(page, 'History').focus();
+  await page.keyboard.press('Tab');
+  await expect(box).toBeFocused();
+  await page.keyboard.press('PageDown');
+  await expect.poll(() => box.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+
+  const rows = page.locator('.rnd-h');
+  await rows.last().focus();
+  await page.keyboard.press('Tab');
+  const more = page.getByRole('button', { name: 'Load more' });
+  await expect(more).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(100);
+  await expect(rows.nth(50)).toBeFocused();
+  await expect(rows.nth(50)).toBeInViewport({ ratio: 0.9 });
+  await page.keyboard.press('Enter'); // and it opens like any other
+  await expect(rows.nth(50)).toHaveAttribute('aria-expanded', 'true');
+  await rows.last().focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Enter');
+  await expect(rows).toHaveCount(120);
+  await expect(rows.nth(100)).toBeFocused(); // though the button is gone
+});
+
+for (const [status, message] of [[429, "Couldn't load more rounds. Too many requests: wait a minute, then try again."], [503, "Couldn't load more rounds."]]) {
+  test(`a Load more answered ${status} keeps the rows, says so in view, and works on the next try (#252)`, async ({ page }) => {
+    await start(page, { rounds: many(120) });
+    let refuse = true;
+    await page.route('http://api.e2e.test/api/player/me/rounds?*', (route) => (refuse && route.request().url().includes('before=') && route.request().method() === 'GET'
+      ? route.fulfill({ status, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify({ message: 'Slow down' }) })
+      : route.fallback()));
+    await section(page, 'History').click();
+    const rows = page.locator('.rnd');
+    await expect(rows).toHaveCount(50);
+    const more = page.getByRole('button', { name: 'Load more' });
+    await more.click();
+    await expect(page.getByRole('alert')).toHaveText(message);
+    await expect(page.getByRole('alert')).toBeInViewport({ ratio: 1 });
+    await expect(rows).toHaveCount(50);
+    refuse = false;
+    await more.click(); // scrolls the box to it if the message pushed it down
+    await expect(rows).toHaveCount(100);
+    await expect(page.getByRole('alert')).toHaveCount(0);
+  });
+}
+
 test('the rules and range filters scope the open section (#15)', async ({ page }) => {
   const rounds = sampleRounds(10);
   rounds.slice(6).forEach((r) => { r.createdAt = new Date(Date.now() - 40 * 86_400_000).toISOString(); });
