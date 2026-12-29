@@ -36,7 +36,7 @@
   padding: 8px 12px; border-radius: var(--r1); background: var(--surf-3); color: var(--tx); font-size: 13px; line-height: 1.4; text-align: center;
   box-shadow: 0 8px 24px rgb(0 0 0 / .35);
 }
-.tip-label { flex: none; display: inline-block; vertical-align: top; padding: 0 6px; border-radius: 6px; white-space: nowrap; background: var(--surf-3); color: var(--tx); }
+.tip-label { flex: none; display: inline-block; vertical-align: top; padding: 0 6px; border-radius: 6px; white-space: nowrap; background: var(--surf-3); color: var(--tx); pointer-events: none; }
 .tip-label.count { background: #fac775; color: #412402; }
 .tip-label.rule { background: #cecbf6; color: #26215c; }
 /* narrow phones: the bust chance takes its own two lines, or the longest Check line would not fit beside it in two */
@@ -47,11 +47,11 @@
 /* Coach on a phone: beside the bust chance's room, the words, the "i" and the label flow as one paragraph, or a long answer takes a third line (#252).
    Not by whether there is a label: one can arrive with the figures, and nothing may move then. */
 @media (max-width: 430px) { .tip-line.play .tip-tip[data-coach] { display: block; } }
-/* both lines kept, or the words jump up when the label wraps in (not on short screens: the figures need the second line). Short words are
-   centred in the two, level with the bust chance; longer ones stay at the top, and the bust chance moves up to their first line. */
+/* both lines kept, or the words jump up when the label wraps in (not on short screens: the figures need the second line). Short words sit
+   in the middle of the two, level with the bust chance, at a fixed place so that wrap cannot move them; longer ones stay at the top, and the bust chance moves up to their first line. */
 @media (max-width: 430px) and (min-height: 521px) {
   .tip-line.play.odds .tip-tip[data-coach] { min-height: 24px; }
-  .tip-line.play.odds .tip-tip[data-coach][data-short] { align-content: center; }
+  .tip-line.play.odds .tip-tip[data-coach][data-short] { box-sizing: border-box; height: 24px; padding-top: 6px; }
   .tip-line.play.odds .tip-tip[data-coach]:not([data-short]) ~ .tip-bust { top: 2px; }
 }
 .tip-figs { display: none; }

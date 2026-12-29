@@ -27,7 +27,7 @@ export function useNavActions() {
     const phase = getPhase();
     // Nothing is dealt before the deal, and the reset refunds the circle: no need to ask.
     if (phase !== GamePhases.NONE && phase !== GamePhases.PRE_DEAL) {
-      setAsking({ title: "Leave game and return Home?", body: <LeaveWords />, safe: "Keep playing", danger: "Leave", go: leave });
+      setAsking({ title: "Leave game and return Home?", body: () => <LeaveWords />, safe: "Keep playing", danger: "Leave", go: leave });
     } else leave();
   };
 
@@ -36,13 +36,13 @@ export function useNavActions() {
   const goStats = (section) => nav(section ? `/stats#${section}` : "/stats");
 
   const logOut = () => setAsking({
-    title: "Log out?", body: <>{hasUnpaidPayout() ? "A payout is still being sent. Logging out now can lose it." : "Your balance stays on your account."}<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
+    title: "Log out?", body: () => <>{hasUnpaidPayout() ? "A payout is still being sent. Logging out now can lose it." : "Your balance stays on your account."}<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
     go: () => { resetGame(); logout(); nav("/"); },
   });
 
   const guarded = (go) => (...args) => (leaveGuard.ask ? leaveGuard.ask(() => go(...args)) : go(...args));
   const confirm = asking && (
-    <ConfirmDialog title={asking.title} body={asking.body} safe={asking.safe} danger={asking.danger}
+    <ConfirmDialog title={asking.title} body={asking.body()} safe={asking.safe} danger={asking.danger}
       onSafe={() => setAsking(null)} onDanger={() => { setAsking(null); asking.go(); }} />
   );
   return { goHome: guarded(goHome), goSettings: guarded(goSettings), goStats: guarded(goStats), logOut: guarded(logOut), confirm };

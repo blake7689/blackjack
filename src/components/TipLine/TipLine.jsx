@@ -60,7 +60,7 @@ export default function TipLine({ tip, odds }) {
   return (
     <div className={`tip-line on${odds ? " odds" : ""}${figures.length ? " figs" : ""}${tip.why || odds ? " play" : ""}`}>
       <span className="tip-words">
-        {/* short words and "Close call" always fit one line, so only they may be centred: longer ones must not move when the label wraps */}
+        {/* only short words sit mid-bar, at a fixed place (TipLine.css): no words may move when the label wraps in */}
         <span className="tip-tip" data-coach={tip.label !== undefined || undefined} data-short={tip.text?.length <= 14 || undefined}>
           {tip.b && <span className={`tip-b ${tip.b}`}><span aria-hidden="true">b</span><span className="sr-only">{B_WORDS[tip.b]}</span></span>}
           <span className="tip-text">{tip.lines ? tip.lines.map((parts, i) => <Row key={i} parts={parts} />) : tip.text}</span>

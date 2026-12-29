@@ -436,6 +436,28 @@ for (const [w, h] of SIZES) for (const { name, seed, settings, close, offers } o
   });
 }
 
+// A larger system font wraps "Close call" under short words: they keep their place, so nothing jumps when the label arrives (#252).
+test('at 320x568 with large text, short words do not move when the label wraps in (#252)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  let letGo;
+  const held = new Promise((resolve) => { letGo = resolve; });
+  await page.context().route('**/analysis.worker*', async (route) => { await held; await route.continue(); });
+  await sit(page, { seed: 1, strategyHelp: 'coach' });
+  await page.addStyleTag({ content: '.tip-line.on { font-size: 22px !important; line-height: 22px !important; }' });
+  await deal(page);
+  await expect(move(page, 'Hit')).toBeEnabled({ timeout: 15_000 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(tip(page).locator('.tip-tip[data-short]')).toHaveCount(1);
+  await expect(tip(page).locator('.tip-label')).toHaveCount(0);
+  const wordsY = async () => (await tip(page).locator('.tip-text').boundingBox()).y;
+  const before = await wordsY();
+  letGo();
+  await expect(tip(page).locator('.tip-label')).toHaveText('Close call', { timeout: 15_000 });
+  const words = await tip(page).locator('.tip-text').boundingBox();
+  expect((await tip(page).locator('.tip-label').boundingBox()).y, 'the label is on a second line').toBeGreaterThan(words.y + words.height / 2);
+  expect(Math.abs(words.y - before)).toBeLessThanOrEqual(1);
+});
+
 // At phone widths the words on the left sit level with the bust chance at the far right (#252 round 2).
 for (const [w, h] of [[320, 568], [390, 844], [430, 932]]) {
   test(`at ${w}x${h} the tip's words and "i" are centred on the bust chance (#252)`, async ({ page }) => {
