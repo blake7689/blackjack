@@ -16,7 +16,7 @@ const fullShoe = (deckCount) => Array.from({ length: 10 }, (_, i) => deckCount *
 export function composition(deckCount, seen) {
   const left = fullShoe(deckCount);
   for (const value of seen) left[value - 2] -= 1;
-  return left.map((n) => Math.max(0, n)); // a mid-round refill can leave more on the table than one shoe holds
+  return left.map((n) => Math.max(0, n)); // `seen` holds this shoe's cards alone (the reducer's countSeen); never below none, should it ever not
 }
 
 // Every way the dealer can finish from an up card, whatever the shoe: which cards, in how many orders, to what. Busts are the rest.

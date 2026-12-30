@@ -85,6 +85,7 @@ export const initialGameState = {
   cutCardFound: false,
   seenIds: [],
   seenValues: [], // the same cards' values, for the odds' composition (#15)
+  uncounted: [], // the cards on the table that came from the shoe before a mid-round refill: never in this shoe's count (countSeen)
   runningCount: 0,
   shoeSeq: 0, // +1 whenever a new shoe is made: the board plays its shuffle. shoeMid: it happened in a round (the shoe ran out)
   shoeMid: false,
@@ -254,18 +255,26 @@ function dropSpots(state) {
 function draw(state, refill, fn) {
   const shoe = [...state.shoe];
   let cutCardFound = state.cutCardFound;
-  let refilled = false;
-  const result = fn(shoe, () => { cutCardFound = true; }, () => { refilled = true; return refill(); });
+  let refilled = null; // the ids of the new shoe's cards, had it to be refilled
+  const result = fn(shoe, () => { cutCardFound = true; }, () => {
+    const cards = refill();
+    refilled = cards.map((c) => c.id);
+    return cards;
+  });
   return { result, next: { ...state, shoe, cutCardFound }, refilled };
 }
 
-// Adds newly visible cards to the running count (reset = a fresh shoe: the board plays its shuffle, a short one when it happened in a round). //
-function countSeen(state, reset = false) {
+// Adds newly visible cards to the running count. `newShoe` (its cards' ids) = a fresh shoe, whose count starts again: the board plays its shuffle, a
+// short one when it happened in a round. The cards then on the table from the shoe before are never counted in it, those face down included (#238).
+function countSeen(state, newShoe = null) {
+  const reset = newShoe !== null;
   const seenIds = reset ? [] : state.seenIds;
   const visible = [...state.hands.flatMap((h) => h.cards), ...state.dealer.cards];
-  const fresh = visible.filter((c) => !seenIds.includes(c.id));
+  const uncounted = reset ? [...visible, ...state.hands.flatMap((h) => h.hiddenCards), ...state.dealerHole.cards].map((c) => c.id).filter((id) => !newShoe.includes(id)) : state.uncounted;
+  const fresh = visible.filter((c) => !seenIds.includes(c.id) && !uncounted.includes(c.id));
   return {
     ...state,
+    uncounted,
     seenIds: [...seenIds, ...fresh.map((c) => c.id)],
     seenValues: [...(reset ? [] : state.seenValues), ...fresh.map((c) => c.value)],
     runningCount: (reset ? 0 : state.runningCount) + fresh.reduce((sum, c) => sum + c.count, 0),
@@ -289,7 +298,7 @@ function forfeit({ phase, hands, dealer, session }) {
 function resetTable(state, shoe, phase) {
   const refunded = state.phase === GamePhases.PRE_DEAL && state.betCircle > 0 ? credit(state, local(state.betCircle)) : state;
   const session = forfeit(state);
-  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {}, lastRound: null, session }, true);
+  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {}, lastRound: null, session }, []);
 }
 
 // The player may act on a hand only on their turn, on the selected hand, while it is still in play. //
@@ -731,7 +740,7 @@ export function gameReducer(state, action) {
         notice: !broke ? null : state.payoutNotice ? refusedAndBroke(state.refusedPayout, stake) : `Not enough credits to rebet ${money(stake)}: auto deal paused`,
         ...(rebet && !on && { lastRound: null }) }; // a rebet is the next bet (#252); auto deal keeps the round's line up until it deals
       if (rebet) next = credit(next, local(-stake));
-      if (state.cutCardFound) next = countSeen({ ...next, shoe: action.shoe, cutCardFound: false }, true);
+      if (state.cutCardFound) next = countSeen({ ...next, shoe: action.shoe, cutCardFound: false }, []);
       return next;
     }
 

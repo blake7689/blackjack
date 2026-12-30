@@ -1,5 +1,7 @@
 import { describe, it, expect, afterEach } from "vitest";
+import { createShoe, mulberry32 } from "../cards";
 import { setCurrency } from "../money";
+import { composition } from "../odds/odds";
 import { gameReducer, initialGameState, nextAutoAction, sanitizeSettings, autoDealOn, SETTING_RANGES, SETTINGS_VERSION, LEGACY_RULES, RESET_SETTINGS } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
 import { GamePhases } from "../constants/gamePhases";
@@ -421,7 +423,10 @@ describe("shoe, count and purity", () => {
       { type: "DEAL", refill: () => stackedShoe(["7", "5"]) });
     expect(s.cutCardFound).toBe(true);
     expect(s.shoe.map((c) => c.rank)).toEqual(["5"]);
-    expect(s.seenIds).toHaveLength(3);
+    // The three cards face up are the old shoe's: the new count starts at nothing, and takes the new shoe's 7 when it turns (#238 S4).
+    expect([s.runningCount, s.seenIds]).toEqual([0, []]);
+    const revealed = run(s, { type: "DEAL_DONE" }, { type: "STAND", handIdx: 0 }, { type: "DEALER_REVEAL" });
+    expect([revealed.runningCount, revealed.seenValues]).toEqual([0, [7]]);
   });
 
   it("resetting refunds a bet still on the table, but not one in play", () => {
@@ -1885,15 +1890,14 @@ describe("splitDeal (#133): the reducer", () => {
       expect(after.seenIds).toHaveLength(before.seenIds.length + 1); // only the new first-hand card
     });
 
-    it("an empty shoe is refilled for the late draw, and the count restarts from what is on the table", () => {
+    it("an empty shoe is refilled for the late draw, and the count restarts with the card it gave (#238 S4)", () => {
       const s = reached([...EIGHTS, "3"]); // the shoe is now empty
       expect(s.shoe).toHaveLength(0);
       const d = run(s, { type: "DEAL_SPLIT_CARD", refill: () => stackedShoe(["K", "2"]) });
       expect(rank(d.hands[1])).toBe("8k");
       expect(d.shoe.map((c) => c.rank)).toEqual(["2"]);
-      const visible = [...d.hands.flatMap((h) => h.cards), ...d.dealer.cards];
-      expect(d.seenIds.sort()).toEqual(visible.map((c) => c.id).sort());
-      expect(d.runningCount).toBe(visible.reduce((sum, c) => sum + c.count, 0));
+      expect(d.seenIds).toEqual([d.hands[1].cards[1].id]);
+      expect(d.runningCount).toBe(-1);
     });
 
     it("the cut card is skipped and noted while drawing the late card", () => {
@@ -2393,8 +2397,58 @@ describe("a refill in the middle of a round, with real shoes (#197)", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 
-  it("the running count takes the repeated face on the step after the refill", () => {
-    expect(hitTwice().runningCount).toBe(3); // 2 +1, 3 +1, 10 -1, 4 +1, 2 +1
+  it("the running count is the new shoe's alone (#238 S4): the repeated face counts, the old shoe's cards never do, turned later included", () => {
+    const s = hitTwice();
+    expect([s.runningCount, s.seenValues]).toEqual([2, [4, 2]]); // 4 +1, 2 +1; not the 2, 3 and 10 of the shoe before
+    const revealed = run(s, { type: "STAND", handIdx: 0 }, { type: "DEALER_REVEAL" });
+    expect(revealed.dealer.cards).toHaveLength(2);
+    expect([revealed.runningCount, revealed.seenValues]).toEqual([2, [4, 2]]); // the old shoe's hole 9
+  });
+
+  it("a double face down when the shoe runs out is not counted when it turns; one drawn from the new shoe is", () => {
+    const doubled = (extra, refill) => {
+      const shoe = realCards(["6", "hearts"], ["10", "spades"], ["5", "diamonds"], ["2", "clubs"], ...extra);
+      const s = run(initialGameState, { type: "START_GAME", shoe }, { type: "SET_SETTING", key: "doubleFaceDown", value: true }, { type: "ADD_BET", amount: 10 }, { type: "DEAL" }, { type: "DEAL_DONE" });
+      let d = confirmBets(run(s, { type: "DOUBLE", handIdx: 0, refill }));
+      const step = (type) => { d = run(d, { type, refill }); };
+      while (nextAutoAction(d) !== "REVEAL_HIDDEN") step(nextAutoAction(d));
+      step("REVEAL_HIDDEN");
+      return d;
+    };
+    const fresh = () => realCards(["4", "clubs"], ["8", "hearts"], ["king", "hearts"], ["king", "clubs"]);
+    const old = doubled([["ace", "hearts"]], fresh); // the ace empties the shoe; the dealer's 12 draws from the new one
+    expect(old.seenValues).toEqual(old.dealer.cards.slice(2).map((c) => c.value));
+    const drawn = doubled([], fresh); // the double itself is the refill's 4
+    expect(drawn.seenValues).toEqual([...drawn.dealer.cards.slice(2).map((c) => c.value), 4]);
+  });
+
+  // A whole shoe's counts add up to 0, so at any moment the count is what is left in it, and face down from it, turned round.
+  it("over many rounds dealt to the last card, the count and the odds' cards always match the shoe they come from", () => {
+    const rng = mulberry32(238);
+    let refills = 0;
+    let ids;
+    const refill = () => { refills++; const shoe = createShoe(1, false, rng); ids = new Set(shoe.map((c) => c.id)); return shoe; };
+    let s = run(initialGameState, { type: "START_GAME", shoe: refill() }, { type: "SET_SETTING", values: { deckCount: 1, handSpots: 3, doubleFaceDown: true, includeCutCard: false } });
+    const check = () => {
+      const down = [...s.hands.flatMap((h) => h.hiddenCards), ...s.dealerHole.cards].filter((c) => ids.has(c.id));
+      const unseen = [...s.shoe, ...down];
+      expect(s.runningCount).toBe(-unseen.reduce((sum, c) => sum + c.count, 0) || 0);
+      const values = Array(10).fill(0);
+      for (const c of unseen) values[c.value - 2]++;
+      expect(composition(1, s.seenValues)).toEqual(values);
+    };
+    for (let round = 0; round < 60; round++) {
+      s = run(s, { type: "ADD_BET", spots: [10, 10, 10] }, { type: "DEAL", refill });
+      for (let guard = 0; s.phase !== GamePhases.PRE_DEAL && guard < 200; guard++) {
+        s = confirmBets(s);
+        check();
+        const move = ["HIT", "STAND", "DOUBLE", "SPLIT"][Math.floor(rng() * 4)];
+        const auto = nextAutoAction(s) ?? (s.phase === GamePhases.OFFERS ? "DECLINE_OFFERS" : s.phase === GamePhases.POST_ROUND ? "CONTINUE" : null);
+        s = run(s, { type: auto ?? move, handIdx: s.selectedHandIndex, refill });
+      }
+      check();
+    }
+    expect(refills).toBeGreaterThan(10);
   });
 });
 

@@ -153,6 +153,16 @@ describe("the count", () => {
     act(() => markLanded(king.id));
     expect(figures()).toEqual(["0", "0"]);
   });
+
+  it("a card of the shoe before the refill, still on its way, was never in this count: it is not taken off (#238 S4)", () => {
+    const [old, fresh] = [hand(["5"]), hand(["6"])];
+    renderUI(<TopBar />, { game: { runningCount: 1, uncounted: [old.cards[0].id], shoe: stackedShoe(Array(52).fill("7")), hands: [old, fresh], dealer: { cards: [] } } });
+    expect(figures()).toEqual(["0", "0"]); // the new shoe's 6 is on its way
+    act(() => markLanded(fresh.cards[0].id));
+    expect(figures()).toEqual(["+1", "+1"]);
+    act(() => markLanded(old.cards[0].id));
+    expect(figures()).toEqual(["+1", "+1"]);
+  });
 });
 
 describe("the menu", () => {
