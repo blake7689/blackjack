@@ -560,6 +560,14 @@ describe("the \"i\"'s sentences about the figures (#252)", () => {
     expect(why({ stand: 0.997, double: 0.99, hit: 0.4 })).not.toContain("wins more often");
   });
 
+  it("of two moves shown at the same percentage it names the one that earns more (#238)", () => {
+    const soft = odds(["A", "6", "8", "7"]);
+    const [[request, answer]] = Object.entries(soft.answers);
+    const why = (ev) => tip({ ...soft, answers: { [request]: { ...answer, ...ev, win: { ...answer.win, stand: 0.424, hit: 0.416, double: 0.39 } } } }).why;
+    expect(why({ double: 0.1, stand: -0.2, hit: -0.1 })).toContain("Hit wins more often (42% vs 39%)");
+    expect(why({ double: 0.1, stand: -0.1, hit: -0.2 })).toContain("Stand wins more often (42% vs 39%)");
+  });
+
   it("calls Split's chance \"about\" there too", () => {
     const pair = odds(["6", "7", "6", "7"]);
     const { win } = stored(pair);

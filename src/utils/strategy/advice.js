@@ -72,7 +72,7 @@ function figureNotes(state, credits, answer, pick) {
   if (pick === "best") pick = known ? bestMove(legal, answer) : null;
   const mine = settings.showOdds && options.find((o) => o.move === pick);
   if (mine) {
-    const other = options.filter((o) => o !== mine).sort((a, b) => b.win - a.win)[0];
+    const other = options.filter((o) => o !== mine).sort((a, b) => percentOf(b.win) - percentOf(a.win) || b.ev - a.ev)[0]; // as shown: a gap nobody can see picks no move (#238)
     if (other && percentOf(other.win) > percentOf(mine.win)) notes.push(winsMoreNote(other, mine));
   }
   const { surrender, dealerHoleBehaviour } = settings;
