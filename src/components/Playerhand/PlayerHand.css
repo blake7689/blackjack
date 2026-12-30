@@ -56,6 +56,9 @@
 .tag.bj { background: var(--accent); color: var(--accent-ink); }
 /* several spots (#59): the seats are narrow, so a result tag wraps instead of being cut */
 .stage-in.spots .tag { white-space: normal; text-align: center; line-height: 1.15; padding: 2px 4px; letter-spacing: .01em; }
+/* the two long words are never cut (#238): they spill evenly past the seat, or past the circle in landscape (its rules are below) */
+.stage-in.spots .tag:is(.bj, .surrender) { max-width: none; flex: none; }
+@media (max-width: 359px), (max-width: 666px) and (max-height: 520px) { .stage-in.spots .tag:is(.bj, .surrender) { padding: 2px; letter-spacing: -.04em; } } /* the narrowest seats */
 /* under 360 px three seats have no room under the amount for the side stacks (they went under the dock): they sit in the circle's two outer gaps, smaller */
 @media (max-width: 359px) and (min-height: 521px) {
   .stage-in.spots .seats.tight .seat { padding-bottom: 0; }
@@ -81,6 +84,7 @@
   .stage-in.multi .seat::after { width: 56px; }
   .spot-row { grid-column: 1; grid-row: 1; width: var(--spot); height: var(--spot); margin-top: 0; align-self: end; }
   .seat > .amt { grid-column: 1; grid-row: 2; justify-content: center; align-self: start; }
+  .stage-in.spots .seat > .amt:has(.bj, .surrender) { justify-content: flex-end; } /* spills away from the cards (#238) */
   /* side stacks sit just above the circle, on the insurance line, never over the bet; side by side when both; the INS label beside its stack */
   .side-spot.dbl, .side-spot.ins { left: 50%; right: auto; top: auto; bottom: calc(100% + 4px); transform: translateX(-50%); }
   .spot-row:has(.ins) .dbl { transform: translateX(3px); }
@@ -95,6 +99,9 @@
   .seat.sides .spot-row, .seat.sides > .amt { justify-self: end; width: var(--spot); }
   .seat.sides > .amt { width: max-content; min-width: var(--spot); max-width: none; flex-wrap: nowrap; } /* two tags (win + insurance lost) stay on one line, spilling left, so the row keeps its height (#232) */
   .stage-in.spots .seat.sides > .amt .tag { white-space: nowrap; }
+  /* four hands: no room left of the first circle for a long word, so the results go under the cards (#238) */
+  .stage-in.spots .seats:not(.scroll):has(.seat:nth-child(4)):has(.bj, .surrender) .seat > .amt { position: relative; top: calc((var(--ch) - var(--spot)) / 2 + 9px); }
+  .stage-in.spots .seats:not(.scroll):has(.seat:nth-child(4)) .seat:not(.sides) > .amt:has(.bj, .surrender) { justify-content: flex-start; }
   /* Strategy help (#3): the tip line makes the cards smaller, and a result tag no longer fits the circle's width: it spills evenly over both sides */
   .board.tips .stage-in:not(.spots) .seat:not(.sides) > .amt { justify-self: center; width: max-content; max-width: none; }
   .side-spot.dbl, .side-spot.ins { left: auto; right: calc(100% + 6px); top: 50%; bottom: auto; transform: translateY(-50%); }
@@ -103,4 +110,8 @@
   .side-spot i { left: 50%; right: auto; top: 100%; transform: translateX(-50%); margin: 2px 0 0; }
   /* scrolling mid-round (#238): a hand scrolled partly out keeps its cards but not its bet circle, which the row's edge would cut in two (it is back at the results) */
   .seats.scroll.turns .seat:not(.active) .spot-row { visibility: hidden; }
+}
+/* three hands on a small one: nor under the cards, so the first word starts at the felt's edge; its end may lie on the blank corner of the first card (#238) */
+@media (max-height: 520px) and (max-width: 666px) {
+  .stage-in.spots .seats:not(.scroll) .seat:first-child:nth-last-child(3):not(.sides) .tag:is(.bj, .surrender) { position: absolute; left: -10px; }
 }

@@ -128,6 +128,9 @@ function auditInPage({ kind }) {
   // the named stops under a slider read apart (#250: "Very fastFast" at 320 px)
   const stops = [...document.querySelectorAll('.stops span')].filter(vis).map((e) => [e.textContent, e.getBoundingClientRect()]);
   stops.slice(1).forEach(([name, b], i) => { const [before, a] = stops[i]; if (b.left - a.right < 4 && b.top < a.bottom) out.strict.push(`"${before}" and "${name}" are ${Math.round((b.left - a.right) * 10) / 10} px apart (at least 4)`); });
+  // the result tags of neighbouring hands read apart (#238): a long word may spill past its own hand
+  const tags = kind === 'table' ? [...document.querySelectorAll('.seats .seat')].map((e) => [...e.querySelectorAll('.tag')].filter(vis)) : [];
+  tags.slice(1).forEach((own, i) => { for (const a of tags[i]) for (const b of own) { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); if (rb.left - ra.right < 4 && rb.top < ra.bottom && ra.top < rb.bottom) out.strict.push(`${desc(a)} and ${desc(b)} are ${Math.round((rb.left - ra.right) * 10) / 10} px apart (at least 4)`); } });
   const q = (s) => { const e = document.querySelector(s); return e && vis(e) ? Math.round(e.getBoundingClientRect().height * 10) / 10 : null; };
   // Show odds (#15): nothing in a dock key leaves it, and no word of the tip line lies on anything else or leaves the screen
   out.spill = 0;
@@ -704,7 +707,7 @@ test('the audit still sees an overlap inside a box that scrolls on a settings pa
 
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.
-for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
+for (const [help, sizes, odds] of [...RUNS, ['off', [[360, 740], [740, 360]]], ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
   test.describe(`three spots at ${size}${title(help, odds)} (#59)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
@@ -754,6 +757,10 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
       }
       await nextReady(page);
       await audit(page, size, 'M6 results');
+      for (const [kind, word] of odds ? [] : [['bj', 'BLACKJACK'], ['surrender', 'SURRENDER']]) { // the longest results, whole at every hand (#238)
+        await page.locator('.seat .amt > .tag:first-child').evaluateAll((tags, [k, t]) => { for (const tag of tags) { tag.className = `tag ${k}`; tag.textContent = t; } }, [kind, word]);
+        await audit(page, size, `M6 results, ${word}`);
+      }
       if (help !== 'off') { // the round's own line, then the longest there is
         const words = page.locator('.tip-line .tip-text');
         await expect(words).not.toHaveText('');
