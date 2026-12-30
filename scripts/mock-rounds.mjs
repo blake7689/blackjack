@@ -465,7 +465,8 @@ class Table {
     const d = hands.flatMap((h) => h.d);
     s.decisions += d.length; s.misses += d.filter((x) => x.miss).length;
     for (const h of live) {
-      const win = h.d.filter((x) => x.phase === "play").at(-1)?.win;
+      const last = h.d.filter((x) => x.phase === "play").at(-1);
+      const win = last?.a === "split" ? undefined : last?.win; // the move that finished the hand: Split's figure is the two hands' average (split aces)
       if (this.resultOf(h, dealer) !== "lose" && this.resultOf(h, dealer) !== "bust") continue;
       if (Number(win) === 50) s.sureOfBeats = false; // 50.4% or 49.6%: the page knows, this script does not
       if (win > 50) { s.beats++; h.beat = true; }
