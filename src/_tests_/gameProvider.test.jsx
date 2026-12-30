@@ -10,10 +10,12 @@ import { stackedShoe } from "../utils/_tests_/stackedShoe";
 import * as cards from "../utils/cards";
 import { queue } from "../utils/cardAnimation";
 import { money, setCurrency } from "../utils/money";
+import { STRATEGIES } from "../utils/strategy/recommend";
+import { tipFor } from "../utils/strategy/advice";
 
 // Saved settings on the server (#36), controlled per test.
-const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(), token: null }));
-vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: () => new Promise(() => {}), getBettingStrategies: () => new Promise(() => {}) })); // strategies: never answered
+const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(), getStrategies: vi.fn(), getBettingStrategies: vi.fn(), token: null }));
+vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: remote.getStrategies, getBettingStrategies: remote.getBettingStrategies }));
 vi.mock("../utils/api", () => ({ getToken: () => remote.token }));
 
 // The table itself is not under test here: Game decides whether to show it.
@@ -70,6 +72,8 @@ beforeEach(() => {
   cards.createShoe.mockClear();
   remote.getSettings.mockReset().mockResolvedValue({});
   remote.saveSettings.mockReset().mockResolvedValue(undefined);
+  remote.getStrategies.mockReset().mockReturnValue(new Promise(() => {})); // never answered, unless a test says so
+  remote.getBettingStrategies.mockReset().mockReturnValue(new Promise(() => {}));
   remote.token = null;
 });
 
@@ -1216,6 +1220,112 @@ describe("GameProvider: one settings save at a time (#238 S1)", () => {
     expect(settles).toEqual([expect.objectContaining({ amount: 20, round: expect.objectContaining({ preset: "Vegas" }) })]);
     expect(sent.map((s) => s.body.blackjackPayout)).toEqual(["6:5"]);
     expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, settings: { blackjackPayout: "6:5" } });
+  });
+});
+
+// Until the player's own list arrives, a saved id has no record: playing it as Basic would show wrong tips and store wrong grades.
+describe("GameProvider: a chosen strategy or betting plan that has not loaded (#238 S7)", () => {
+  const ID = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  const MINE = { id: ID, name: "Mine", chart: "S".repeat(340), deviations: false, betRamp: "10:1,1,1,1,1", countRules: null }; // always stands
+  const PLAN = { id: ID, name: "Plan", unit: 40, maxBet: 400, steps: "1,2", onWin: "first", onLoss: "next", atEnd: "first", count: null };
+  const tip = (ctx) => tipFor(ctx.state, { credits: 1000, busy: false });
+  const settled = (player) => player.applyCreditEvent.mock.calls.map(([e]) => e).filter((e) => e.kind === "settle");
+
+  async function table(settings) {
+    remote.getSettings.mockResolvedValue({ v: 5, strategyHelp: "coach", ...settings });
+    const view = setup({ signedIn: true, credits: 1000 });
+    await flush();
+    expect(view.ctx.state.phase).toBe(GamePhases.PRE_DEAL);
+    return view;
+  }
+  // 10 and 2 against a 10 (Basic hits, MINE stands), up to the player's turn.
+  const deal = (ctx) => {
+    if (ctx.state.phase === GamePhases.POST_ROUND) { act(() => ctx.actions.continueRound()); tick(); }
+    shoes.push(stackedShoe(["10", "10", "2", "6", "K", "5"]));
+    act(() => ctx.actions.resetGame(GamePhases.PRE_DEAL));
+    act(() => ctx.actions.addBet(10));
+    act(() => ctx.actions.deal());
+    tick();
+    expect(ctx.state.phase).toBe(GamePhases.PLAYER_TURN);
+  };
+  const stand = (ctx) => {
+    act(() => ctx.actions.stand(0));
+    while (ctx.state.phase !== GamePhases.POST_ROUND) tick();
+  };
+
+  it.each([
+    ["still loading", () => new Promise(() => {})],
+    ["failing", () => Promise.reject(new Error("offline"))],
+  ])("%s: no tip, no suggested bet and no post-round line; the round is paid and stored with nothing graded", async (_, list) => {
+    remote.getStrategies.mockImplementation(list);
+    const { ctx, player } = await table({ strategyId: ID });
+    expect(tip(ctx)).toEqual({ text: "", rec: [] });
+    deal(ctx);
+    expect(tip(ctx)).toEqual({ text: "", rec: [] });
+    stand(ctx);
+    expect(settled(player)).toEqual([expect.objectContaining({ amount: 20, round: expect.objectContaining({ decisions: 0, misses: 0, wins: 1 }) })]);
+    expect(settled(player)[0].round.detail.hands[0].d).toEqual([]);
+    expect(settled(player)[0].round).not.toHaveProperty("mistakeCost"); // unknown, which is not 0
+    expect(ctx.state.session).toMatchObject({ rounds: 1, wins: 1, net: 10, decisions: 0, misses: 0 });
+    expect(tip(ctx).text).toBe("");
+  });
+
+  it("a list that arrives mid-round brings the tips, but that round stays ungraded; the next one is graded by it", async () => {
+    let answer;
+    remote.getStrategies.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const { ctx, player } = await table({ strategyId: ID });
+    deal(ctx);
+    await act(async () => answer([MINE]));
+    expect(ctx.state.strategy).toBe(MINE);
+    expect(tip(ctx).rec).toEqual(["stand"]);
+    stand(ctx);
+    expect(settled(player)[0].round).toMatchObject({ decisions: 0, misses: 0 });
+    expect(tip(ctx).text).toBe("");
+    deal(ctx);
+    stand(ctx);
+    expect(settled(player)[1].round).toMatchObject({ decisions: 1, misses: 0 });
+    expect(ctx.state.session).toMatchObject({ rounds: 2, decisions: 1, misses: 0 });
+    expect(tip(ctx).text).not.toBe("");
+  });
+
+  it("switching to one mid-round, and back, does not crash, still pays, and leaves the round ungraded", async () => {
+    const { ctx, player } = await table({ strategyId: "basic" });
+    deal(ctx);
+    expect(tip(ctx).rec).toEqual(["hit"]);
+    act(() => { ctx.actions.changeSetting("strategyId", ID); });
+    expect(tip(ctx)).toEqual({ text: "", rec: [] });
+    act(() => { ctx.actions.changeSetting("strategyId", "basic"); });
+    expect(tip(ctx).rec).toEqual(["hit"]);
+    stand(ctx);
+    expect(settled(player)).toEqual([expect.objectContaining({ amount: 20, round: expect.objectContaining({ decisions: 0 }) })]);
+    deal(ctx);
+    stand(ctx);
+    expect(settled(player)[1].round).toMatchObject({ decisions: 1, misses: 1 });
+  });
+
+  it("a list without it plays Basic, as before", async () => {
+    remote.getStrategies.mockResolvedValue([]);
+    const { ctx } = await table({ strategyId: ID });
+    expect(ctx.state.strategy).toBe(STRATEGIES.basic);
+  });
+
+  it("a betting plan: nothing is suggested, not even the strategy's own bet, until it arrives", async () => {
+    let answer;
+    remote.getBettingStrategies.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const { ctx } = await table({ strategyId: "basic-dev", bettingId: ID });
+    expect(tip(ctx).text).toBe("");
+    deal(ctx);
+    stand(ctx); // a round settled meanwhile moves no step
+    act(() => ctx.actions.continueRound());
+    tick();
+    expect(tip(ctx).text).not.toContain("Suggested");
+    await act(async () => answer([PLAN]));
+    expect(tip(ctx).text).toContain("Suggested bet $40");
+  });
+
+  it("a preset plan needs no list: it suggests its bet while the strategies load", async () => {
+    const { ctx } = await table({ strategyId: ID, bettingId: "martingale" });
+    expect(tip(ctx).text).toBe("Suggested bet $25");
   });
 });
 

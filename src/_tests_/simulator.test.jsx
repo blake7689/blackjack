@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, fireEvent, act, renderHook } from "@testing-library/react";
 import { renderUI } from "./testUtils";
 import Stats from "../pages/Stats/Stats";
-import { StrategiesContext } from "../context/StrategiesContext";
+import { BettingContext, StrategiesContext } from "../context/StrategiesContext";
 import { useAnalysis } from "../hooks/useAnalysis";
 import { useSavedRuns } from "../hooks/useSavedRuns";
 import { useSimRun } from "../hooks/useSimRun";
@@ -15,6 +15,7 @@ import { simulate } from "../utils/sim/simulate";
 import { RULE_PRESETS } from "../utils/rulePresets";
 import { cleanParams } from "../utils/sim/params";
 import { runSimulation } from "../utils/sim/summary";
+import { PRESETS } from "../utils/strategy/betting";
 import { STRATEGIES } from "../utils/strategy/recommend";
 
 vi.setConfig({ testTimeout: 30_000 }); // real 800-round runs, several times slower under coverage
@@ -152,6 +153,41 @@ describe("the form", () => {
   it("shows basic strategy for a strategy setting that is no longer there", async () => {
     await view({ game: { settings: { ...initialGameState.settings, strategyId: MINE.id } } });
     expect(field("Strategy").value).toBe("basic");
+  });
+
+  // #238 S7: a run as basic strategy, or with other bets, would answer for something the player did not pick.
+  it.each([
+    ["strategy", "Strategy", "strategies", { strategyId: MINE.id }, StrategiesContext, Object.values(STRATEGIES), MINE, "basic"],
+    ["betting plan", "Betting strategy", "betting strategies", { bettingId: MINE.id }, BettingContext, PRESETS, { ...PRESETS[0], id: MINE.id, name: "Mine" }, "flat"],
+  ])("runs nothing while the chosen %s has not loaded, unless another is picked", async (_, label, what, patch, Context, builtIn, mine, other) => {
+    const game = { settings: { ...initialGameState.settings, ...patch } };
+    const page = (status, all) => <Context.Provider value={{ all, custom: [], status, dirty: false }}><Stats /></Context.Provider>;
+    const shown = () => field(label).selectedOptions[0].textContent;
+    const { rerender } = renderUI(page("loading", builtIn), { path: "/stats#simulator", game, player: { getShoeKey: () => "key" } });
+    await flush();
+    expect(shown()).toBe(`Loading your ${what}...`);
+    expect(button("Run").getAttribute("aria-disabled")).toBe("true");
+    await click("Run");
+    expect(made).toHaveLength(0);
+    rerender(page("failed", builtIn));
+    expect(shown()).toBe(`Couldn't load your ${what}. Trying again.`);
+    set(label, other);
+    expect(button("Run").getAttribute("aria-disabled")).toBeNull();
+    expect([...field(label).options].map((o) => o.value)).not.toContain("unloaded");
+    rerender(page("loaded", [...builtIn, mine]));
+    set(label, MINE.id);
+    await click("Run");
+    expect(worker().sent).toHaveLength(1);
+  });
+
+  it("takes the chosen strategy up by itself when the list arrives", async () => {
+    const page = (status, all) => <StrategiesContext.Provider value={{ all, custom: [], status, dirty: false }}><Stats /></StrategiesContext.Provider>;
+    const { rerender } = renderUI(page("loading", Object.values(STRATEGIES)), { path: "/stats#simulator", game: { settings: { ...initialGameState.settings, strategyId: MINE.id } }, player: { getShoeKey: () => "key" } });
+    await flush();
+    rerender(page("loaded", WITH_MINE));
+    expect(field("Strategy").value).toBe(MINE.id);
+    await click("Run");
+    expect(worker().sent[0].params.strategy.chart).toBe(MINE.chart);
   });
 
   // #252: wherever a strategy is picked, a line says what the picked one does, and the select is described by it.

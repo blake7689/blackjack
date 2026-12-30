@@ -8,8 +8,9 @@ const RANKS = { ace: "A", king: "K", queen: "Q", jack: "J" };
 const SUITS = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" };
 const short = (c) => `${RANKS[c.rank] ?? c.rank}${SUITS[c.suit]}`;
 
-export function roundSummary({ hands, dealer, decisions, strategy, settings, betShoe, betTc, answers }) {
-  // Left out when any missed move has no odds answer yet: the settle never waits for one (#252).
+export function roundSummary({ hands, dealer, decisions: made, ungraded, strategy, settings, betShoe, betTc, answers }) {
+  const decisions = ungraded ? [] : made;
+  // Left out when any missed move has no odds answer yet: the settle never waits for one (#252). Nor is there one for an ungraded round.
   const mistakes = findMistakes(decisions, strategy, settings, answers);
   // Graded here, against the strategy active now.
   const graded = decisions.map((d) => ({
@@ -35,7 +36,7 @@ export function roundSummary({ hands, dealer, decisions, strategy, settings, bet
     decisions: graded.length,
     misses: graded.filter((g) => !g.match).length,
     dealerUp: dealer.cards[0]?.value, // ace 11
-    ...(mistakes.every((m) => m.cost !== null) && { mistakeCost: mistakeCost(mistakes) }),
+    ...(!ungraded && mistakes.every((m) => m.cost !== null) && { mistakeCost: mistakeCost(mistakes) }),
     detail: {
       decks: settings.deckCount,
       dealer: { cards: dealer.cards.map(short), total: dealer.total },

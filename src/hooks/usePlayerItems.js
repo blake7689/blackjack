@@ -130,6 +130,7 @@ export function usePlayerItems(kind, chosenId) {
   }), [kind, once, put, changeSettings, fail]);
 
   const custom = signedIn ? store.custom : NONE;
+  const status = signedIn ? store.status : "loaded"; // signed out there is no list to wait for (#238)
   const shownDraft = signedIn ? draft : null;
   const dirty = kind.isDirty(shownDraft);
   const all = useMemo(() => [...kind.builtIn, ...custom], [kind, custom]);
@@ -155,7 +156,7 @@ export function usePlayerItems(kind, chosenId) {
   }, [dirty]);
 
   return useMemo(
-    () => ({ all, custom, status: store.status, draft: shownDraft, dirty, writing, lost, dismissLost: () => setLost(null), setDraft, save, remove }),
-    [all, custom, store.status, shownDraft, dirty, writing, lost, save, remove],
+    () => ({ all, custom, status, draft: shownDraft, dirty, writing, lost, dismissLost: () => setLost(null), setDraft, save, remove }),
+    [all, custom, status, shownDraft, dirty, writing, lost, save, remove],
   );
 }

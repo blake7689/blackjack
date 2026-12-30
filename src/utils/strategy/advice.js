@@ -10,9 +10,9 @@ import { SurrenderOptions } from "../constants/ruleOptions";
 import { money, signed } from "../money";
 import { percent } from "../stats";
 import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
-import { countBand, planBet } from "./betting";
+import { countBand, planBet, UNLOADED_PLAN } from "./betting";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, signedCount, winsMoreNote } from "./explain";
-import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES } from "./recommend";
+import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES, UNLOADED } from "./recommend";
 import { roundTip } from "./roundTips";
 
 const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
@@ -128,7 +128,7 @@ export function tipFor(state, { credits, busy }) {
     const next = [];
     // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp
     const { betting: plan, betStep } = state;
-    if (coach && settings.suggestBets && phase === GamePhases.PRE_DEAL && (plan || strategy.betRamp)) {
+    if (coach && settings.suggestBets && phase === GamePhases.PRE_DEAL && plan !== UNLOADED_PLAN && (plan || strategy.betRamp)) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
       const bet = affordable(plan ? planBet(plan, betStep, count) : suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
@@ -141,7 +141,7 @@ export function tipFor(state, { credits, busy }) {
 
   if (!coach) return quiet;
 
-  if (!acting) return quiet;
+  if (!acting || strategy === UNLOADED) return quiet;
   const legal = handActions(hand, dealer, spotHands(hands, hand.spot), credits, settings);
   const up = dealer.cards[0];
   const custom = !!strategy.chart;
