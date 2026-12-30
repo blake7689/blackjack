@@ -54,7 +54,9 @@ const open = async (name) => { fireEvent.click(head(name)); await flush(); };
 const choose = async (label, value) => { fireEvent.change(screen.getByLabelText(label), { target: { value } }); await flush(); };
 const body = (id) => document.getElementById(`sec-${id}`);
 const paths = () => [...new Set(requests.map((r) => r.path))].sort();
-const KEY = "this-sign-in";
+let KEY; // a new sign-in for each test: getSessionStart keeps what it found
+let signIns = 0;
+beforeEach(() => { signIns += 1; KEY = `sign-in-${signIns}`; });
 const START = "2026-12-18T09:00:00.1234567Z"; // the server's text, passed back as it is
 // A round of this sign-in; `row` alone is an earlier sign-in's or another device's.
 const mine = (id, patch) => row(id, { shoeId: `${KEY}:1`, createdAt: START, ...patch });

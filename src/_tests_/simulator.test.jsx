@@ -436,8 +436,8 @@ describe("results", () => {
 
   it("ask for the Session range from this sign-in's first round", async () => {
     server.stats = { rounds: 1, hands: 1, net: 1 };
-    server.rounds = { items: [{ id: 1, shoeId: "key:1", createdAt: "2026-12-19T09:00:00.1234567Z" }], nextBefore: null };
-    await view();
+    server.rounds = { items: [{ id: 1, shoeId: "played:1", createdAt: "2026-12-19T09:00:00.1234567Z" }], nextBefore: null };
+    await view({ player: { getShoeKey: () => "played" } }); // a key of its own: a found start is kept
     set("Range", "session");
     await run();
     expect(requests.filter((r) => r.path === "/rounds/stats").map((r) => r.params)).toEqual([{ preset: "Vegas", from: "2026-12-19T09:00:00.1234567Z" }]);

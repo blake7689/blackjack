@@ -126,7 +126,10 @@ export const getRoundStats = (params) => getListed(`/player/me/rounds/stats${que
 // them is no reason to stop. Past 10 pages it goes on only while the last page still held one, so a long sitting is reached in full (History has no
 // limit, #252), and only while the cursor still moves down, so a bad answer cannot loop for ever. shortcut: rounds of this sign-in lying behind
 // 1,000 of another device's are not found; a session filter in the API would be exact.
+// The oldest round of a sign-in never changes, so a start found by a whole search is kept: every section opened and every filter changed asks (#238).
+let found = {};
 export async function getSessionStart(key, stale) {
+  if (found.key === key) return found.start;
   let start = null;
   let before;
   let mine;
@@ -138,6 +141,7 @@ export async function getSessionStart(key, stale) {
     older = !(nextBefore >= before);
     before = nextBefore;
   }
+  if (start && !stale()) found = { key, start };
   return start;
 }
 
