@@ -440,7 +440,7 @@ describe("the builder (#252)", () => {
 
   it.each([
     ["stands on soft 17", false, { h11vA: "+1", h12v6: "<-1", h10vA: "+4" }],
-    ["hits soft 17", true, { h11vA: undefined, h12v6: undefined, h10vA: undefined }],
+    ["hits soft 17", true, { h11vA: "<-1", h12v6: "<-3", h10vA: "+3" }],
   ])("marks the count plays of a table that %s, in the cell, its name and its dialog", async (_, dealerHitsSoft17, marks) => {
     await open({ dealerHitsSoft17, surrender: "late" });
     fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));

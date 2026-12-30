@@ -1,6 +1,7 @@
 // Hi-Lo count deviations from basic strategy: the Illustrious 18 and the Fab 4 surrenders (#3). `index` is compared with the
 // displayed (rounded) true count: taken at or above it, or under it with `below`. The published indexes assume several decks, a dealer
-// who stands on soft 17 and peeks, and late surrender; `appliesTo` leaves one out where the table's rules break its assumption.
+// who stands on soft 17 and peeks, and late surrender; `appliesTo` leaves one out where the table's rules break its assumption. Where the
+// dealer hits soft 17, `rulesFor` gives the four figures that differ (H17).
 import { SurrenderOptions } from "../constants/ruleOptions";
 import { basicChart, blackjackTakesAll } from "./charts";
 
@@ -59,6 +60,25 @@ export const validRules = (text) => typeof text === "string" && (text === "" || 
 
 export const listRules = (countRules) => (countRules ?? STANDARD_RULES).split(",").map(parseRule).filter(Boolean);
 
+// The four figures that differ when the dealer hits soft 17. 11 vs A: basic strategy already doubles, so "double from -1" reads "hit under
+// -1", and is still a double index (`doubles`). From https://www.blackjacktrainer.fyi/charts/deviations (6-deck H17; its stands-on-17 column
+// equals DEVIATIONS on these hands); 10 and 15 vs A also https://blackjackstrategy.io/strategy/deviations and
+// https://payoutcompass.com/games/blackjack/illustrious-18/.
+const H17 = {
+  h10vA: { index: 3 },
+  h15vA: { index: -1, noneBelow: true },
+  h12v6: { index: -3 },
+  h11vA: { index: -1, action: "hit", below: true, doubles: true },
+};
+
+// An unmoved standard rule takes the H17 figure and keeps the text it is stored as (`stored`); a moved one keeps the player's count.
+function atH17(rule) {
+  const figure = H17[rule.cell];
+  if (!figure) return rule;
+  if (!rule.own) return { ...rule, ...figure, stored: ruleText(rule) };
+  return figure.noneBelow ? { ...rule, noneBelow: true } : rule;
+}
+
 const STANDARD = { own: [], standard: DEVIATIONS };
 const parsed = new Map(); // text -> rules: each strategy's text is parsed once, not per decision
 
@@ -67,8 +87,16 @@ export const surrendersFirst = (rules) => [...rules].sort((a, b) => (b.action ==
 
 // { own, standard }. `standard`: the standard rules kept, and the moved ones (a standard rule's cell, way and move at another index, `own`
 // too). `own`: every other rule of the player's, in the order it is tried: "at or above" from the highest index down, then "under" from the
-// lowest up.
-export function rulesFor(countRules) {
+// lowest up. With the table's `settings`, the standard figures are the ones for its soft 17 rule.
+const hitting = new WeakMap(); // what `written` gave -> the same for a dealer who hits soft 17
+export function rulesFor(countRules, settings) {
+  const found = written(countRules);
+  if (!settings?.dealerHitsSoft17) return found;
+  if (!hitting.has(found)) hitting.set(found, { own: found.own, standard: found.standard.map(atH17) });
+  return hitting.get(found);
+}
+
+function written(countRules) {
   if (typeof countRules !== "string") return STANDARD;
   let found = parsed.get(countRules);
   if (found) return found;
@@ -83,14 +111,13 @@ export function rulesFor(countRules) {
   return found;
 }
 
-// Against an ace (and 12 vs 6) the index is for S17. Against a ten or an ace a surrender index is for late surrender, and a double or split
-// index needs a dealer blackjack that cannot take the added stake. Insurance has its own path and always holds.
-export function appliesTo({ cell, action }, settings) {
+// Against a ten or an ace a surrender index is for late surrender, and a double or split index needs a dealer blackjack that cannot take
+// the added stake. Insurance has its own path and always holds.
+export function appliesTo({ cell, action, doubles }, settings) {
   const up = cell.split("v")[1];
-  if ((up === "A" || cell === "h12v6") && settings.dealerHitsSoft17) return false;
   if (up !== "A" && up !== "10") return true;
   if (action === "surrender") return settings.surrender === SurrenderOptions.LATE;
-  return !((action === "double" || action === "split") && blackjackTakesAll(settings));
+  return !((action === "double" || action === "split" || doubles) && blackjackTakesAll(settings));
 }
 
 // Where a cell ("h16v10", "s18v9", "p8vA") sits in a chart's letters (charts.js).

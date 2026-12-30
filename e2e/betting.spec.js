@@ -113,6 +113,36 @@ test('a count rule added to a cell is saved and is what Coach says at the table 
   await expect(line(page)).toContainText('Hit');
 });
 
+test('where the dealer hits soft 17 the picker shows the table\'s count and refuses the other one (#256)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const api = await sit(page); // Vegas: the dealer hits soft 17
+  await analytics(page, 'Strategy');
+  await btn(page, 'New strategy').click();
+  const form = page.getByRole('group', { name: 'Strategy editor' });
+  await form.locator('label', { has: page.getByRole('switch', { name: /Deviations/ }) }).click();
+  const tenVsAce = page.locator('[data-cell="h10vA"]');
+  await expect(tenVsAce).toHaveAttribute('data-count', '+3');
+  await tenVsAce.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.rules li span')).toHaveText(['At +3 or more, double']);
+  await dialog.getByRole('button', { name: /^Change rule/ }).click();
+  await dialog.getByRole('combobox', { name: 'Count' }).selectOption('4');
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.');
+  await lightToo(page, 'the cell picker with the soft 17 refusal');
+  expect(await dialog.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => e.clientWidth && e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX !== 'visible' && !e.matches('select, .sr-only')).map((e) => e.className))).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  for (const name of ['Save rule', 'Cancel rule']) expect((await dialog.getByRole('button', { name }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await dialog.getByRole('combobox', { name: 'Count' }).selectOption('5');
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(dialog.locator('.rules li span')).toHaveText(['At +5 or more, double']);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await form.getByRole('button', { name: 'Save' }).click();
+  await expect.poll(() => api.strategyPuts.length).toBe(1);
+  const saved = api.strategyPuts[0].body.countRules.split(',').filter((r) => r.startsWith('h10vA'));
+  expect(saved).toEqual(['h10vAg5D']);
+});
+
 test('the simulator runs a preset beside basic strategy at a flat bet on the same shoes (#252)', async ({ page }) => {
   await sit(page);
   await analytics(page, 'Simulator');

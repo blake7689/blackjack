@@ -48,9 +48,13 @@ export function noRoom(countRules, cell) {
 }
 
 // Why `next` can't be added (`old` null) or take `old`'s place, in words; null when it can.
-export function ruleProblem(countRules, old, next) {
+export function ruleProblem(countRules, old, next, settings) {
   const rule = parseRule(next);
-  const taken = listRules(countRules).some((r) => ruleText(r) !== old && r.cell === rule.cell && r.index === rule.index && !r.below === !rule.below);
+  // stored as the standard rule, it would be read back as this table's figure, not the count picked
+  if (rulesFor(next, settings).standard[0]?.stored) return "That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.";
+  // both as stored and as shown at this table
+  const taken = [...listRules(countRules), ...rulesFor(countRules, settings).standard]
+    .some((r) => (r.stored ?? ruleText(r)) !== old && r.cell === rule.cell && r.index === rule.index && !r.below === !rule.below);
   if (taken) return "There is already a rule for that count.";
   return old === null ? noRoom(countRules, rule.cell) : null;
 }
@@ -111,7 +115,7 @@ export function countRulesAt(cell, code, deviations, settings, countRules, chart
   const { otherwise, total, cells } = acting(cell, code, settings);
   // nor is a "surrender else split" pair while it surrenders: the player's rules for its total (which beat a surrender) apply then
   const ownCells = total && surrenders && code === "q" ? [cell, total] : cells;
-  const { own, standard } = rulesFor(countRules);
+  const { own, standard } = rulesFor(countRules, settings);
   const usable = (rule) => !unusedRule(rule, cell, settings, chart);
   const under = (index) => ({ mark: `<${index}`, when: `under count ${signedCount(index)}` });
   const from = (index) => ({ mark: `${index < 0 ? "" : "+"}${index}`, when: `at count ${signedCount(index)} or more` });

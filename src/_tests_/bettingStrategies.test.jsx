@@ -1,7 +1,7 @@
 // Betting strategies and own count rules on the pages (#252 group 5), end to end in jsdom: the real GameProvider, StrategyProvider, api.js,
 // /stats and Settings; only fetch (and the simulator's Worker) is fake.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { render, screen, fireEvent, act, within, cleanup } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
 import Settings from "../pages/Settings";
 import Stats from "../pages/Stats/Stats";
@@ -751,5 +751,108 @@ describe("the simulator", () => {
     expect(figs().some((row) => row[0] === "Average bet")).toBe(false);
     fireEvent.change(simField("Betting strategy"), { target: { value: "count" } });
     expect(screen.getByText(/rising with the true count/)).toBeTruthy();
+  });
+});
+
+// #256: where the dealer hits soft 17 four standard figures differ from the stored ones; the picker shows the table's and writes the stored text.
+describe("count rules at a table where the dealer hits soft 17", () => {
+  const REFUSED = "That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.";
+  const h17 = (patch, settings) => editing(patch, { dealerHitsSoft17: true, surrender: "late", ...settings });
+  const list = STANDARD_RULES.split(",");
+  // [cell, row as shown, the form's count, applies, move, the text it is stored as]
+  const FOUR = [
+    ["h10vA", "At +3 or more, double", "3", "false", "double", "h10vAg4D"],
+    ["h11vA", "Under -1, hit", "-1", "true", "hit", "h11vAg1D"],
+    ["h15vA", "At -1 or more, surrender", "-1", "false", "surrender", "h15vAg1R"],
+    ["h12v6", "Under -3, hit", "-3", "true", "hit", "h12v6b-1H"],
+  ];
+  const change = () => within(dialog()).getByRole("button", { name: /^Change rule/ });
+  const remove = () => within(dialog()).getByRole("button", { name: /^Remove rule/ });
+  const click = async (element) => { fireEvent.click(element); await flush(); };
+  const value = (label) => within(form()).getByLabelText(label).value;
+
+  it.each(FOUR)("%s: Change then Save rule with no edit writes nothing", async (id, row, count, applies, action) => {
+    await h17();
+    openCell(id);
+    expect(rows().map((r) => r.replace(/ when you can't surrender$/, ""))).toEqual([row]);
+    await click(change());
+    expect([value("Count"), value("Applies"), value("Move")]).toEqual([count, applies, action]);
+    await inDialog("Save rule");
+    expect([form(), within(dialog()).queryByRole("alert")]).toEqual([null, null]);
+    expect(document.activeElement).toBe(change());
+    await inDialog("Cancel"); // still "Cancel", not "Done": nothing changed
+    await saveStrategy();
+    expect(strategyPuts()).toEqual([]);
+  });
+
+  it.each(FOUR)("%s: Change leaves one rule, in the stored one's place", async (id, _, __, applies, ___, stored) => {
+    await h17();
+    openCell(id);
+    await click(change());
+    set("Count", 6);
+    await inDialog("Save rule");
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toContain(applies === "true" ? "Under +6" : "At +6 or more");
+    await inDialog("Done");
+    await saveStrategy();
+    const saved = strategyPuts()[0].countRules.split(",");
+    expect(saved).toHaveLength(list.length);
+    expect(saved.filter((r) => r.startsWith(id))).toHaveLength(1);
+    expect(saved[list.indexOf(stored)].startsWith(id)).toBe(true);
+    expect(saved).not.toContain(stored);
+  });
+
+  it.each(FOUR)("%s: Remove leaves none", async (id, _, __, ___, ____, stored) => {
+    await h17();
+    openCell(id);
+    await click(remove());
+    expect(rows()).toEqual([]);
+    expect(within(dialog()).getByText("No count rule of its own.")).toBeTruthy();
+    await inDialog("Done");
+    expect(cell(id).dataset.count).toBeUndefined();
+    await saveStrategy();
+    expect(strategyPuts()[0].countRules).toBe(list.filter((r) => r !== stored).join(","));
+  });
+
+  it("refuses the stands-on-17 figure and takes another count", async () => {
+    await h17();
+    openCell("h10vA");
+    await click(change());
+    set("Count", 4);
+    await inDialog("Save rule");
+    expect(within(dialog()).getByRole("alert").textContent).toBe(REFUSED);
+    set("Count", 5);
+    await inDialog("Save rule");
+    expect(rows()).toEqual(["At +5 or more, double"]);
+  });
+
+  it("marks all four cells with the table's figures, and leaves moved and own ones as written", async () => {
+    await h17();
+    expect(["h10vA", "h11vA", "h15vA", "h12v6"].map((id) => cell(id).dataset.count)).toEqual(["+3", "<-1", "<-1", "<-3"]);
+    cleanup();
+    await h17({ countRules: "h10vAg6D,h12v6b2H,h11vAg2S" });
+    openCell("h10vA");
+    expect(rows()).toEqual(["At +6 or more, double"]);
+    await click(change());
+    await inDialog("Save rule");
+    await inDialog("Cancel");
+    openCell("h12v6");
+    expect(rows()).toEqual(["Under +2, hit"]);
+    await inDialog("Cancel");
+    openCell("h11vA");
+    expect(rows()).toEqual(["At +2 or more, stand"]);
+    await inDialog("Cancel");
+    await saveStrategy();
+    expect(strategyPuts()).toEqual([]);
+  });
+
+  it("says why the 10 and 11 v A figures are not used with no hole card and every bet lost", async () => {
+    await h17({}, { dealerHoleBehaviour: "drawAfter", noHoleCardLoss: "all" });
+    for (const [id, row] of [["h11vA", "Under -1, hit"], ["h10vA", "At +3 or more, double"]]) {
+      expect(cell(id).dataset.count, id).toBeUndefined();
+      openCell(id);
+      expect(rows(), id).toEqual([`${row}Not used: this standard figure doesn't hold under your table's rules.`]);
+      await inDialog("Cancel");
+    }
   });
 });
