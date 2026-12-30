@@ -43,9 +43,14 @@ export async function updateProfile({ userName, email, firstName, lastName, curr
 
 // The API revokes the token on a password change (#171), so sign in again at once with the new password and keep the
 // new token, holding every other request meanwhile. The password is only in this call's arguments. Resolves true when
-// that sign-in failed (the token is cleared; the caller signs out).
+// that sign-in failed (the token is cleared; the caller signs out). When the change's own answer was lost it may have been made all the same (#238):
+// the sign-in then tells, and if it fails too the change's error stands and the session is left as it was.
 export const changePassword = (currentPassword, newPassword, userName) => swapToken(async () => {
-  await apiPut("/player/me/password", { currentPassword, newPassword }, true, COLD_START_TIMEOUT_MS);
+  let lost;
+  await apiPut("/player/me/password", { currentPassword, newPassword }, true, COLD_START_TIMEOUT_MS).catch((err) => {
+    if (err.status < 500) throw err;
+    lost = err;
+  });
   if (!getToken()) return false; // signed out while the change was in flight: stay signed out
   try {
     const { accessToken } = await apiPost("/auth/login", { usernameOrEmail: userName, password: newPassword }, COLD_START_TIMEOUT_MS, true);
@@ -53,6 +58,7 @@ export const changePassword = (currentPassword, newPassword, userName) => swapTo
     return false;
   } catch {
     if (!getToken()) return false;
+    if (lost) throw lost;
     clearToken();
     return true;
   }

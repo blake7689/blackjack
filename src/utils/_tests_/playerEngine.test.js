@@ -190,6 +190,24 @@ describe("changePassword signs in again (#171)", () => {
     expect(getToken()).toBeNull();
   });
 
+  describe("when the change's own answer is lost, the new password tells whether it was made (#238)", () => {
+    const lost = [["no answer", () => Promise.reject(new TypeError("Failed to fetch"))], ["a gateway's 502", async () => respond({}, 502)]];
+
+    it.each(lost)("%s, and it was made: signed in again, as after any change", async (_, answer) => {
+      setToken("tok-old");
+      fetchMock.mockImplementationOnce(answer).mockResolvedValueOnce(respond({ accessToken: "tok-new" }));
+      expect(await changePassword("old-pass", "new-pass1", "tester")).toBe(false);
+      expect(getToken()).toBe("tok-new");
+    });
+
+    it.each(lost)("%s, and it was not: says so and stays signed in", async (_, answer) => {
+      setToken("tok-old");
+      fetchMock.mockImplementationOnce(answer).mockResolvedValueOnce(respond({ message: "Invalid username/email or password." }, 401));
+      await expect(changePassword("old-pass", "new-pass1", "tester")).rejects.toThrow("No response from server");
+      expect(getToken()).toBe("tok-old");
+    });
+  });
+
   it("a refused password change throws, keeps the old token, and releases the gate", async () => {
     setToken("tok-old");
     fetchMock.mockResolvedValueOnce(respond({ message: "Incorrect password." }, 400));
