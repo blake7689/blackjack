@@ -323,7 +323,7 @@ describe("running", () => {
     await view();
     await click("Run");
     break_(worker());
-    expect(alerts()).toEqual(["The simulation couldn't run."]);
+    expect(alerts()).toEqual(["The simulation couldn't run. Reload the page and try again."]);
     expect(worker().terminated).toBe(true);
     expect(document.querySelector("progress")).toBeNull();
     await run();
@@ -335,7 +335,7 @@ describe("running", () => {
     vi.stubGlobal("Worker", class { constructor() { throw new Error("blocked"); } });
     await view();
     await click("Run");
-    expect(alerts()).toEqual(["The simulation couldn't run."]);
+    expect(alerts()).toEqual(["The simulation couldn't run. Reload the page and try again."]);
     expect(button("Run").getAttribute("aria-disabled")).toBeNull();
   });
 
