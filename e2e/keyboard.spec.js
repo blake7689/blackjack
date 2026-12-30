@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, VEGAS } from './fixtures';
 
 // Keyboard-only play (#85, DESIGN section 8). Seeds as in smoke.spec.js.
 // Seed 183: king of diamonds + 4 of clubs (14) against a 6 of clubs; Hit draws the 5 of hearts (19), Stand, the dealer draws to 19 (a push).
@@ -80,4 +80,84 @@ test('I takes the insurance from the keyboard (#85)', async ({ page }) => {
   await page.keyboard.press('i');
   await expect(page.getByRole('button', { name: 'Hit', exact: true })).toBeFocused({ timeout: 15_000 });
   await expect.poll(() => api.bets.map((b) => b.amount)).toEqual([10, 5]); // the insurance is a second stake
+});
+
+// Q4 (#238). Next hand and Clear were one button to React, so the focus stayed on it and the next Enter cleared the bet.
+async function toNextHand(page, settings) {
+  const api = await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, ...settings } });
+  await seedRandom(page, 183);
+  await login(page);
+  for (const k of ['3', '3', 'Enter']) await page.keyboard.press(k);
+  await expect(page.getByRole('button', { name: 'Hit', exact: true })).toBeEnabled({ timeout: 15_000 });
+  await page.keyboard.press('s');
+  await expect(page.getByRole('button', { name: 'Next hand', exact: true })).toBeFocused({ timeout: 30_000 });
+  return api;
+}
+
+test('Enter on Next hand, then Enter: the kept bet is dealt, not cleared (#238)', async ({ page }) => {
+  const api = await toNextHand(page, { resetInitialBet: true });
+  const deal = page.getByRole('button', { name: 'Deal', exact: true });
+  await page.keyboard.press('Enter');
+  await expect(deal).toBeFocused();
+  await expect(deal).toBeEnabled();
+  await expect(page.getByRole('button', { name: /^Bet spot 1, \$10/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => api.bets.map((b) => b.amount)).toEqual([10, 10]);
+});
+
+test('with no kept bet Enter does nothing after Next hand, and "3 3 Enter" bets and deals (#238)', async ({ page }) => {
+  const api = await toNextHand(page, {});
+  const deal = page.getByRole('button', { name: 'Deal', exact: true });
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Place your bets', { exact: true })).toBeVisible();
+  await expect(deal).toBeFocused();
+  await expect(deal).toBeDisabled();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Place your bets', { exact: true })).toBeVisible();
+  for (const k of ['3', '3', 'Enter']) await page.keyboard.press(k);
+  await expect.poll(() => api.bets.map((b) => b.amount)).toEqual([10, 10]);
+});
+
+test('a held Enter on Next hand is one press: it does not deal the kept bet (#238)', async ({ page }) => {
+  const api = await toNextHand(page, { resetInitialBet: true });
+  const deal = page.getByRole('button', { name: 'Deal', exact: true });
+  await page.keyboard.down('Enter');
+  await expect(deal).toBeEnabled();
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Enter'); // a repeat, as a held key sends
+  await expect(deal).toBeFocused();
+  await expect(page.getByText('Tap Deal', { exact: true })).toBeVisible();
+  expect(api.bets).toHaveLength(1);
+  await page.keyboard.up('Enter');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => api.bets.length).toBe(2);
+});
+
+test('two rounds of three spots with Enter: the second round starts from Deal, and its results are held from an early Enter too (#238)', async ({ page }) => {
+  const api = await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, resetInitialBet: true, handSpots: 3, insurance: false, surrender: 'none' } });
+  await seedRandom(page, 183);
+  await login(page);
+  const key = (name) => page.getByRole('button', { name, exact: true });
+  await page.keyboard.press('3');
+  for (const n of [1, 2, 3]) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();
+  await key('Deal').focus();
+  for (const round of [1, 2]) {
+    await expect(key('Deal')).toBeFocused();
+    await expect(key('Deal')).toBeEnabled();
+    await page.keyboard.press('Enter');
+    const live = key('Stand').and(page.locator(':not([aria-disabled])'));
+    for (let i = 0; i < 4; i++) {
+      await expect(live.or(key('Next hand'))).toBeVisible({ timeout: 25_000 });
+      if (await key('Next hand').count()) break;
+      await page.keyboard.press('s');
+    }
+    await expect(key('Next hand')).toBeFocused();
+    await page.keyboard.press('Enter'); // too early: the results are held for 2 s
+    await expect(key('Next hand')).toBeDisabled();
+    await expect.poll(() => api.settles.length).toBe(round);
+    await expect(key('Next hand')).toBeEnabled();
+    await page.keyboard.press('Enter');
+  }
+  await expect(key('Deal')).toBeFocused();
+  await expect(page.getByRole('button', { name: /^Bet spot 3, \$10/ })).toBeVisible();
+  expect(api.bets.map((b) => b.amount)).toEqual(Array(6).fill(10));
 });
