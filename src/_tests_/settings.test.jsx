@@ -155,7 +155,23 @@ describe("Settings: the page", () => {
       expect(last().options).toEqual({ block: "start", behavior: "auto" });
     });
 
-    it("a tap on a header (opening or closing) never scrolls the page", () => {
+    it("a tap that leaves the opened section above the page's head scrolls it back; closing one never scrolls (Q3, #238)", () => {
+      open();
+      show("Table rules");
+      document.querySelector(".s-head").getBoundingClientRect = () => ({ bottom: 51 });
+      let top = 50;
+      document.getElementById("sec-play").getBoundingClientRect = () => ({ top });
+      fireEvent.click(sectionButton("Gameplay"));
+      expect(scrolls).toHaveLength(1);
+      expect(last().el.id).toBe("sec-play");
+      expect(last().options).toEqual({ block: "start", behavior: "auto" });
+      fireEvent.click(sectionButton("Gameplay"));
+      top = 51; // just clear of it
+      fireEvent.click(sectionButton("Gameplay"));
+      expect(scrolls).toHaveLength(1);
+    });
+
+    it("a tap on a header (opening or closing) never scrolls the page while the section is on screen", () => {
       open();
       fireEvent.click(sectionButton("Account"));
       expect(expanded()).toEqual(["Account"]);

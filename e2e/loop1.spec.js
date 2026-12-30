@@ -113,6 +113,25 @@ test('Settings: the column is 680 px with its gutters, a section header is 75 px
   expect(await inView('#sec-account-h')).toBe(true);
 });
 
+test('Settings: opening a section below a long open one leaves its header on screen; one that is on screen does not move (Q3, #238)', async ({ page }) => {
+  await stubApi(page);
+  await page.addInitScript(() => sessionStorage.setItem('bj.token', 'e2e-token'));
+  await page.goto('/settings#rules');
+  const play = page.locator('#sec-play-h');
+  await play.click(); // from the foot of Table rules, which closes above it
+  await expect(play).toHaveAttribute('aria-expanded', 'true');
+  const barEnd = await page.locator('.s-head').evaluate((el) => el.getBoundingClientRect().bottom);
+  const top = async (id) => (await page.locator(id).boundingBox()).y;
+  await expect.poll(() => top('#sec-play')).toBeGreaterThanOrEqual(barEnd);
+  expect(await top('#sec-play')).toBeLessThan(barEnd + 30);
+
+  const scrolled = () => page.locator('.settings-screen').evaluate((el) => el.scrollTop);
+  await page.locator('.settings-screen').evaluate((el) => { el.scrollTop = 0; });
+  await page.locator('#sec-rules-h').click();
+  await expect(page.locator('#sec-rules-h')).toHaveAttribute('aria-expanded', 'true');
+  expect(await scrolled()).toBe(0);
+});
+
 test('a refused opening bet voids the round; its cards are not put back, so the next deal draws different ones (L1-27, by design)', async ({ page }) => {
   await stubApi(page);
   await seedRandom(page, 183);
