@@ -10,6 +10,8 @@
 .tile { container-type: inline-size; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--surf); }
 .tile dt { font-size: 12px; color: var(--tx-3); }
 .tile dd { margin: 2px 0 0; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; }
+.tile small { display: block; font-size: 12px; font-weight: 400; color: var(--tx-3); }
+.tile.wide { grid-column: 1 / -1; }
 
 .net { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 .tile .net { white-space: normal; font-size: clamp(16px, 18cqi, 22px); } /* shrinks, then wraps, inside a narrow tile; History's stay on one line */

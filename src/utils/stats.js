@@ -14,9 +14,13 @@ export function rangeStart(range, now = Date.now()) {
 }
 
 // With unlimited splits a round can pass the 12 hands the history stores: it settles, but has no row here (the client cannot tell which).
-export const NOT_KEPT = "Rounds of more than 12 hands are not kept.";
+export const NOT_KEPT = "History is kept for 365 days. A single round split into more than 12 hands is not recorded.";
 export const netOf = (round) => cents(round.payout - round.stake);
-export const percent = (part, whole) => Math.floor((100 * part) / whole);
+// To the nearest whole, but never 0% or 100% unless it is exactly that (1 miss in 500 is not 100% accuracy).
+export const percent = (part, whole) => {
+  const n = Math.round((100 * part) / whole);
+  return part > 0 && part < whole ? Math.min(99, Math.max(1, n)) : n;
+};
 
 export const timeLabel = (iso) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 // A day of `daily` is a UTC date: shown as that date wherever the player is.
@@ -58,6 +62,19 @@ export const RESULT_TAGS = new Map([
   [HandResult.WIN, ["win", "Win"]], [HandResult.LOSE, ["lose", "Lose"]], [HandResult.PUSH, ["push", "Push"]],
   [HandResult.SURRENDER, ["surrender", "Surrender"]], ["refused", ["refused", "Refused"]],
 ]);
+
+// The dealer up cards with the best and the worst return (net per money bet against them; 11 = ace), every tied card named; null with none on
+// record. `covered`: the rounds that have a card.
+export function dealerCards(rows) {
+  const cards = list(rows).filter((d) => d.stake > 0).map((d) => ({ ...d, rate: d.net / d.stake }));
+  if (!cards.length) return null;
+  const at = (rate) => {
+    const tied = cards.filter((c) => c.rate === rate);
+    return { rate, ups: tied.map((c) => c.up), rounds: tied.reduce((sum, c) => sum + c.rounds, 0) };
+  };
+  const rates = cards.map((c) => c.rate);
+  return { best: at(Math.max(...rates)), worst: at(Math.min(...rates)), covered: cards.reduce((sum, c) => sum + c.rounds, 0) };
+}
 
 // action -> [the move, what the player did]
 const MOVES = new Map([

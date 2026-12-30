@@ -18,6 +18,16 @@ export function startWorker() {
   return worker;
 }
 
+// The table's asks (GameProvider): every answer to a request reaches `onAnswer`, however late (Split comes last, after newer asks too).
+export function askWorker(request, onAnswer) {
+  if (!startWorker()) return;
+  const id = ++lastId;
+  waiting.set(id, onAnswer);
+  // The worker never says which answer is its last, so only the newest few are kept waiting: far more than can be unanswered at once.
+  if (waiting.size > 20) waiting.delete(waiting.keys().next().value);
+  worker.postMessage({ ...JSON.parse(request), id });
+}
+
 // `request`: a job as JSON, or null. Returns what the worker has answered to exactly this request (merged: Split arrives after the rest),
 // else null, so a late answer to an earlier decision is never shown.
 export function useAnalysis(request) {

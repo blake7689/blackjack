@@ -3,10 +3,11 @@
 import { handActions, insuranceStake, spotHands } from "../blackjackLogic";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
+import { money } from "../money";
 import { composition } from "./odds";
 
 // The dock's keys, in the dock's order, with its labels.
-const TURN = [["double", "Double"], ["split", "Split"], ["surrender", "Surrender"], ["triple", "Triple"], ["stand", "Stay"], ["hit", "Hit"]];
+const TURN = [["double", "Double"], ["split", "Split"], ["surrender", "Surrender"], ["triple", "Triple"], ["stand", "Stand"], ["hit", "Hit"]];
 
 const onTurn = ({ phase, hands, selectedHandIndex }) => {
   const hand = hands[selectedHandIndex];
@@ -25,47 +26,71 @@ export function oddsRequest(state) {
   return JSON.stringify({ type: turn ? "hand" : "offers", hand: { cards: cards.map(({ rank, value }) => ({ rank, value })), isSplit, baseStake }, ...job });
 }
 
-// +12¢, −16¢, 0¢: cents per $1.
-export function centsText(ev) {
-  const cents = Math.round(ev * 100);
-  return `${cents > 0 ? "+" : cents < 0 ? "−" : ""}${Math.abs(cents)}¢`;
-}
+// Figures that read the same to the cent per $1 count as equal (#250).
+const same = (a, b) => Math.round(a * 100) === Math.round(b * 100);
+export const percent = (p) => `${Math.round(p * 100)}%`;
 
+// One figure: `text` is what shows, `after` what only a screen reader adds to it, `unit` a word that shows where there is room (Dock.css).
 // `approx`: the Split figure ignores resplits, so it reads low; components/FigureText marks it.
-const figure = (move, label, ev, best) => ({ move, label, text: centsText(ev), tone: ev >= 0.005 ? "up" : ev <= -0.005 ? "down" : "", best, ...(move === "split" && { approx: true }) });
-// Best against the other choice: worth more, or the two figures read the same (#250).
-const versus = (mine, other) => mine > other || centsText(mine) === centsText(other);
+const chance = (move, label, p, best, after = " to win") => ({ move, label, text: percent(p), after, best, ...(move === "split" && { approx: true }) });
+// Surrender shows what it gives back, not a chance.
+const kept = (bet, best) => ({ move: "surrender", label: "Surrender", text: money(insuranceStake(bet)), unit: " back", best });
 
-// { bust, list: [{ move, label, text, tone, best, approx? }] } for the legal moves that have an answer, or null while the player can't act.
-export function oddsView(state, { credits, busy }, answer) {
-  const { phase, hands, dealer, offers, selectedHandIndex, settings } = state;
-  if (busy || (!onTurn(state) && phase !== GamePhases.OFFERS)) return null;
-  const bust = answer ? `Dealer busts ${Math.round(answer.dealerBust * 100)}%` : "";
-  if (!answer) return { bust, list: [] };
+// The legal moves on a hand, as [move, label] in the dock's order.
+export function turnMoves({ hands, dealer, selectedHandIndex, settings }, credits) {
   const hand = hands[selectedHandIndex];
   const can = { ...handActions(hand, dealer, spotHands(hands, hand.spot), credits, settings), stand: true };
-  const legal = TURN.filter(([move]) => can[move] && (move !== "triple" || settings.tripleDown));
-  // The best move, known once every legal one is in (Split comes last).
-  const top = legal.every(([move]) => move in answer) ? Math.max(...legal.map(([move]) => answer[move])) : null;
+  return TURN.filter(([move]) => can[move] && (move !== "triple" || settings.tripleDown));
+}
+
+// The legal move with the best average return, null until every legal one has its answer (Split comes last).
+export const bestMove = (moves, answer) => (moves.every(([move]) => answer[move] !== undefined)
+  ? moves.reduce((top, [move]) => (top === null || answer[move] > answer[top] ? move : top), null) : null);
+
+// Playing on instead of surrendering early: a dealer blackjack takes the bet, else the best move after the peek. null until that is known.
+export function playOn(state, credits, answer) {
+  const move = bestMove(turnMoves(state, credits), answer);
+  if (move === null) return null;
+  return { move, ev: (1 - answer.natural) * answer[move] - answer.natural, win: (1 - answer.natural) * answer.win[move] };
+}
+
+// { bust, list: [{ move, label, text, after, unit?, best, approx? }] } for the legal moves that have an answer, or null while the player
+// can't act. `best` marks the best average return, and only with Coach off: Coach marks its own suggestion (#252).
+export function oddsView(state, { credits, busy }, answer) {
+  const { phase, hands, offers, selectedHandIndex, settings } = state;
+  if (busy || (!onTurn(state) && phase !== GamePhases.OFFERS)) return null;
+  if (answer?.dealerBust === undefined) return { bust: "", list: [] };
+  const bust = `Dealer busts ${percent(answer.dealerBust)}`;
+  const hand = hands[selectedHandIndex];
+  const mark = (best) => settings.strategyHelp !== "coach" && best;
   if (phase === GamePhases.OFFERS) {
     const list = [];
-    // "decline" is what No thanks is worth, against what the offer is compared with; the better of the two is marked, both if they read the same.
-    // Insurance is a side bet: worth taking above 0, and declining it is worth 0. Even money: above what the blackjack is worth played on.
+    // Against what the offer is compared with, the better of the two is marked, both if they read the same. Insurance is a side bet: worth
+    // taking above 0. Even money: above what the blackjack is worth played on.
     const insured = offers.insurance && credits >= insuranceStake(hand.bet);
-    if (insured) list.push(figure("insurance", "Insurance", answer.insurance, offers.surrender ? answer.insurance > 0 : versus(answer.insurance, 0)));
+    if (insured) {
+      const worth = offers.surrender ? answer.insurance > 0 : answer.insurance > 0 || same(answer.insurance, 0);
+      list.push(chance("insurance", "Insurance", answer.win.insurance, mark(worth), " chance of dealer blackjack"));
+    }
     if (offers.evenMoney) {
-      const { evenMoney, declineEvenMoney } = answer;
-      list.push(figure("evenMoney", "Even money", evenMoney, versus(evenMoney, declineEvenMoney)), figure("decline", "No thanks", declineEvenMoney, versus(declineEvenMoney, evenMoney)));
+      const { evenMoney, declineEvenMoney, win } = answer;
+      list.push(chance("evenMoney", "Even money", win.evenMoney, mark(evenMoney > declineEvenMoney || same(evenMoney, declineEvenMoney))),
+        chance("decline", "No thanks", win.declineEvenMoney, mark(declineEvenMoney > evenMoney || same(declineEvenMoney, evenMoney))));
     } else if (offers.surrender) {
-      // Surrender gives back half for certain. Playing on: a dealer blackjack takes the bet, else the best move after the peek.
-      const on = top === null ? null : (1 - answer.natural) * top - answer.natural;
-      list.push(figure("surrender", "Surrender", -0.5, on !== null && versus(-0.5, on)));
+      // Surrender gives back half for certain.
+      const on = playOn(state, credits, answer);
+      list.push(kept(hand.bet, mark(on !== null && (-0.5 > on.ev || same(-0.5, on.ev)))));
       // beside insurance, No thanks alone would read as what refusing insurance is worth
       // built from the approximate Split value when that is the best move, so it reads as approximate too
-      const approx = legal.some(([move]) => move === "split" && answer.split === top);
-      if (on !== null) list.push({ ...figure("decline", offers.insurance ? "Play on" : "No thanks", on, versus(on, -0.5)), ...(approx && { approx }) });
-    } else if (insured) list.push(figure("decline", "No thanks", 0, versus(0, answer.insurance)));
+      if (on !== null) list.push({ ...chance("decline", offers.insurance ? "Play on" : "No thanks", on.win, mark(on.ev > -0.5 || same(on.ev, -0.5))), ...(on.move === "split" && { approx: true }) });
+    }
     return { bust, list };
   }
-  return { bust, list: legal.filter(([move]) => move in answer).map(([move, label]) => figure(move, label, answer[move], top !== null && centsText(answer[move]) === centsText(top))) };
+  const legal = turnMoves(state, credits);
+  const top = bestMove(legal, answer);
+  const list = legal.filter(([move]) => answer[move] !== undefined).map(([move, label]) => {
+    const best = mark(top !== null && same(answer[move], answer[top]));
+    return move === "surrender" ? kept(hand.bet, best) : chance(move, label, answer.win[move], best);
+  });
+  return { bust, list };
 }

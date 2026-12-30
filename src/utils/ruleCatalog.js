@@ -24,7 +24,7 @@ export const ADVANCED_TITLE = "Advanced";
 // A signed-in change made before the saved settings have loaded (#196): the retry will replace it.
 export const UNLOADED_SAVE = "Your saved settings haven't loaded, so this wasn't saved. It applies here until they load.";
 
-export const EDGE_NOTE = "House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.";
+export const EDGE_NOTE = "House edge is an estimate for a player who uses basic strategy and declines insurance. A plus sign is worse for you. Insurance, House variations and Advanced options are not counted.";
 
 // A change of dealer mode also moves blackjackPaysImmediately to the new mode's preset pairing (true with a peek, false without a hole
 // card or with no peek), but only while it still holds the pairing of the current mode: a value the player set on purpose stays.
@@ -42,46 +42,46 @@ const ON_OFF = [{ value: true, label: "On" }, { value: false, label: "Off" }];
 const surrenderText = { none: "No surrender", late: "Late surrender", early: "Early surrender", earlyNoAce: "Early surrender (not against an ace)" };
 
 export const RULE_CATALOG = [
-  { key: "deckCount", group: "Shoe", label: () => "Deck size", input: "range", range: SETTING_RANGES.deckCount, hint: "Decks in the shoe",
+  { key: "deckCount", group: "Shoe", label: () => "Deck size", input: "range", range: SETTING_RANGES.deckCount, hint: "Number of decks in the shoe",
     choices: [1, 2, 4, 6, 8].map((n) => ({ value: n, label: String(n) })), extraLabel: (v) => `${v} decks`,
     summary: { line: 1, text: (v) => `${v} deck${v === 1 ? "" : "s"}` } },
   // Off = no end-of-shoe shuffle (the shoe is dealt out, and a mid-round refill plays a short shuffle).
-  { key: "includeCutCard", group: "Shoe", label: () => "Include cut card", input: "checkbox", hint: "Adds cut card to shoe" },
+  { key: "includeCutCard", group: "Shoe", label: () => "Include cut card", input: "checkbox", hint: "Reshuffle early, once a marker is reached" },
   // One choice, in the felt print's words: Peeks and No peek are the two US modes, No second card is the EU mode.
-  { key: "dealerHoleBehaviour", group: "Dealer", label: () => "Dealer's second card", input: "select", hint: "When the dealer checks for blackjack", options: HOLE_OPTIONS,
+  { key: "dealerHoleBehaviour", group: "Dealer", label: () => "Dealer's second card", input: "select", hint: "When the dealer takes and checks the second card", options: HOLE_OPTIONS,
     patch: (v, s) => modePatch(v, s),
     summary: { line: 2, text: (v) => (v === EU ? "Dealt after you play" : v === US_NO_PEEK ? "Dealer doesn't check the hole card" : "Dealer peeks") } },
-  { key: "dealerHitsSoft17", group: "Dealer", label: () => "Soft 17", input: "checkbox", hint: "Dealer's move on soft 17",
+  { key: "dealerHitsSoft17", group: "Dealer", label: () => "Soft 17", input: "checkbox", hint: "Hit or stand on soft 17, such as ace and 6",
     choices: [{ value: false, label: "Stands" }, { value: true, label: "Hits" }],
     summary: { line: 1, text: (v) => (v ? "Dealer hits soft 17" : "Dealer stands on soft 17") } },
-  { key: "noHoleCardLoss", group: "Dealer", label: () => "If the dealer has blackjack, you lose", input: "select", hint: "Your loss to a dealer blackjack",
+  { key: "noHoleCardLoss", group: "Dealer", label: () => "If the dealer has blackjack, you lose", input: "select", hint: "What a dealer blackjack takes after you add a bet",
     showWhen: (s) => s.dealerHoleBehaviour !== US_PEEK, options: [
       { value: NoHoleCardLoss.ALL, label: "Everything you staked" },
       { value: NoHoleCardLoss.ORIGINAL, label: "Only your first bet" },
     ],
     summary: { line: 2, text: (v) => (v === NoHoleCardLoss.ALL ? "Dealer blackjack takes everything" : "Dealer blackjack takes only your first bet") } },
-  { key: "blackjackPayout", group: "Payouts", label: () => "Blackjack pays", input: "select", hint: "What a natural blackjack pays", options: [
+  { key: "blackjackPayout", group: "Payouts", label: () => "Blackjack pays", input: "select", hint: "What an opening ace and ten-card pays", options: [
       { value: BlackjackPayouts.THREE_TWO, label: "3:2" },
       { value: BlackjackPayouts.SIX_FIVE, label: "6:5" },
     ], summary: { line: 1, text: (v) => v } },
-  { key: "insurance", group: "Payouts", label: () => "Insurance and even money", input: "checkbox", hint: "Side bet against a dealer ace" },
-  { key: "doubleOn", group: "Doubling", label: () => "Double on", input: "select", hint: "Hands you may double", options: [
+  { key: "insurance", group: "Payouts", label: () => "Insurance and even money", input: "checkbox", hint: "Offered when the dealer shows an ace" },
+  { key: "doubleOn", group: "Doubling", label: () => "Double on", input: "select", hint: "Which two-card hands you may double", options: [
       { value: DoubleOn.ANY, label: "Any two cards" },
       { value: DoubleOn.NINE_TO_ELEVEN, label: "Hard 9 to 11" },
       { value: DoubleOn.TEN_TO_ELEVEN, label: "Hard 10 to 11" },
     ], summary: { line: 2, text: (v) => `Double on ${v === DoubleOn.ANY ? "any two cards" : v === DoubleOn.NINE_TO_ELEVEN ? "hard 9 to 11" : "hard 10 to 11"}` } },
-  { key: "doubleAfterSplit", group: "Doubling", label: () => "Double after a split", input: "checkbox", hint: "Double on split hands" },
-  { key: "maxSplitHands", group: "Splitting", label: () => "Max hands after splitting", input: "select", hint: "Max number of times allowed to split a hand",
+  { key: "doubleAfterSplit", group: "Doubling", label: () => "Double after a split", input: "checkbox", hint: "Double a hand made by splitting" },
+  { key: "maxSplitHands", group: "Splitting", label: () => "Max hands after splitting", input: "select", hint: "Most hands one spot can be split into",
     options: [2, 3, 4].map((n) => ({ value: n, label: String(n) })).concat({ value: 0, label: "Unlimited" }),
     summary: { line: 2, text: (v) => (v === 0 ? "Split any number of hands" : `Split up to ${v} hands`) } },
-  { key: "splitDeal", group: "Splitting", label: () => "Deal split hands", input: "select", hint: "Second cards after a split", options: [
+  { key: "splitDeal", group: "Splitting", label: () => "Deal split hands", input: "select", hint: "When split hands get their second card", options: [
       { value: "one", label: "One at a time" },
       { value: "both", label: "Both at once" },
     ] },
-  { key: "resplitAces", group: "Splitting", label: () => "Resplit aces", input: "checkbox", hint: "Split aces again",
+  { key: "resplitAces", group: "Splitting", label: () => "Resplit aces", input: "checkbox", hint: "Split again if a split ace gets an ace",
     showWhen: (s) => s.maxSplitHands !== 2 }, // with two hands there is no second split to make
-  { key: "hitSplitAces", group: "Splitting", label: () => "Hit split aces", input: "checkbox", hint: "Can hit after splitting aces" },
-  { key: "surrender", group: "Surrender", label: () => "Surrender", input: "select", hint: "Give up half your bet", options: [
+  { key: "hitSplitAces", group: "Splitting", label: () => "Hit split aces", input: "checkbox", hint: "Take more cards after splitting aces" },
+  { key: "surrender", group: "Surrender", label: () => "Surrender", input: "select", hint: "Give up a hand and get half your bet back", options: [
       { value: SurrenderOptions.NONE, label: "None" },
       { value: SurrenderOptions.LATE, label: "Late" },
       { value: SurrenderOptions.EARLY, label: "Early" },
@@ -93,43 +93,45 @@ export const RULE_CATALOG = [
 // "Blackjack pays immediately" under a peek (a peek already pays it at once).
 const euOnly = (s) => s.dealerHoleBehaviour === EU;
 export const APP_TOGGLES = [
-  { key: "blackJackOnSplit", section: "variations", label: () => "Blackjack on split", input: "checkbox", hint: "A+ten after a split counts as blackjack" },
-  { key: "tripleDown", section: "variations", label: () => "Triple down", input: "checkbox", hint: "Triple the bet, two cards" },
-  { key: "tripleDrawsOnBust", section: "variations", label: () => "Always draw the second triple card, even on a bust", input: "checkbox", hint: "Second triple card always dealt",
+  { key: "blackJackOnSplit", section: "variations", label: () => "Blackjack on split", input: "checkbox", hint: "Ace and ten after a split pay as blackjack" },
+  { key: "tripleDown", section: "variations", label: () => "Triple down", input: "checkbox", hint: "Where you can double: three bets, two cards" },
+  { key: "tripleDrawsOnBust", section: "variations", label: () => "Always draw the second triple card, even on a bust", input: "checkbox", hint: "Off: a bust on the first card ends it",
     disabledWhen: (s) => !s.tripleDown },
-  { key: "doubleFaceDown", section: "variations", label: () => "Double down card face down", input: "checkbox", hint: "Double card dealt face down" },
-  { key: "dealerDrawsOnPlayerBlackjack", section: "advanced", label: () => "Dealer draws 2nd card on a player blackjack", input: "checkbox", hint: "Dealer draws against your natural",
+  { key: "doubleFaceDown", section: "variations", label: () => "Double down card face down", input: "checkbox", hint: "The double card stays hidden until the end" },
+  { key: "dealerDrawsOnPlayerBlackjack", section: "advanced", label: () => "Dealer draws 2nd card on a player blackjack", input: "checkbox", hint: "Dealer takes a second card against your blackjack",
     showWhen: euOnly },
   // With no dealer card to compare against, a blackjack must pay at once.
-  { key: "blackjackPaysImmediately", section: "advanced", label: () => "Blackjack pays immediately", input: "checkbox", hint: "Natural paid before the dealer",
+  { key: "blackjackPaysImmediately", section: "advanced", label: () => "Blackjack pays immediately", input: "checkbox", hint: "Your blackjack is paid before the dealer plays",
     showWhen: (s) => s.dealerHoleBehaviour !== US_PEEK, forcedOn: (s) => isEU(s) && !s.dealerDrawsOnPlayerBlackjack },
-  { key: "dealerDrawsOnceOn21", section: "advanced", label: () => "Dealer draws only once against a 21", input: "checkbox", hint: "One dealer card against 21", showWhen: euOnly },
-  { key: "dealerDrawsOnPlayerBust", section: "advanced", label: () => "Dealer draws 2nd card after a player bust", input: "checkbox", hint: "Dealer draws after you bust", showWhen: euOnly },
+  { key: "dealerDrawsOnceOn21", section: "advanced", label: () => "Dealer draws only once against a 21", input: "checkbox", hint: "Against your 21 the dealer takes one card only", showWhen: euOnly },
+  { key: "dealerDrawsOnPlayerBust", section: "advanced", label: () => "Dealer draws 2nd card after a player bust", input: "checkbox", hint: "Dealer takes a second card even if you bust", showWhen: euOnly },
 ];
 
 // The settings that are not table rules (Gameplay, Chips, Appearance): their labels, one-line subtitles and hints, by key.
 export const APP_SETTINGS = {
-  playTimeout: { label: "Game speed", hint: "How fast cards move" },
-  handSpots: { label: "Hands per round", hint: "Betting spots on the table" },
-  resetInitialBet: { label: "Rebet automatically", hint: "Same bet each round" },
-  showTotals: { label: "Show hand totals", sub: "Yours and the dealer's", hint: "Hand totals on the table" },
-  showCardCount: { label: "Show the count", sub: "Running and true count", hint: "Hi-Lo card count" },
-  autoDeal: { label: "Auto deal", sub: "Needs Rebet", hint: "Automatically deal each round" },
-  autoDealDelay: { label: "Auto deal delay", hint: "Pause before auto deal" },
-  soundOn: { label: "Sound", hint: "Table sounds" },
-  soundVolume: { label: "Volume", hint: "Sound level" },
-  hapticsOn: { label: "Vibration", hint: "Buzz on key moments" },
-  chipValues: { label: "Chips to show", hint: "Chips in your rack" },
+  playTimeout: { label: "Game speed", hint: "How fast cards are dealt and turns move" },
+  handSpots: { label: "Hands per round", hint: "How many hands you can bet on each round" },
+  resetInitialBet: { label: "Rebet automatically", hint: "Puts your last bet down again each round" },
+  showTotals: { label: "Show hand totals", hint: "Your and the dealer's hand totals" },
+  showCardCount: { label: "Show the count", hint: "Running and true Hi-Lo count, in the top bar" },
+  autoDeal: { label: "Auto deal", sub: "Needs Rebet automatically", hint: "Deals each round for you" },
+  autoDealDelay: { label: "Auto deal delay", hint: "Wait before clearing cards and before each deal" },
+  soundOn: { label: "Sound", sub: "Coming soon", hint: "Table sounds are coming soon" },
+  soundVolume: { label: "Volume", sub: "Coming soon", hint: "Table sounds are coming soon" },
+  hapticsOn: { label: "Vibration", hint: "Buzz when a round is won or lost" },
+  chipValues: { label: "Chips to show", hint: "Which chips are in your rack" },
   feltTheme: { label: "Felt", hint: "Colour of the table cloth" },
-  accent: { label: "Accent", hint: "Colour of keys and highlights" },
-  mode: { label: "Mode", hint: "Dark, light or follow your device" },
-  tableMessages: { label: "Table messages", hint: "What the line on the felt says" },
-  showKeyHints: { label: "Show keyboard shortcuts", sub: "Key hints on the controls", hint: "Shortcut keys on the buttons" },
-  currency: { label: "Currency", hint: "Symbol on every amount (play money)" },
-  strategyHelp: { label: "Strategy help", hint: "Coach shows the move first; Check flags misses" },
-  strategyId: { label: "Strategy", hint: "What tips and grading follow" },
-  // a getter: the currency symbol is the one in use when the hint is drawn
-  showOdds: { label: "Show odds", get hint() { return `Expected return of each move, in ¢ per ${money(1)} bet`; } },
+  accent: { label: "Accent", hint: "Colour of buttons and highlights" },
+  mode: { label: "Mode", hint: "Dark, light or your device's setting" },
+  tableMessages: { label: "Table messages", hint: "What the message line on the table shows" },
+  showKeyHints: { label: "Show keyboard shortcuts", sub: "Key hints on the controls", hint: "Shortcut keys shown on the buttons" },
+  currency: { label: "Currency", hint: "Changes the symbol only. It's all play money" },
+  strategyHelp: { label: "Strategy help", hint: "Help choosing your moves" },
+  strategyId: { label: "Strategy", hint: "The chart that tips and grading follow" },
+  bettingId: { label: "Betting strategy", hint: "Sets the suggested bet. You place the chips" },
+  suggestBets: { label: "Bet suggestions", hint: "Coach suggests a bet before the deal" },
+  showOdds: { label: "Show odds", hint: "Each move's chance of winning" },
+  moveHint: { label: "Suggested move", hint: "How Coach marks the suggested move" },
 };
 
 // The choices of the list settings above (label, and for Table messages a line of what it does): Settings' radio groups read them.
@@ -138,7 +140,64 @@ export const TABLE_MESSAGES = [
   { value: "hints", label: "Hints", hint: "Prompts after a few idle seconds, plus results and notices" },
   { value: "results", label: "Celebrations only", hint: "Only results and notices" },
 ];
-export const STRATEGY_HELP = [{ value: "off", label: "Off" }, { value: "coach", label: "Coach" }, { value: "check", label: "Check" }];
+// "check" is the stored value of Post Round Tips. A choice's `hint` is the line shown under the control while it is chosen (#252).
+export const STRATEGY_HELP = [
+  { value: "off", label: "Off", hint: "No tips." },
+  { value: "coach", label: "Coach", hint: "Shows the best move before you play, and a tip after each round." },
+  { value: "check", label: "Post Round Tips", hint: "Quiet while you play, then a tip after each round." },
+];
+export const MOVE_HINTS = [
+  { value: "underline", label: "Underline", hint: "A thin line under the button." },
+  { value: "tipbar", label: "Tip bar only", hint: "Nothing on the buttons; the tip bar says it." },
+];
+export const MOVE_HINTS_OFF = "Only with Coach, which shows the move before you play."; // the line under it with any other Strategy help
+export const oddsNote = (on) => (on ? "Each move shows your chance of winning. A push (tie) is not a win. Split is per hand." : "No figures on the moves.");
+const STRATEGY_NOTES = {
+  basic: "Always plays the same hand the same way.",
+  "basic-dev": "Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more.",
+};
+// Basic + deviations' own bets count only while the betting strategy is its own (`matching`).
+const RAMP_NOTE = " With Coach on, it also suggests bigger bets as the count rises.";
+// A strategy that is not built in is the player's own chart. `suggest` is the Bet suggestions switch: off, no bet is claimed.
+export const strategyNote = ({ id, deviations, countRules }, matching = true, suggest = true) => {
+  if (STRATEGY_NOTES[id]) return `${STRATEGY_NOTES[id]}${id === "basic-dev" && matching && suggest ? RAMP_NOTE : ""}`;
+  const counts = countRules == null ? " It also makes the count plays, but squares you changed keep your move."
+    : countRules && " It also follows your count rules, but the standard ones skip squares you changed."; // "" = none
+  return `Your own chart.${deviations ? counts : ""}`;
+};
+
+// Betting strategies (#252). The presets' figures are those of strategy/betting.js PRESETS (change them together); amounts show in the chosen currency.
+export const HOUSE_EDGE_NOTE = "Win and loss systems, such as Martingale, don't change the house edge. They change how much you bet, not your chances. A win or a loss is the whole round's total; a push changes nothing.";
+const PRESET_NOTES = {
+  flat: () => `${money(25)} every round.`,
+  count: () => `${money(25)}, rising with the true count: ${money(50)} at +3, ${money(100)} at +4, ${money(200)} at +5 or more.`,
+  martingale: () => `${money(25)}, doubled after each loss up to ${money(800)}; a win goes back to ${money(25)}. After six losses in a row it starts again at ${money(25)} without winning them back. If your balance can't cover a bet, it is smaller.`,
+  paroli: () => `${money(25)}, doubled after each win: ${money(25)}, ${money(50)}, ${money(100)}. A loss, or a third win in a row, goes back to ${money(25)}.`,
+  1326: () => `${money(25)}, then ${money(75)}, ${money(50)} and ${money(150)} as you win. A loss, or a fourth win in a row, goes back to ${money(25)}.`,
+};
+const MOVED_TO = { first: "the first step", next: "the next step", back: "one step back", stay: "the same step" };
+function planNote({ unit, maxBet, steps, onWin, onLoss, atEnd, count }) {
+  const list = steps.split(",");
+  const moves = list.length > 1;
+  return [
+    `Unit ${money(unit)}, ${moves ? "steps" : "step"} ${list.join("-")}, at most ${money(maxBet)} a spot.`,
+    moves && `After a win: ${MOVED_TO[onWin]}. After a loss: ${MOVED_TO[onLoss]}.`,
+    moves && [onWin, onLoss].includes("next") && (atEnd === "first" ? "Past the last step it starts again." : "Past the last step it stays there."),
+    count && `Times ${count.split(",").join(", ")} for true counts of 1 or less, 2, 3, 4, and 5 or more.`,
+  ].filter(Boolean).join(" ");
+}
+// What the chosen betting strategy bets. `plan` is matchOf's or a saved or preset plan, `strategy` the playing one; `help` (the Strategy help setting; left out by the
+// simulator, which needs none) adds that only Coach shows the suggestion. `suggest` off (Bet suggestions): the bets alone, and that it is off.
+export function bettingNote(plan, strategy, help, suggest = true) {
+  const matching = plan.id === "strategy";
+  const own = strategy.betRamp
+    ? `${suggest ? "Suggests your" : "Your"} strategy's own bet for the true count.`
+    : `Your strategy sets no bet${suggest ? ", so none is suggested" : ""}.`;
+  const words = matching ? own : PRESET_NOTES[plan.id]?.() ?? planNote(plan);
+  if (!suggest) return `${words} Bet suggestions are off.`;
+  return help && help !== "coach" && (!matching || strategy.betRamp) ? `${words} The suggested bet shows with Coach on.` : words;
+}
+
 export const CURRENCIES = [{ value: "auto", label: "Auto" }, { value: "USD", label: "$" }, { value: "GBP", label: "£" }, { value: "EUR", label: "€" }];
 
 // The rules that apply to these settings (a rule that does not apply has no effect and is not shown).

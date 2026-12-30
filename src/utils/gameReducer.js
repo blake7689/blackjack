@@ -3,13 +3,16 @@ import { HandStatus } from "./constants/handStatus";
 import { HandResult } from "./constants/handResult";
 import { DealerHoleOptions } from "./constants/dealerHoleOptions";
 import { BlackjackPayouts, DoubleOn, NoHoleCardLoss, SurrenderOptions } from "./constants/ruleOptions";
-import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranceStake, spotHands } from "./blackjackLogic";
+import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranceStake, roundNet, spotHands } from "./blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "./cards";
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { gradeDecision, STRATEGIES } from "./strategy/recommend";
+import { nextStep, PRESETS, samePlan } from "./strategy/betting";
 import { roundSummary } from "./strategy/roundSummary";
+import { naturals, sessionMarks } from "./strategy/roundTips";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
 import { money } from "./money";
+import { oddsRequest } from "./odds/view";
 import * as engine from "./gameEngine";
 
 export { RESET_SETTINGS, SETTING_RANGES };
@@ -56,11 +59,14 @@ export const initialGameState = {
     soundVolume: 50, // 0-100
     hapticsOn: false,
     tableMessages: "hints", // the message line (L2-1, CenterMessage): "all", "hints" (prompts after 5 s idle, results and notices) or "results" (results and notices only)
-    currency: "auto", // the symbol on every amount (L2-2, utils/money.js): "auto" follows the device's language; play money, so only the symbol changes
+    currency: "auto", // the symbol on every amount (L2-2, utils/money.js): "auto" follows the device's time zone, then its language; play money, so only the symbol changes
     showKeyHints: false, // the keyboard shortcut hints on the dock keys and the rack (L2-3, 900 px and wider; the keys work either way)
-    strategyHelp: "off", // the tip line (#3): "coach" says the move and rings its key, "check" speaks up only after a move that differs
+    strategyHelp: "off", // the tip line (#3): "coach" says the move and marks it, "check" (Post Round Tips) is quiet during play and gives a line after the round
     strategyId: "basic", // "basic", "basic-dev" or a saved strategy's GUID (StrategyProvider falls back to basic for one it does not know)
-    showOdds: false, // each move's expected return under its key and the dealer's bust chance on the tip line (#15, utils/odds)
+    bettingId: "strategy", // the suggested bet (#252, strategy/betting.js): "strategy" = the playing strategy's ramp, a preset's id or a saved plan's GUID
+    suggestBets: true, // Coach's suggested bet on the tip line before the deal
+    showOdds: false, // each move's chance of winning under its key and the dealer's bust chance on the tip line (#15, utils/odds)
+    moveHint: "underline", // how Coach marks its move (#252): "underline" on the key, or "tipbar" for the tip line's words only
   },
   phase: GamePhases.NONE,
   shoe: [],
@@ -96,10 +102,23 @@ export const initialGameState = {
   brokeRebet: 0, // the amount it named (handSpots may change before that refusal arrives); read only while autoDealBroke
   autoDealPending: false, // a rebet is on the table and the automatic DEAL step is armed
   decisions: [], // this round's choices, one entry each (logDecisions); automatic steps add none
+  // The odds worker's answers this round (#252), by the question asked (odds/view.js oddsRequest): {} until answered. Kept past the round's
+  // end; the next DEAL, a table reset and sign-out clear them.
+  answers: {},
   strategy: STRATEGIES.basic, // the active strategy record (SET_STRATEGY); SIGN_OUT puts basic back
+  // The chosen betting plan (SET_BETTING; null = none), the step it is on and the rounds won (above 0) or lost (below 0) in a row (#252): FINISH_RESULTS
+  // moves both by the round's net. Session only.
+  betting: null,
+  betStep: 0,
+  stepBefore: null, // the step the latest settle moved from, in case its payout is refused; null once the plan changes
   betTc: 0, // the shown true count the round was bet at
   betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
-  session: { decisions: 0, misses: 0 }, // graded choices since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it)
+  // Since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it): graded choices, and settled rounds with their net money,
+  // won and lost by that net (0 is neither). `last` ({ seq, staked }) is the latest settle's, in case the server refuses its payout.
+  session: { decisions: 0, misses: 0, rounds: 0, net: 0, wins: 0, losses: 0, blackjacks: 0, dealerBlackjacks: 0, beats: 0, streak: 0 },
+  // The settled round the tip line comments on (#252, strategy/roundTips.js): { n, decisions, hands, dealer, strategy, settings }.
+  // Cleared when the player starts the next bet (or the table is reset).
+  lastRound: null,
 };
 
 // Saved settings carry a version (`v`). Version 2 (#91) added the table rules above, version 3 added surrender, version 4
@@ -131,9 +150,11 @@ const ENUM_SETTINGS = {
   tableMessages: ["all", "hints", "results"],
   currency: ["auto", "USD", "GBP", "EUR"],
   strategyHelp: ["off", "coach", "check"],
+  moveHint: ["underline", "tipbar"],
 };
 
 const STRATEGY_ID = /^(basic(-dev)?|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$/; // built-ins exact, a GUID in either case
+const BETTING_ID = new RegExp(`^(strategy|${PRESETS.map((p) => p.id).join("|")}|[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})$`);
 
 // Settings saved on the server (#36) are untrusted: keep known keys of the right type, clamp numbers into range,
 // fall back to the default (or, for an older object, the legacy rule) for anything else, and fill what's missing.
@@ -146,12 +167,14 @@ export function sanitizeSettings(saved) {
     if (typeof value !== typeof fallback) return [key, fallback];
     if (key in ENUM_SETTINGS) return [key, ENUM_SETTINGS[key].includes(value) ? value : fallback];
     if (key === "strategyId") return [key, STRATEGY_ID.test(value) ? value : fallback];
+    if (key === "bettingId") return [key, BETTING_ID.test(value) ? value : fallback];
     if (key === "chipValues") return [key, parseChipValues(value).join(",") || fallback];
     const range = SETTING_RANGES[key];
     if (!range || (key === "maxSplitHands" && value === 0)) return [key, value];
     return [key, Math.min(range[1], Math.max(range[0], Math.round(value)))];
   }));
-  return settings.resetInitialBet ? settings : { ...settings, autoDeal: false }; // auto deal needs the rebet
+  // Sound is "coming soon" (#252): off for everyone, a saved true included. Auto deal needs the rebet.
+  return { ...settings, soundOn: false, ...(!settings.resetInitialBet && { autoDeal: false }) };
 }
 
 // Auto deal runs only with Reset bet on and while the player has not stopped it.
@@ -249,9 +272,23 @@ function countSeen(state, reset = false) {
   };
 }
 
+// A round's net into (sign 1) or back out of (-1) the session's money and its won / lost rounds.
+const tallied = (session, net, sign = 1) => ({ ...session, net: cents(session.net + sign * net), wins: session.wins + (net > 0 ? sign : 0), losses: session.losses + (net < 0 ? sign : 0) });
+// What the ledger took for these hands. A hand whose stake was refused has bet 0 and no insurance.
+const stakedOn = (hands) => cents(hands.reduce((sum, h) => sum + h.bet + (h.insurance ?? 0), 0));
+
+// A dealt round thrown away unsettled (leaving the game, a new shoe mid-round): the server keeps its stakes, so the session counts a lost round.
+// shortcut: a bet still unanswered here counts as taken and a later refusal is not given back; keep pendingBets if that is ever seen.
+function forfeit({ phase, hands, dealer, session }) {
+  const staked = stakedOn(hands);
+  if (!staked || phase === GamePhases.POST_ROUND || phase === GamePhases.END_ROUND) return session;
+  return { ...tallied(session, -staked), ...naturals(session, hands, dealer), streak: 0, rounds: session.rounds + 1 }; // a run never spans a thrown-away round
+}
+
 function resetTable(state, shoe, phase) {
   const refunded = state.phase === GamePhases.PRE_DEAL && state.betCircle > 0 ? credit(state, local(state.betCircle)) : state;
-  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false }, true);
+  const session = forfeit(state);
+  return countSeen({ ...refunded, ...emptyRound, shoe, phase, betCircle: 0, betHistory: [], cutCardFound: false, pendingBets: [], autoDealPending: false, answers: {}, lastRound: null, session }, true);
 }
 
 // The player may act on a hand only on their turn, on the selected hand, while it is still in play. //
@@ -386,6 +423,8 @@ function logDecisions(before, after, action) {
     tc: shownTrueCount(before.runningCount, cardsRemaining(before.shoe)),
     // credits unknown = affordable, like offersAtDeal
     legal: handActions(hand, before.dealer, spotHands(before.hands, hand.spot), action.credits ?? Infinity, before.settings),
+    request: action.simulated ? undefined : oddsRequest(before), // the key of this decision's odds in `answers`; the simulator has none
+    stake: hand.bet,
   };
   // "No thanks" to insurance that could not be paid was no choice, so it is not graded.
   const offers = name ? [name] : ["insurance", "evenMoney", "surrender"].filter((offer) => before.offers[offer] && !(offer === "insurance" && action.credits < insuranceStake(hand.bet)));
@@ -409,7 +448,7 @@ function roundFor(state) {
 function addToSession(session, { decisions, strategy, settings }) {
   try {
     const misses = decisions.filter((d) => !gradeDecision(d, strategy, settings).match).length;
-    return { decisions: session.decisions + decisions.length, misses: session.misses + misses };
+    return { ...session, decisions: session.decisions + decisions.length, misses: session.misses + misses };
   } catch {
     return session;
   }
@@ -437,6 +476,9 @@ export function gameReducer(state, action) {
 
     case "SET_STRATEGY":
       return { ...state, strategy: action.strategy };
+
+    case "SET_BETTING": // the step belongs to the way of betting: another one starts at its first
+      return { ...state, betting: action.plan, ...(!samePlan(state.betting, action.plan) && { betStep: 0, stepBefore: null }) };
 
     case "SIGN_OUT": // no credit event: the chips on the table leave with the player (#195); both counters are remembered outside this state, so they never restart
       return { ...initialGameState, settings: state.settings, creditSeq: state.creditSeq, shoeSeq: state.shoeSeq };
@@ -469,19 +511,19 @@ export function gameReducer(state, action) {
       const sum = total(added);
       if (!(sum > 0) || sum > action.credits) return state;
       const betSpots = state.betSpots.map((v, i) => cents(v + added[i]));
-      return credit({ ...state, betSpots, betCircle: total(betSpots), betHistory: [...state.betHistory, added], autoDealPending: false }, local(-sum));
+      return credit({ ...state, betSpots, betCircle: total(betSpots), betHistory: [...state.betHistory, added], autoDealPending: false, lastRound: null }, local(-sum));
     }
 
     case "UNDO_BET": {
       if (state.phase !== GamePhases.PRE_DEAL || state.betHistory.length === 0) return state;
       const added = state.betHistory.at(-1);
       const betSpots = state.betSpots.map((v, i) => cents(v - added[i]));
-      return credit({ ...state, betSpots, betCircle: total(betSpots), betHistory: state.betHistory.slice(0, -1), autoDealPending: false }, local(total(added)));
+      return credit({ ...state, betSpots, betCircle: total(betSpots), betHistory: state.betHistory.slice(0, -1), autoDealPending: false, lastRound: null }, local(total(added)));
     }
 
     case "CLEAR_BET":
       if (state.phase !== GamePhases.PRE_DEAL || state.betCircle === 0) return state;
-      return credit({ ...state, betCircle: 0, betSpots: emptyRound.betSpots, betHistory: [], autoDealPending: false }, local(state.betCircle));
+      return credit({ ...state, betCircle: 0, betSpots: emptyRound.betSpots, betHistory: [], autoDealPending: false, lastRound: null }, local(state.betCircle));
 
     case "DEAL": {
       if (state.phase !== GamePhases.PRE_DEAL || state.betCircle === 0) return state;
@@ -503,6 +545,8 @@ export function gameReducer(state, action) {
         refusedPayout: 0,
         payoutNoticeOld: false,
         autoDealPending: false,
+        answers: {},
+        lastRound: null,
         betTc: shownTrueCount(state.runningCount, cardsRemaining(state.shoe)),
         betShoe: state.shoeSeq,
         phase: GamePhases.DEALING, // DEAL_DONE picks the next phase once the cards have been on the table for a step
@@ -511,6 +555,16 @@ export function gameReducer(state, action) {
       return countSeen(dealt.hands.reduce((s, h, i) => credit(s, {
         kind: "bet", amount: h.bet, newRound: i === 0, alreadyDeducted: true, handTag: i === 0 ? null : h.tag, ...(i > 0 && { side: "spot" }),
       }), dealt), refilled);
+    }
+
+    case "ODDS_ASKED":
+      return state.answers[action.request] ? state : { ...state, answers: { ...state.answers, [action.request]: {} } };
+
+    case "ODDS_ANSWER": { // parts arrive one by one (Split last); an answer to a question this round never asked is dropped
+      const had = state.answers[action.request];
+      if (!had) return state;
+      const { win, ...result } = action.result;
+      return { ...state, answers: { ...state.answers, [action.request]: { ...had, ...result, win: { ...had.win, ...win } } } };
     }
 
     case "DEAL_DONE":
@@ -579,8 +633,16 @@ export function gameReducer(state, action) {
 
     case "BET_REJECTED": {
       // A settle is never in pendingBets, so GameProvider sends its amount (`payout`). A refused 0 costs nothing: no notice.
-      if (action.payout > 0) return { ...state, payoutNotice: `The server refused your ${money(action.payout)} payout; it was not paid.`, refusedPayout: action.payout, payoutNoticeOld: false,
-        notice: state.autoDealBroke ? refusedAndBroke(action.payout, state.brokeRebet) : null }; // the newest message wins the line, but never loses why auto deal paused
+      if (action.payout > 0) {
+        // The session and the round's tip counted it as paid: the money comes back out, and the tip (which may name it) goes.
+        const { last } = state.session;
+        const unpaid = !!last && last.seq === action.seq; // before any round both sides can be undefined
+        return { ...state, payoutNotice: `The server refused your ${money(action.payout)} payout; it was not paid.`, refusedPayout: action.payout, payoutNoticeOld: false,
+          notice: state.autoDealBroke ? refusedAndBroke(action.payout, state.brokeRebet) : null, // the newest message wins the line, but never loses why auto deal paused
+          ...(unpaid && { session: { ...tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), streak: 0 }, lastRound: null }), // no run spans a refused payout
+          // The round netted -staked, so the plan's step moves as for that.
+          ...(unpaid && state.stepBefore !== null && { betStep: nextStep(state.betting, state.stepBefore, -last.staked) }) };
+      }
       const bet = state.pendingBets.find((b) => b.seq === action.seq);
       if (!bet) return state; // answered already, or the table was reset
       if (bet.newRound) {
@@ -620,7 +682,15 @@ export function gameReducer(state, action) {
       // Always settle, even a total loss, so the server closes the round.
       const payout = cents(state.hands.reduce((sum, h) => sum + h.payout, 0));
       const round = roundFor(state);
-      return credit({ ...state, phase: GamePhases.POST_ROUND, session: addToSession(state.session, state) }, { kind: "settle", amount: payout, ...(round && { round }) });
+      const { decisions, hands, dealer, strategy, settings } = state;
+      const n = state.session.rounds + 1;
+      const staked = stakedOn(hands);
+      const net = roundNet(hands);
+      const { beat, ...marks } = sessionMarks(state.session, state, state.answers, net);
+      const session = { ...tallied(addToSession(state.session, state), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
+      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), stepBefore: state.betStep,
+        lastRound: { n, decisions, hands, dealer, strategy, settings, marks: { beat, ...marks } } },
+        { kind: "settle", amount: payout, ...(round && { round }) });
     }
 
     case "CONTINUE":
@@ -634,7 +704,8 @@ export function gameReducer(state, action) {
       const broke = on && stake > 0 && !rebet; // auto deal cannot rebet: nothing is dealt and it pauses
       let next = { ...state, ...emptyRound, phase: GamePhases.PRE_DEAL, ...(rebet && { betSpots: spots }), betCircle: rebet ? stake : 0, betHistory: rebet ? [spots] : [],
         autoDealPending: rebet && on, autoDealPaused: state.autoDealPaused || broke, autoDealBroke: broke, brokeRebet: stake,
-        notice: !broke ? null : state.payoutNotice ? refusedAndBroke(state.refusedPayout, stake) : `Not enough credits to rebet ${money(stake)}: auto deal paused` };
+        notice: !broke ? null : state.payoutNotice ? refusedAndBroke(state.refusedPayout, stake) : `Not enough credits to rebet ${money(stake)}: auto deal paused`,
+        ...(rebet && !on && { lastRound: null }) }; // a rebet is the next bet (#252); auto deal keeps the round's line up until it deals
       if (rebet) next = credit(next, local(-stake));
       if (state.cutCardFound) next = countSeen({ ...next, shoe: action.shoe, cutCardFound: false }, true);
       return next;

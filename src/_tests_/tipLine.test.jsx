@@ -7,16 +7,32 @@ import GameBoard from "../components/GameBoard/GameBoard";
 import { StrategyProvider } from "../providers/StrategyProvider";
 import { STRATEGIES } from "../utils/strategy/recommend";
 import { renderUI } from "./testUtils";
-import { gameReducer, initialGameState } from "../utils/gameReducer";
+import { gameReducer, initialGameState, nextAutoAction } from "../utils/gameReducer";
 import { RULE_PRESETS } from "../utils/rulePresets";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { stackedShoe, outOfCards, confirmBets } from "../utils/_tests_/stackedShoe";
 
-const TIP = { text: "Double · hard 11 vs 6", why: "Because.", key: "1:2:Double", rec: ["double"] };
-const why = () => screen.getByRole("button", { name: "why" });
+const TIP = { text: "Double", why: "Because.", whyName: "Why this move", key: "1:2:Double", rec: ["double"] };
+const why = () => screen.getByRole("button", { name: "Why this move" });
 const bubble = () => screen.queryByRole("note");
 
 describe("TipLine", () => {
+  it("before play puts the session and the next bet on a row each, \"moves\" set apart so a narrow screen can drop it", () => {
+    const lines = [["Session +$75", "6 won, 4 lost", "92% correct moves"], ["Suggested bet $50"]];
+    const { container } = render(<TipLine tip={{ text: lines.flat().join(" · "), rec: [], lines }} />);
+    const rows = [...container.querySelectorAll(".tip-row")];
+    expect(rows.map((r) => r.textContent)).toEqual(["Session +$75 · 6 won, 4 lost · 92% correct moves", "Suggested bet $50"]);
+    expect(rows[0].querySelector(".tip-long").textContent).toBe(" moves");
+    expect(rows[1].querySelector(".tip-long")).toBeNull();
+  });
+
+  it("sets a round's tip apart as a sentence that may wrap, with the bet's row under it", () => {
+    const lines = ["Nicely done!", ["Suggested: sit out"]];
+    const { container } = render(<TipLine tip={{ text: "Nicely done! · Suggested: sit out", rec: [], lines }} />);
+    const rows = [...container.querySelectorAll(".tip-row")];
+    expect(rows.map((r) => [r.textContent, r.classList.contains("tip-said")])).toEqual([["Nicely done!", true], ["Suggested: sit out", false]]);
+  });
+
   it("is an empty slot with help off", () => {
     const { container } = render(<TipLine tip={null} />);
     expect(container.innerHTML).toBe('<div class="tip-line"></div>');
@@ -29,11 +45,34 @@ describe("TipLine", () => {
     expect(screen.queryByRole("button")).toBeNull();
   });
 
-  // What TipLine.css shows of `.why-more` at 320 px (jsdom loads no CSS, so it is always in the name here).
-  it.each([[0, "why"], [1, "why this move"], [5, "why this move"], [6, "why?"], [7, "why?"]])("with %i figures the button holds \"%s\" (#250)", (n, name) => {
-    const list = Array.from({ length: n }, (_, i) => ({ move: `m${i}`, label: "Hit", text: "0¢", tone: "" }));
-    render(<TipLine tip={TIP} odds={{ bust: "", list }} />);
-    expect(screen.getByRole("button").textContent).toBe(name);
+  // #252: one "i" at every width and with any number of figures, so the #250 "why" / "why this move" / "why?" lengths are gone.
+  it.each([[0], [6], [7]])("with %i figures the button is an \"i\" named by the tip", (n) => {
+    const list = Array.from({ length: n }, (_, i) => ({ move: `m${i}`, label: "Hit", text: "1%", after: " to win" }));
+    render(<TipLine tip={{ ...TIP, whyName: "About these figures" }} odds={{ bust: "", list }} />);
+    const button = screen.getByRole("button", { name: "About these figures" });
+    expect(button.textContent).toBe("i");
+    expect(button.firstChild.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it.each([["same", "Same as basic strategy"], ["differs", "Not what basic strategy says"]])("the \"b\" that is %s is blue or grey by its class and said in words", (b, words) => {
+    const { container } = render(<TipLine tip={{ ...TIP, b }} />);
+    const mark = container.querySelector(".tip-b");
+    expect(mark.className).toBe(`tip-b ${b}`);
+    expect(mark.querySelector("[aria-hidden]").textContent).toBe("b");
+    expect(mark.querySelector(".sr-only").textContent).toBe(words);
+  });
+
+  it("is in order: the \"b\", the tip, the \"i\", the label, then the dealer's bust chance", () => {
+    const { container } = render(<TipLine tip={{ ...TIP, b: "differs", label: { kind: "rule", text: "Your rule" } }} odds={{ bust: "Dealer busts 23%", list: [] }} />);
+    expect([...container.querySelector(".tip-tip").children].map((e) => e.className)).toEqual(["tip-icons", "tip-text", "tip-label rule"]);
+    expect([...container.querySelector(".tip-icons").children].map((e) => e.className)).toEqual(["tip-b differs", "why"]);
+    expect([...container.querySelector(".tip-words").children].map((e) => e.className)).toEqual(["tip-tip", "tip-bust"]);
+    expect(container.querySelector(".tip-bust").textContent).toBe("Dealer busts 23%");
+  });
+
+  it("with no \"b\" and no label there is neither", () => {
+    const { container } = render(<TipLine tip={{ ...TIP, b: undefined, label: null }} />);
+    expect(container.querySelector(".tip-b, .tip-label")).toBeNull();
   });
 
   it("why opens a bubble, takes focus into it, and closes on a second tap", () => {
@@ -117,7 +156,7 @@ const ringed = (c) => [...c.querySelectorAll(".key.rec")].map((k) => k.querySele
 describe("Coach's ring on the dock keys", () => {
   const dock = (game, recs) => renderUI(<Dock busy={false} recs={recs} />, { game, player: { player: { userName: "tester", credits: 1000 } } });
 
-  it.each([["hit", "Hit"], ["stand", "Stay"], ["double", "Double"], ["surrender", "Surrender"]])("rings %s on the %s key and describes it as Recommended", (move, label) => {
+  it.each([["hit", "Hit"], ["stand", "Stand"], ["double", "Double"], ["surrender", "Surrender"]])("rings %s on the %s key and describes it as Recommended", (move, label) => {
     const { container } = dock(dealt(["6", "6", "5", "7"]), [move]);
     expect(ringed(container)).toEqual([label]);
     expect(description(key(label))).toBe("Recommended");
@@ -170,32 +209,102 @@ describe("the table with Strategy help", () => {
 
   it("Coach: the line, the ring and the why; the words stay out of the one live region", () => {
     const { container } = board(dealt(["6", "6", "5", "7"]));
-    expect(tipText(container)).toBe("Double · hard 11 vs 6");
+    expect(tipText(container)).toBe("Double");
     expect(ringed(container)).toEqual(["Double"]);
     expect(container.querySelector(".board.tips")).not.toBeNull();
     expect(container.querySelectorAll("[aria-live], [role=status], [role=alert]")).toHaveLength(1);
-    expect(container.querySelector(".msg").textContent).not.toContain("hard 11");
+    expect(container.querySelector(".msg").textContent).not.toContain("Double");
     fireEvent.click(why());
-    expect(bubble().textContent).toContain("get more money in");
+    expect(bubble().textContent).toContain("You have the edge: double against a 6.");
+    expect(container.querySelector(".msg").textContent).not.toContain("edge");
     expect(container.querySelectorAll("[aria-live]")).toHaveLength(1);
   });
 
-  it("Check: a miss shows on the line and is read, in other words, from the message line; the prompt is found once", () => {
+  it("Post Round Tips: nothing during the hand, then the line, read once in other words from the message line", () => {
     let s = dealt(["10", "10", "6", "7"], { help: "check", rules: { surrender: "none" } });
     const { container, gameState, rerender } = board(s);
     expect(tipText(container)).toBe("");
     expect(container.querySelector(".msg").textContent).toBe("Your move");
     s = run(s, { type: "STAND", handIdx: 0 });
-    Object.assign(gameState, s, { phase: GamePhases.PLAYER_TURN }); // still on screen while the next decision waits
+    Object.assign(gameState, s);
     rerender(<GameBoard />);
-    expect(tipText(container)).toBe("Basic strategy: Hit · 16 vs 10");
-    const heard = "Strategy miss. Basic strategy says hit for 16 against 10.";
-    expect(container.querySelector(".msg .sr-only").textContent).toBe(heard);
-    expect(screen.getByText(heard)).toBeTruthy();
-    expect(screen.getByText("Your move")).toBeTruthy();
-    expect(screen.getByText("Basic strategy: Hit · 16 vs 10")).toBeTruthy();
+    expect(tipText(container)).toBe(""); // not right after the move
+    while (s.phase !== GamePhases.POST_ROUND) s = run(s, { type: nextAutoAction(s) });
+    Object.assign(gameState, s);
+    rerender(<GameBoard />);
+    const line = "Worth knowing. Next time: hit 16 against a 10.";
+    expect(tipText(container)).toBe(line);
+    const heard = () => container.querySelector(".msg .sr-only:last-child").textContent;
+    expect(heard()).toBe(`Round tip: ${line}`);
+    expect(screen.getByText(`Round tip: ${line}`)).toBeTruthy();
+    expect(screen.getByText(line)).toBeTruthy(); // the line's exact words are found once
     expect(container.querySelectorAll("[aria-live], [role=status], [role=alert]")).toHaveLength(1);
     expect(container.querySelector(".rec")).toBeNull();
+
+    // an odds answer that arrives late rewords the line on show; it is not read a second time
+    const announcer = container.querySelector(".msg .sr-only span");
+    Object.assign(gameState, { lastRound: { ...s.lastRound, n: 1, decisions: [] } });
+    rerender(<GameBoard />);
+    expect(tipText(container)).not.toBe(line);
+    expect(heard()).toBe(`Round tip: ${line}`);
+    expect(container.querySelector(".msg .sr-only span")).toBe(announcer);
+
+    // the next round's is read
+    Object.assign(gameState, { lastRound: { ...s.lastRound, n: 2 } });
+    rerender(<GameBoard />);
+    expect(heard()).toBe(`Round tip: ${tipText(container)}`);
+
+    // the next bet takes it away
+    Object.assign(gameState, { lastRound: null });
+    rerender(<GameBoard />);
+    expect(heard()).toBe("");
+  });
+});
+
+describe("Suggested move (#252)", () => {
+  const HAND = ["6", "6", "5", "7"];
+
+  it("Underline draws the line under the key; Tip bar only draws none, says the same words and still tells a screen reader the key", () => {
+    const line = board(dealt(HAND, { rules: { moveHint: "underline" } }));
+    expect(ringed(line.container)).toEqual(["Double"]);
+    expect(description(key("Double"))).toBe("Recommended");
+    line.unmount();
+    const { container } = board(dealt(HAND, { rules: { moveHint: "tipbar" } }));
+    expect(tipText(container)).toBe("Double");
+    expect(container.querySelector(".rec")).toBeNull();
+    expect(description(key("Double"))).toBe("Recommended");
+    expect(screen.getByText("Recommended").hidden).toBe(true); // a description only, nothing on show
+    expect(container.querySelectorAll("footer [aria-describedby]")).toHaveLength(1);
+    // never on a key that can't be pressed
+    for (const name of ["Stand", "Hit", "Split"]) expect(key(name).hasAttribute("aria-describedby"), name).toBe(false);
+  });
+
+  it.each([["underline", ["Surrender"]], ["tipbar", []]])("at the offers, %s marks %j", (moveHint, marked) => {
+    const { container } = board(dealt(["10", "A", "6", "7"], { rules: { surrender: "early", moveHint } }));
+    expect(tipText(container)).toBe("No insurance · Surrender");
+    expect(ringed(container)).toEqual(marked);
+    expect(description(key("Surrender"))).toBe("Recommended");
+  });
+});
+
+// #252: the Surrender key says the money it keeps, never a chance; a long amount gets more of the row (Dock.css).
+describe("the Surrender key's money", () => {
+  const dock = (bet, figures) => {
+    const state = dealt(["10", "10", "6", "7"], { rules: { showOdds: true } });
+    const game = { ...state, hands: [{ ...state.hands[0], bet }] };
+    return renderUI(<Dock busy={false} figures={figures} />, { game, player: { player: { userName: "tester", credits: 100000 } } }).container.querySelector(".key.sur");
+  };
+
+  it.each([[10, "key sur odds"], [1998, "key sur odds"], [25000, "key sur long odds"]])("with a bet of %i is \"%s\"", (bet, classes) => {
+    expect(dock(bet).className).toBe(classes);
+  });
+
+  it("shows the money with \"back\" in its own span, and nothing about winning", () => {
+    const small = dock(10, [{ move: "surrender", label: "Surrender", text: "$5", unit: " back", best: true }]).querySelector("small");
+    expect(small.textContent).toBe("$5 back");
+    expect(small.querySelector(".unit").textContent).toBe(" back");
+    expect(small.className).toBe("best");
+    expect(small.querySelector(".sr-only")).toBeNull();
   });
 });
 

@@ -2,6 +2,8 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { screen, fireEvent, within, act } from "@testing-library/react";
 import { renderUI, testPlayer } from "./testUtils";
 import TopBar from "../components/TopBar/TopBar";
+import TableMenu from "../components/TopBar/TableMenu";
+import Settings from "../pages/Settings";
 import { stackedShoe } from "../utils/_tests_/stackedShoe";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { HandStatus } from "../utils/constants/handStatus";
@@ -31,6 +33,13 @@ describe("the balance", () => {
     renderUI(<TopBar />, { player: { player: { ...testPlayer, credits: 12.5 } } });
     expect(document.querySelectorAll("#bal")[1].textContent).toBe("$12.50");
     expect(container.querySelectorAll(".delta")).toHaveLength(1);
+  });
+
+  // #252: from 10 characters the balance is marked, and on a narrow phone the wordmark then steps aside (TopBar.css).
+  it.each([[9_999_999, "$9,999,999", true], [999_999, "$999,999", false], [99_999_999.5, "$99,999,999.50", true], [12_345.5, "$12,345.50", true], [9_999.5, "$9,999.50", false], [1_000_000, "$1,000,000", true]])("marks a long balance: %s shows as %s, long %s", (credits, text, long) => {
+    const { container } = renderUI(<TopBar />, { player: { player: { ...testPlayer, credits } } });
+    expect(container.querySelector("#bal").textContent).toBe(text);
+    expect(container.querySelector(".bal").classList.contains("long")).toBe(long);
   });
 
   it("reads $0 with no player", () => {
@@ -155,7 +164,7 @@ describe("the menu", () => {
     fireEvent.click(menuButton());
     expect(menuButton().getAttribute("aria-expanded")).toBe("true");
     expect(menu().hidden).toBe(false);
-    expect(within(menu()).getAllByRole("button").map((b) => b.textContent.trim())).toEqual(["Home", "Table rules", "Analytics", "Settings", "Log out"]);
+    expect(within(menu()).getAllByRole("button").map((b) => b.textContent.trim())).toEqual(["Home", "Table rules", "Analytics", "Strategy", "Settings", "Log out"]);
     fireEvent.click(menuButton());
     expect(menu().hidden).toBe(true);
   });
@@ -219,7 +228,7 @@ describe("the menu", () => {
     fireEvent.click(menuButton());
     fireEvent.click(screen.getByRole("button", { name: "Home" }));
     const dialog = screen.getByRole("dialog", { name: "Leave game and return Home?" });
-    expect(within(dialog).getByText("Any bet in the circle will be lost.")).toBeTruthy();
+    expect(within(dialog).getByText("This hand ends and any bets on it are lost.")).toBeTruthy();
     expect(gameActions.resetGame).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep playing" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -250,5 +259,106 @@ describe("the menu", () => {
     expect(within(group).getAllByRole("radio").map((r) => [r.getAttribute("aria-label"), r.getAttribute("aria-checked")])).toEqual([["Green", "false"], ["Blue", "true"], ["Red", "false"]]);
     await act(async () => { fireEvent.click(within(group).getByRole("radio", { name: "Red" })); });
     expect(changeSettings).toHaveBeenCalledWith({ feltTheme: "red" });
+  });
+
+  it("arrow keys move along the felts and pick the one they land on, wrapping", async () => {
+    const changeSettings = vi.fn(() => Promise.resolve());
+    renderUI(<TopBar />, { game: { settings: { ...initialGameState.settings, feltTheme: "green" } }, actions: { changeSettings } });
+    fireEvent.click(menuButton());
+    const felt = (name) => screen.getByRole("radio", { name });
+    act(() => felt("Green").focus());
+    for (const [key, name] of [["ArrowRight", "Blue"], ["ArrowDown", "Red"], ["ArrowRight", "Green"], ["ArrowLeft", "Red"], ["ArrowUp", "Blue"]]) {
+      await act(async () => { fireEvent.keyDown(document.activeElement, { key }); });
+      expect(document.activeElement, key).toBe(felt(name));
+      expect(changeSettings).toHaveBeenLastCalledWith({ feltTheme: name.toLowerCase() });
+    }
+    fireEvent.keyDown(document.activeElement, { key: "a" }); // not an arrow
+    expect(changeSettings).toHaveBeenCalledTimes(5);
+  });
+});
+
+// #252: the Settings and Analytics heads have the same menu as the table.
+describe("the menu away from the table", () => {
+  const open = () => fireEvent.click(menuButton());
+  const item = (name) => within(menu()).getByRole("button", { name });
+  const at = () => screen.getByTestId("location").textContent;
+
+  it("marks the page on show, whose item only closes the menu, and Strategy opens its section", () => {
+    renderUI(<TableMenu />, { path: "/stats" });
+    open();
+    expect(item("Analytics").getAttribute("aria-current")).toBe("page");
+    expect(item("Settings").getAttribute("aria-current")).toBeNull();
+    fireEvent.click(item("Analytics"));
+    expect([menu().hidden, at()]).toEqual([true, "/stats"]);
+    open();
+    fireEvent.click(item("Strategy"));
+    expect(at()).toBe("/stats#strategy");
+    open();
+    fireEvent.click(item("Settings"));
+    expect(at()).toBe("/settings");
+  });
+
+  it("opens the rules sheet itself, and saves a felt at once, keeping it when the save fails", async () => {
+    const changeSettings = vi.fn(() => Promise.reject(new Error("offline")));
+    renderUI(<TableMenu />, { path: "/stats", actions: { changeSettings } });
+    open();
+    await act(async () => { fireEvent.click(within(menu()).getByRole("radio", { name: "Blue" })); });
+    expect(changeSettings).toHaveBeenCalledWith({ feltTheme: expect.any(String) });
+    fireEvent.click(item("Table rules"));
+    expect(await screen.findByRole("dialog", { name: "Table rules" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("on Settings picks the felt into the draft, saved with the rest", () => {
+    const { gameActions } = renderUI(<Settings />, { path: "/settings", game: { phase: GamePhases.PRE_DEAL } });
+    open();
+    const other = within(menu()).getAllByRole("radio").find((r) => r.getAttribute("aria-checked") === "false");
+    fireEvent.click(other);
+    expect(other.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+  });
+
+  it.each([["Home", "/"], ["Analytics", "/stats"], ["Strategy", "/stats#strategy"]])("asks before %s drops Settings' unsaved changes", (name, to) => {
+    renderUI(<Settings />, { path: "/settings", game: { phase: GamePhases.PRE_DEAL } });
+    open();
+    fireEvent.click(within(menu()).getAllByRole("radio").find((r) => r.getAttribute("aria-checked") === "false"));
+    fireEvent.click(item(name));
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect([at(), screen.getByText("1 unsaved change")]).toEqual(["/settings", expect.anything()]);
+    open();
+    fireEvent.click(item(name));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(at()).toBe(to);
+  });
+
+  it("keeps Settings' unsaved changes for its own item and the rules sheet, and asks before Log out", async () => {
+    const { playerCtx } = renderUI(<Settings />, { path: "/settings", game: { phase: GamePhases.PRE_DEAL } });
+    open();
+    fireEvent.click(within(menu()).getAllByRole("radio").find((r) => r.getAttribute("aria-checked") === "false"));
+    fireEvent.click(item("Settings"));
+    expect([screen.queryByRole("dialog"), at()]).toEqual([null, "/settings"]);
+    open();
+    fireEvent.click(item("Table rules"));
+    fireEvent.click(within(await screen.findByRole("dialog", { name: "Table rules" })).getByRole("button", { name: "Close" }));
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    open();
+    fireEvent.click(item("Log out"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Log out?" })).getByRole("button", { name: "Log out" }));
+    expect(playerCtx.logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before Home throws away a round, from Analytics too", () => {
+    const { gameActions } = renderUI(<TableMenu />, { path: "/stats", actions: { getPhase: () => GamePhases.PLAYER_TURN } });
+    open();
+    fireEvent.click(item("Home"));
+    fireEvent.click(screen.getByRole("button", { name: "Keep playing" }));
+    expect([gameActions.resetGame.mock.calls.length, at()]).toEqual([0, "/stats"]);
+    open();
+    fireEvent.click(item("Home"));
+    fireEvent.click(screen.getByRole("button", { name: "Leave" }));
+    expect([gameActions.resetGame.mock.calls.length, at()]).toEqual([1, "/"]);
   });
 });

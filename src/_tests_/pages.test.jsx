@@ -29,14 +29,14 @@ describe("Home", () => {
       expect(screen.getByText("Please log in to start playing.")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/login");
       expect(screen.getByRole("link", { name: "Create an account" }).getAttribute("href")).toBe("/signup");
-      expect(screen.getByRole("button", { name: "Rules" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Table rules" })).toBeTruthy();
       expect(screen.queryByRole("link", { name: "Play" })).toBeNull();
       expect(screen.queryByText(/Signed in as/)).toBeNull();
     });
 
     it("Rules opens the Table rules sheet without a Change rules link, and Close puts focus back on Rules", async () => {
       visitor();
-      const rules = screen.getByRole("button", { name: "Rules" });
+      const rules = screen.getByRole("button", { name: "Table rules" });
       rules.focus();
       fireEvent.click(rules);
       const sheet = await screen.findByRole("dialog", { name: "Table rules" });
@@ -51,7 +51,7 @@ describe("Home", () => {
     it("has Play, Rules, Settings and 'Signed in as ... Log out'", () => {
       renderUI(<Home />);
       expect(screen.getByRole("link", { name: "Play" }).getAttribute("href")).toBe("/game");
-      expect(screen.getByRole("button", { name: "Rules" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Table rules" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
       expect(screen.getByText(/Signed in as tester/)).toBeTruthy();
       expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
@@ -68,7 +68,7 @@ describe("Home", () => {
 
     it("Rules opens the sheet with a Change rules link to Settings", async () => {
       renderUI(<Home />);
-      fireEvent.click(screen.getByRole("button", { name: "Rules" }));
+      fireEvent.click(screen.getByRole("button", { name: "Table rules" }));
       expect(within(await screen.findByRole("dialog", { name: "Table rules" })).getByRole("link", { name: "Change rules" }).getAttribute("href")).toBe("/settings#rules");
     });
 
@@ -438,6 +438,12 @@ describe("App", () => {
     view.unmount();
     renderUI(<App />, { path: "/signup", player: { player: null } });
     expect(screen.getByRole("heading", { level: 1, name: "Create an account" })).toBeTruthy();
+  });
+
+  it("sends an unknown address Home instead of a blank page", () => {
+    renderUI(<App />, { path: "/nothing/here" });
+    expect(location()).toBe("/");
+    expect(screen.getByRole("heading", { level: 1, name: "Blakejack" })).toBeTruthy();
   });
 
   it("swapping /login for /signup shows a fresh form, not the typed login", () => {

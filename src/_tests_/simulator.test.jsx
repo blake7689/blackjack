@@ -135,14 +135,38 @@ describe("the form", () => {
     await view({ game: { settings: { ...initialGameState.settings, strategyId: "basic-dev" } } });
     expect(field("Strategy").value).toBe("basic-dev");
     expect(screen.queryByLabelText("Bet")).toBeNull();
+    expect(field("Betting strategy").value).toBe("count"); // its ramp bets as Count spread does
+    expect(screen.getByText("Bets follow the betting strategy.")).toBeTruthy();
+    await click("Run");
+    expect(worker().sent[0].params).toMatchObject({ bet: 10, strategy: { betRamp: null, deviations: true }, betting: { name: "Count spread", unit: 25, maxBet: 200, count: "1,1,2,4,8" } });
+  });
+
+  it("says a player's own bet ramp sets the bets, and sends it", async () => {
+    const own = { ...MINE, betRamp: "25:1,1,2,4,8" };
+    await view({ strategies: [...Object.values(STRATEGIES), own], game: { settings: { ...initialGameState.settings, strategyId: own.id } } });
     expect(screen.getByText("Bets follow the strategy's bet ramp.")).toBeTruthy();
     await click("Run");
-    expect(worker().sent[0].params).toMatchObject({ bet: 10, strategy: { betRamp: "25:1,1,2,4,8", deviations: true } });
+    expect(worker().sent[0].params).toMatchObject({ strategy: { betRamp: "25:1,1,2,4,8" } });
   });
 
   it("shows basic strategy for a strategy setting that is no longer there", async () => {
     await view({ game: { settings: { ...initialGameState.settings, strategyId: MINE.id } } });
     expect(field("Strategy").value).toBe("basic");
+  });
+
+  // #252: wherever a strategy is picked, a line says what the picked one does, and the select is described by it.
+  it("says what the picked strategy does, a player's own with and without deviations included", async () => {
+    const counting = { ...MINE, id: "1f8fad5b-d9cb-469f-a165-70867728950e", name: "Counting", deviations: true };
+    await view({ strategies: [...WITH_MINE, counting] });
+    const note = () => document.getElementById("sim-strategy-note").textContent;
+    expect(field("Strategy").getAttribute("aria-describedby")).toBe("sim-strategy-note");
+    expect(note()).toBe("Always plays the same hand the same way.");
+    set("Strategy", "basic-dev");
+    expect(note()).toContain("Changes up to 22 plays when the count calls for it");
+    set("Strategy", MINE.id);
+    expect(note()).toBe("Your own chart.");
+    set("Strategy", counting.id);
+    expect(note()).toBe("Your own chart. It also makes the count plays, but squares you changed keep your move.");
   });
 
   it("sends exactly what was filled in to the worker", async () => {
@@ -313,7 +337,7 @@ describe("results", () => {
     expect(ev.slice(1)).toEqual([expect.stringMatching(/± \$\d/), expect.stringMatching(/± \$\d/)]);
     expect(figs().find((row) => row[0] === "Net")).toHaveLength(3);
     expect(results().querySelectorAll(".misses li")).toHaveLength(10);
-    expect(results().querySelector(".misses li").textContent).toMatch(/instead of .+ · [\d,]+× · ≈ −\d+¢ each/);
+    expect(results().querySelector(".misses li").textContent).toMatch(/instead of .+ · [\d,]+× · ≈ −\d+% of the bet each/);
     expect(results().querySelector(".note").textContent).toMatch(/^2 spots, /);
   });
 
@@ -325,6 +349,10 @@ describe("results", () => {
     ["says so too when it was broke from the start", { brokeAt: 0, rounds: 0, evRounds: 800, cells: [["h16v10", "stand", "hit", 1, 0.01]] },
       () => expect(screen.getByText("This run went broke before the first round. Its expected value, SD and differences from basic cover the whole run; its other figures stop there.")).toBeTruthy()],
     ["keeps it at 9,999", { evRounds: 9999 }, () => expect(screen.getByText("Too short to tell strategies apart")).toBeTruthy()],
+    ["says a range that spans zero is too close to tell", { ev: 306.25, ci: 359.79 }, () => {
+      expect(results().querySelectorAll(".sim-tiles dd")[1].textContent).toBe("+$306.25 per 100 hands ± $359.79Too close to tell if this wins or loses.");
+    }],
+    ["says nothing of the kind when the range is clear of zero", { ev: -306.25, ci: 100, basic: null }, () => expect(screen.queryByText(/Too close to tell/)).toBeNull()],
     ["shows no expected value without a range", { ev: 3, ci: null, sd: null, hands: 0 }, () => {
       expect(results().querySelectorAll(".sim-tiles dd")[1].textContent).toBe("—");
       expect(figs().find((row) => row[0] === "SD per 100 hands")[1]).toBe("—");

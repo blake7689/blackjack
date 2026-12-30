@@ -1,10 +1,7 @@
 // The one analysis worker (#15): made once, merged answers for the very same request only, and a game that carries on without it.
 // Each test loads the hook afresh, as it remembers a failure.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { renderHook, act, screen, fireEvent } from "@testing-library/react";
-import { RULE_PRESETS } from "../utils/rulePresets";
-import { gameReducer, initialGameState } from "../utils/gameReducer";
-import { stackedShoe, outOfCards, confirmBets } from "../utils/_tests_/stackedShoe";
+import { renderHook, act } from "@testing-library/react";
 
 beforeEach(() => vi.resetModules());
 afterEach(() => vi.unstubAllGlobals());
@@ -75,33 +72,40 @@ describe("useAnalysis", () => {
   });
 });
 
-describe("the table with no working worker", () => {
-  const run = (state, ...actions) => actions.reduce((s, a) => gameReducer(s, { refill: outOfCards, credits: 1000, ...a }), state);
-  function dealt() {
-    let s = run(initialGameState, { type: "START_GAME", shoe: stackedShoe(["10", "6", "4", "9"]) });
-    s = run(s, { type: "SET_SETTING", values: { ...RULE_PRESETS.Vegas, showOdds: true } }, { type: "ADD_BET", amount: 10 }, { type: "DEAL" });
-    return { ...run(confirmBets(s), { type: "DEAL_DONE" }), seenIds: ["x"] };
-  }
+// The table's own asks (#252, GameProvider). The table with a missing or failing worker is in oddsAnswers.test.jsx: the board no longer
+// makes the worker, the provider does.
+describe("askWorker", () => {
+  beforeEach(() => { made.length = 0; vi.stubGlobal("Worker", FakeWorker); });
+  const answer = (id, result) => made[0].onmessage({ data: { id, result } });
 
-  it.each([["there is no Worker at all", undefined], ["the worker errors", FakeWorker]])("plays on with places and no figures when %s", async (_, Stub) => {
-    made.length = 0;
-    vi.stubGlobal("Worker", Stub);
-    const { default: GameBoard } = await import("../components/GameBoard/GameBoard");
-    const { PlayerContext } = await import("../context/PlayerContext");
-    const { GameStateContext, GameActionsContext } = await import("../context/GameContext");
-    const { fakePlayer, fakeActions } = await import("./testUtils");
-    const { MemoryRouter } = await import("react-router-dom");
-    const { render } = await import("@testing-library/react");
-    const actions = fakeActions();
-    const view = render(
-      <MemoryRouter><PlayerContext.Provider value={fakePlayer({ player: { userName: "t", credits: 1000 } })}><GameActionsContext.Provider value={actions}>
-        <GameStateContext.Provider value={dealt()}><GameBoard /></GameStateContext.Provider>
-      </GameActionsContext.Provider></PlayerContext.Provider></MemoryRouter>);
-    if (Stub) act(() => made[0].onerror(new Event("error")));
-    const small = [...view.container.querySelectorAll(".key.odds small")];
-    expect(small.length).toBeGreaterThan(0);
-    expect(small.every((s) => s.textContent === "·")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Hit" }));
-    expect(actions.hit).toHaveBeenCalledWith(0);
+  it("sends the request's job with an id and hands every part of every answer to its own asker, however late", async () => {
+    const { askWorker } = await load();
+    const got = [];
+    askWorker(REQUEST, (r) => got.push(["first", r]));
+    askWorker(OTHER, (r) => got.push(["second", r]));
+    expect(made).toHaveLength(1);
+    const [one, two] = made[0].sent;
+    expect([one, two]).toEqual([{ type: "hand", n: 1, id: one.id }, { type: "hand", n: 2, id: two.id }]);
+    expect(two.id).toBeGreaterThan(one.id);
+    answer(two.id, { stand: 1 });
+    answer(one.id, { stand: 2 });
+    answer(one.id, { split: 3 });
+    answer(999, { stand: 4 });
+    expect(got).toEqual([["second", { stand: 1 }], ["first", { stand: 2 }], ["first", { split: 3 }]]);
+  });
+
+  it("keeps the newest 20 waiting, letting the oldest go", async () => {
+    const { askWorker } = await load();
+    const got = [];
+    for (let i = 0; i < 21; i += 1) askWorker(REQUEST, () => got.push(i));
+    for (const { id } of made[0].sent) answer(id, {});
+    expect(got).toEqual(Array.from({ length: 20 }, (_, i) => i + 1));
+  });
+
+  it("does nothing where there is no worker to ask", async () => {
+    vi.stubGlobal("Worker", undefined);
+    const { askWorker } = await load();
+    expect(() => askWorker(REQUEST, () => {})).not.toThrow();
+    expect(made).toEqual([]);
   });
 });

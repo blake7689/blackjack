@@ -53,14 +53,14 @@ export function fit(summary) {
 export function runSimulation(params, onProgress) {
   const { rules, spots, rounds, strategy } = params;
   const basic = basicChart(rules);
-  const plain = strategy.chart === basic && !strategy.deviations && !strategy.betRamp;
+  const plain = strategy.chart === basic && !strategy.deviations && !strategy.betRamp && !params.betting;
   const total = plain ? rounds : 2 * rounds;
   const every = Math.ceil(total / 100);
   const progress = (before) => onProgress && ((dealt) => (before + dealt) % every === 0 && onProgress((before + dealt) / total));
 
   const tally = playRun(params, { basic: strategy.chart === basic ? undefined : basic, onRound: progress(0) });
   const compare = plain ? null : playRun(
-    { ...params, bet: minimumBet(params), strategy: { ...strategy, chart: basic, deviations: false, betRamp: null } },
+    { ...params, bet: minimumBet(params), betting: null, strategy: { ...strategy, chart: basic, deviations: false, betRamp: null } },
     { onRound: progress(rounds) },
   );
   return fit({

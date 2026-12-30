@@ -2,12 +2,15 @@
 import { HandResult } from "../constants/handResult";
 import { rulePresetOf } from "../rulePresets";
 import { gradeDecision, recommendDecision } from "./recommend";
+import { findMistakes, mistakeCost } from "./roundTips";
 
 const RANKS = { ace: "A", king: "K", queen: "Q", jack: "J" };
 const SUITS = { hearts: "♥", diamonds: "♦", clubs: "♣", spades: "♠" };
 const short = (c) => `${RANKS[c.rank] ?? c.rank}${SUITS[c.suit]}`;
 
-export function roundSummary({ hands, dealer, decisions, strategy, settings, betShoe, betTc }) {
+export function roundSummary({ hands, dealer, decisions, strategy, settings, betShoe, betTc, answers }) {
+  // Left out when any missed move has no odds answer yet: the settle never waits for one (#252).
+  const mistakes = findMistakes(decisions, strategy, settings, answers);
   // Graded here, against the strategy active now.
   const graded = decisions.map((d) => ({
     tag: d.tag,
@@ -31,6 +34,8 @@ export function roundSummary({ hands, dealer, decisions, strategy, settings, bet
     blackjacks: played.filter((h) => h.isBlackjack).length,
     decisions: graded.length,
     misses: graded.filter((g) => !g.match).length,
+    dealerUp: dealer.cards[0]?.value, // ace 11
+    ...(mistakes.every((m) => m.cost !== null) && { mistakeCost: mistakeCost(mistakes) }),
     detail: {
       decks: settings.deckCount,
       dealer: { cards: dealer.cards.map(short), total: dealer.total },

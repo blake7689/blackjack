@@ -20,7 +20,7 @@ test('a split and a double share the round id with the settle, and the next roun
   await deal(page);
   await press(page, 'Split');
   await press(page, 'Double'); // the first hand (4 + king)
-  await press(page, 'Stay');
+  await press(page, 'Stand');
   await nextHand(page);
   await expect.poll(() => api.settles.length).toBe(1);
   await expect(page.getByText('Place your bets', { exact: true })).toBeVisible();
@@ -46,7 +46,7 @@ test('a settle that gets no answer is retried with the very same body (#238)', a
     return route.fulfill({ status: 503, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: '{}' });
   });
   await deal(page);
-  await press(page, 'Stay');
+  await press(page, 'Stand');
   await expect.poll(() => bodies.length, { timeout: 30_000 }).toBe(2);
   expect(bodies[1]).toBe(bodies[0]);
   expect(JSON.parse(bodies[0]).roundId).toMatch(V4);
@@ -58,7 +58,7 @@ test('"That round is already settled." on the settle: said once, not retried, an
   await deal(page);
   await press(page, 'Split');
   await press(page, 'Double');
-  await press(page, 'Stay');
+  await press(page, 'Stand');
   await nextHand(page);
   await expect.poll(() => api.settles.length).toBe(1);
   // the stub refuses, so its balance stays at 1000 less the three stakes, whatever the hands made

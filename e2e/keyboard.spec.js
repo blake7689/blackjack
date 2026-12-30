@@ -1,7 +1,7 @@
 import { test, expect, stubApi, seedRandom, login } from './fixtures';
 
 // Keyboard-only play (#85, DESIGN section 8). Seeds as in smoke.spec.js.
-// Seed 183: king of diamonds + 4 of clubs (14) against a 6 of clubs; Hit draws the 5 of hearts (19), Stay, the dealer draws to 19 (a push).
+// Seed 183: king of diamonds + 4 of clubs (14) against a 6 of clubs; Hit draws the 5 of hearts (19), Stand, the dealer draws to 19 (a push).
 // Seed 65: 3 of diamonds + jack of spades (13) against an ace of clubs (insurance is offered; the dealer has no blackjack).
 
 test('a whole round with the keyboard alone: chip, deal, hit, stay, next hand, and focus lands where it should (#85)', async ({ page }) => {

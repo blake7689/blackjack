@@ -13,7 +13,7 @@ import { money, setCurrency } from "../utils/money";
 
 // Saved settings on the server (#36), controlled per test.
 const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(), token: null }));
-vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: () => new Promise(() => {}) })); // strategies: never answered
+vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: () => new Promise(() => {}), getBettingStrategies: () => new Promise(() => {}) })); // strategies: never answered
 vi.mock("../utils/api", () => ({ getToken: () => remote.token }));
 
 // The table itself is not under test here: Game decides whether to show it.
@@ -403,9 +403,12 @@ describe("GameProvider auto deal (#88)", () => {
     for (let i = 0; i < 10 && ctx.state.phase !== GamePhases.POST_ROUND; i++) tick();
     expect(ctx.state.phase).toBe(GamePhases.POST_ROUND);
   };
-  // From the results screen to the armed deal: CONTINUE, then END_ROUND, one Rate of Play each.
+  // From the results screen to the armed deal: CONTINUE (one hand: the delay, at least 1 s), then END_ROUND, one Rate of Play.
   const toArmed = (ctx) => {
-    tick();
+    const wait = Math.max(1000, ctx.state.settings.autoDealDelay);
+    advance(wait - 1);
+    expect(ctx.state.phase).toBe(GamePhases.POST_ROUND);
+    advance(1);
     expect(ctx.state.phase).toBe(GamePhases.END_ROUND);
     tick();
     expect(ctx.state.phase).toBe(GamePhases.PRE_DEAL);
@@ -417,7 +420,7 @@ describe("GameProvider auto deal (#88)", () => {
     const { ctx, player, container } = startAuto();
     playOut(ctx);
     expect(ctx.state.phase).toBe(GamePhases.POST_ROUND);
-    tick(); // no click: the results move on after one step
+    advance(DELAY); // no click: the results move on after the delay (#252)
     expect(ctx.state.phase).toBe(GamePhases.END_ROUND);
     tick(); // END_ROUND rebets
     expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, betCircle: 10, autoDealPending: true });
@@ -437,6 +440,24 @@ describe("GameProvider auto deal (#88)", () => {
     expect(all[4]).toEqual(all[1]); // the auto deal's opening bet has the shape of the manual one
     expect(newRoundBets(player)).toHaveLength(2);
     expect(ctx.state.hands[0].cards).toHaveLength(2);
+  });
+
+  it.each([[0, 3000], [5000, 5000]])("takes the cards of three hands only after a second a hand, or the delay if longer (delay %i ms: %i ms)", (autoDealDelay, wait) => {
+    shoes.push(stackedShoe(["10", "10", "10", "10", "9", "9", "9", "7"]));
+    const { ctx } = setup();
+    act(() => ctx.actions.startGame());
+    act(() => { ctx.actions.changeSettings({ ...AUTO, autoDealDelay, handSpots: 3 }); });
+    act(() => ctx.actions.addSpots([10, 10, 10]));
+    act(() => ctx.actions.deal());
+    tick(); // DEAL_DONE
+    for (let i = 0; i < 3; i++) act(() => ctx.actions.stand(i));
+    for (let i = 0; i < 10 && ctx.state.phase !== GamePhases.POST_ROUND; i++) tick();
+    expect(ctx.state.hands).toHaveLength(3);
+    expect(ctx.state.autoBar).toMatchObject({ type: "CONTINUE", ms: wait });
+    advance(wait - 1);
+    expect(ctx.state.phase).toBe(GamePhases.POST_ROUND);
+    advance(1);
+    expect(ctx.state.phase).toBe(GamePhases.END_ROUND);
   });
 
   it("with a delay of 0 deals right after the CONTINUE and END_ROUND steps", () => {
@@ -514,7 +535,7 @@ describe("GameProvider auto deal (#88)", () => {
     it("pauses with the notice, places no bet and never schedules a deal", () => {
       const { ctx, player } = loseBig();
       const before = events(player).length;
-      tick(); // CONTINUE
+      advance(DELAY); // CONTINUE
       tick(); // END_ROUND: 0 < $1,000
       expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, betCircle: 0, autoDealPending: false, autoDealPaused: true });
       expect(ctx.state.notice).toBe("Not enough credits to rebet $1,000: auto deal paused");
@@ -872,7 +893,7 @@ describe("GameProvider auto deal (#88)", () => {
       const { ctx } = startAuto();
       expect(ctx.state.autoBar).toBeNull();
       playOut(ctx);
-      expect(ctx.state.autoBar).toMatchObject({ type: "CONTINUE", ms: 1000 }); // the results move on after one Rate of Play
+      expect(ctx.state.autoBar).toMatchObject({ type: "CONTINUE", ms: DELAY }); // the cards stay for the delay too (#252)
       toArmed(ctx);
       expect(ctx.state.autoBar).toMatchObject({ type: "DEAL", ms: DELAY });
       const began = ctx.state.autoBar.at;

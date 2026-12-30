@@ -78,6 +78,24 @@ describe("/stats", () => {
     expect(requests).toEqual([]);
   });
 
+  it("has the Settings button in its head, as the table does", async () => {
+    await view();
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+    expect(screen.getByTestId("location").textContent).toBe("/settings");
+  });
+
+  it("opens Strategy from the menu again after it was closed, though the address already names it", async () => {
+    await view({ path: "/stats#strategy" });
+    for (let i = 0; i < 2; i++) {
+      expect(head("Strategy").getAttribute("aria-expanded")).toBe("true");
+      await open("Strategy"); // closes it
+      expect(head("Strategy").getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+      fireEvent.click(within(screen.getByRole("navigation", { name: "Menu" })).getByRole("button", { name: "Strategy" }));
+      await flush();
+    }
+  });
+
   it("arrives with the three sections closed, fetches nothing, and Table goes back to the game", async () => {
     await view();
     expect(screen.getByRole("heading", { level: 1, name: "Analytics" })).toBeTruthy();
@@ -239,7 +257,7 @@ describe("Overview", () => {
   it("shows net, rounds, hands, accuracy and the rates of hands, labelled as such", async () => {
     const section = await show();
     expect([tile("Net"), tile("Rounds"), tile("Hands"), tile("Accuracy")]).toEqual(["+$125", "1,234", "10", "92%"]);
-    expect(section.getByText("Net counts rounds. Rates count hands: a split counts twice.")).toBeTruthy();
+    expect(section.getByText("Win and loss rates count each hand, so a split counts twice.")).toBeTruthy();
     expect(section.getByText("A blackjack also counts as won or pushed.")).toBeTruthy();
     expect([...body("overview").querySelectorAll(".bars li")].map((li) => [li.firstChild.textContent, li.querySelector("b").textContent, li.querySelector(".viz-tip").textContent])).toEqual([
       ["Won", "40%", "4 of 10 hands"], ["Pushed", "10%", "1 of 10 hands"], ["Lost", "50%", "5 of 10 hands"], ["Blackjacks", "20%", "2 of 10 hands"],
@@ -247,9 +265,9 @@ describe("Overview", () => {
     expect(section.getByText("Outcome rates (share of hands)")).toBeTruthy();
   });
 
-  it("says that rounds of more than 12 hands are not kept, once (#238)", async () => {
+  it("says how long history is kept and which round is not recorded, once (#238, #252)", async () => {
     const section = await show();
-    expect(section.getAllByText("Rounds of more than 12 hands are not kept.")).toHaveLength(1);
+    expect(section.getAllByText("History is kept for 365 days. A single round split into more than 12 hands is not recorded.")).toHaveLength(1);
   });
 
   it("draws net by day from the stats, fetching no rounds", async () => {
@@ -302,7 +320,7 @@ describe("the Session range", () => {
     await session();
     await open("History");
     expect(shown()).toBe(2);
-    expect(requests.map((r) => r.params)).toEqual([{ limit: "100" }, { from: START, limit: "50" }]);
+    expect(requests.map((r) => r.params)).toEqual([{ limit: "100" }, { from: START, limit: "10" }]);
   });
 
   it("is empty in every section before this sign-in's first round, which the next load shows", async () => {
@@ -333,7 +351,7 @@ describe("the Session range", () => {
     fireEvent.click(screen.getByRole("button", { name: "Load more" }));
     await flush();
     expect(lookups().map((r) => r.params.before)).toEqual([undefined, "8", "5", "4"]);
-    expect(requests.filter((r) => r.params.from).map((r) => r.params)).toEqual([{ from: START, limit: "50" }, { from: START, limit: "50", before: "9" }]);
+    expect(requests.filter((r) => r.params.from).map((r) => r.params)).toEqual([{ from: START, limit: "10" }, { from: START, limit: "10", before: "9" }]);
   });
 
   it("a failed lookup is the section's error, and Try again loads it", async () => {
@@ -364,7 +382,7 @@ describe("History", () => {
       row(1, { stake: 10, payout: 20 }),
     ]);
     await show();
-    expect(requests[0].params).toEqual({ limit: "50" });
+    expect(requests[0].params).toEqual({ limit: "10" });
     expect(groups()).toHaveLength(2);
     expect(summary(groups()[0])).toEqual(["1 round", "+$15", "Europe", "1 deck"]);
     expect(summary(groups()[1])).toEqual(["3 rounds", "$0", "Vegas, Atlantic City", "6 decks"]);
@@ -372,10 +390,10 @@ describe("History", () => {
     expect(more()).toBeNull();
   });
 
-  it("ends with the note that rounds of more than 12 hands are not kept, also after Load more, and not when there are no rounds (#238)", async () => {
+  it("ends with the note about what history keeps, also after Load more, and not when there are no rounds (#238, #252)", async () => {
     server.list = page([row(2), row(1)], 1);
     await show();
-    const note = () => screen.queryAllByText("Rounds of more than 12 hands are not kept.");
+    const note = () => screen.queryAllByText("History is kept for 365 days. A single round split into more than 12 hands is not recorded.");
     expect(note()).toHaveLength(1);
     expect(note()[0].className).toBe("note");
     fireEvent.click(more());
@@ -409,11 +427,11 @@ describe("History", () => {
     expect(panel.hidden).toBe(true);
   });
 
-  it("names the spot when the round had several, and tags a surrender", async () => {
+  it("numbers the hands across spots with no spot label, and tags a surrender", async () => {
     server.list = page([row(1, { spots: 3, detail: { hands: [hand({ spot: 0 }), hand({ spot: 1 }), hand({ spot: 2, result: "Surrendered" })] } })]);
     await show();
     fireEvent.click(rounds()[0]);
-    expect([...document.querySelectorAll(".rnd-hand b")].map((b) => b.textContent)).toEqual(["Spot 1, Hand 1: 10♠ 6♥", "Spot 2, Hand 2: 10♠ 6♥", "Spot 3, Hand 3: 10♠ 6♥"]);
+    expect([...document.querySelectorAll(".rnd-hand b")].map((b) => b.textContent)).toEqual(["Hand 1: 10♠ 6♥", "Hand 2: 10♠ 6♥", "Hand 3: 10♠ 6♥"]);
     expect(document.querySelector(".rnd-h .tag.surrender").textContent).toBe("Surrender");
     expect([...document.querySelectorAll(".rnd-hand li")].map((li) => li.textContent)).toEqual(Array(3).fill("Stand — wanted Hit"));
   });
@@ -449,7 +467,7 @@ describe("History", () => {
     expect(more().getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(more()); // one request at a time
     await flush();
-    expect(requests.map((r) => r.params)).toEqual([{ limit: "50", before: "4" }]);
+    expect(requests.map((r) => r.params)).toEqual([{ limit: "10", before: "4" }]);
     await act(async () => { next.resolve(page([row(3), row(2, { shoeId: "c" })])); });
     await flush();
     expect(groups().map((g) => rounds(g).length)).toEqual([1, 2, 1]);
@@ -471,6 +489,111 @@ describe("History", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(rounds()).toHaveLength(2);
     expect(more()).toBeTruthy();
+  });
+});
+
+describe("History with no limit (#252)", () => {
+  const show = async () => { await view(); await open("History"); };
+  const box = () => screen.getByRole("region", { name: "Round history" });
+  const more = () => screen.queryByRole("button", { name: "Load more" });
+  const ids = () => [...document.querySelectorAll(".rnd-h")].map((b) => Number(b.dataset.round));
+  const shown = () => box().nextElementSibling;
+  const load = async () => { fireEvent.click(more()); await flush(); };
+  // `total` stored rounds, newest (highest id) first, seven to a shoe, paged by id as the API does.
+  const serve = (total) => ({ before, limit }) => {
+    const top = before ? Number(before) - 1 : total;
+    const items = Array.from({ length: Math.min(Number(limit), top) }, (_, i) => row(top - i, { shoeId: `shoe-${Math.ceil((top - i) / 7)}` }));
+    return page(items, top > items.length ? items.at(-1).id : null);
+  };
+  const refuse = (status) => { server.refusal = status; };
+  const paged = (total) => {
+    server.list = serve(total);
+    const fetched = globalThis.fetch;
+    vi.stubGlobal("fetch", vi.fn((url, options) => (server.refusal && url.includes("before=")
+      ? Promise.resolve({ ok: false, status: server.refusal, headers: { get: () => "30" }, text: async () => JSON.stringify({ message: "Slow down" }) })
+      : fetched(url, options))));
+  };
+
+  it("is a labelled region that takes focus, so the arrows can scroll it", async () => {
+    await show();
+    expect([box().tabIndex, box().className]).toEqual([0, "rnd-box"]);
+    expect(box().querySelectorAll(".rnd")).toHaveLength(1);
+  });
+
+  it("reaches every one of 1,120 stored rounds, 10 at a time, each shoe in one group", { timeout: 60_000 }, async () => {
+    server.list = serve(1120);
+    await show();
+    expect(shown().textContent).toBe("10 rounds loaded");
+    expect(shown().getAttribute("aria-live")).toBe("polite");
+    // not by role: asking that 111 times over a thousand rows takes longer than the test's limit
+    const next = () => [...document.querySelectorAll(".rnd-box button:not(.rnd-h)")].find((b) => b.textContent === "Load more");
+    for (let loads = 0; next(); loads++) {
+      expect(loads).toBeLessThan(120);
+      fireEvent.click(next());
+      await flush();
+    }
+    expect(more()).toBeNull();
+    expect(ids()).toEqual(Array.from({ length: 1120 }, (_, i) => 1120 - i));
+    expect(shown().textContent).toBe("All 1120 rounds loaded");
+    expect(document.querySelectorAll(".shoe-grp")).toHaveLength(160); // no shoe split in two by a page boundary
+    expect([...document.querySelectorAll(".shoe-sum > span:first-child")].every((s) => s.textContent === "7 rounds")).toBe(true);
+    expect(screen.queryByText("so far (more of this shoe may follow)")).toBeNull();
+    expect(requests.map((r) => r.params.before)).toEqual([undefined, ...Array.from({ length: 111 }, (_, i) => String(1111 - 10 * i))]);
+  });
+
+  it("moves the focus to the first round added while Load more still has it, also when the button goes", async () => {
+    server.list = serve(25);
+    await show();
+    act(() => more().focus());
+    await load();
+    expect(document.activeElement.dataset.round).toBe("15");
+    act(() => more().focus());
+    await load();
+    expect([more(), document.activeElement.dataset.round]).toEqual([null, "5"]);
+  });
+
+  it("leaves the focus where the player took it while the page was on its way", async () => {
+    const next = deferred();
+    server.list = (params) => (params.before ? next.promise : page([row(5)], 5));
+    await show();
+    act(() => more().focus());
+    fireEvent.click(more());
+    act(() => head("History").focus());
+    await act(async () => { next.resolve(page([row(4)])); });
+    await flush();
+    expect(ids()).toEqual([5, 4]);
+    expect(document.activeElement).toBe(head("History"));
+  });
+
+  it("keeps the focus in the box when the last page turns out to be empty", async () => {
+    server.list = (params) => (params.before ? page([]) : page([row(5)], 5));
+    await show();
+    act(() => more().focus());
+    await load();
+    expect([more(), document.activeElement, ids()]).toEqual([null, box(), [5]]);
+    expect(shown().textContent).toBe("1 round loaded");
+  });
+
+  it.each([
+    [429, "Couldn't load more rounds. Too many requests: wait a minute, then try again."],
+    [500, "Couldn't load more rounds."],
+  ])("keeps the rows after a %i, says so, holds the focus on the button and loads on the next press", async (status, message) => {
+    paged(120);
+    await show();
+    const before = ids();
+    refuse(status);
+    act(() => more().focus());
+    await load();
+    expect(screen.getByRole("alert").textContent).toBe(message);
+    expect(box().contains(screen.getByRole("alert"))).toBe(true);
+    expect(ids()).toEqual(before);
+    expect(shown().textContent).toBe("10 rounds loaded");
+    expect([document.activeElement, more().getAttribute("aria-disabled")]).toEqual([more(), "false"]);
+    refuse(null);
+    await load();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(ids()).toHaveLength(20);
+    expect(document.activeElement.dataset.round).toBe("110");
   });
 });
 

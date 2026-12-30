@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 import { lazyReload } from "./utils/lazyReload";
 import Sprite from "./components/Sprite/Sprite";
 import { ErrorScreen, LoadingScreen } from "./components/PageScreens/PageScreens";
@@ -28,6 +28,7 @@ export default function App() {
             <Route path="/stats" element={<Suspense fallback={<LoadingScreen />}><Stats /></Suspense>} />
             <Route path="/login" element={<Login key="login" />} />
             <Route path="/signup" element={<Login key="signup" signup />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </>
       )}

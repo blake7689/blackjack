@@ -5,6 +5,7 @@ import { animations } from "./setup";
 import PlayerHand from "../components/Playerhand/PlayerHand";
 import { BET_MS, PAYOUT_MS } from "../utils/chipFlight";
 import { queue } from "../utils/cardAnimation";
+import * as sounds from "../utils/sound";
 import { stackedShoe } from "../utils/_tests_/stackedShoe";
 import { HandStatus } from "../utils/constants/handStatus";
 import { HandResult } from "../utils/constants/handResult";
@@ -67,6 +68,19 @@ describe("PlayerHand: chips arriving and leaving", () => {
     expect(ghosts()).toHaveLength(1);
     advance(BET_MS);
     expect(chipsIn(spotStack(container))).toEqual(["#chip-25"]);
+  });
+
+  // StrictMode runs effects twice (the dev server does): the second run must neither show the chip early nor send it again.
+  it("the automatic rebet under StrictMode: no chip in the circle before the flight lands, one flight, one sound", () => {
+    const sound = vi.spyOn(sounds, "playSound");
+    const view = renderUI(<Stage><PlayerHand {...base} hand={{ ...empty(), bet: 25 }} /></Stage>, { reactStrictMode: true }); // at the root, or the effects do not run twice
+    expect(chipsIn(spotStack(view.container))).toEqual([]);
+    expect(ghosts()).toHaveLength(1);
+    expect(sound.mock.calls.filter(([name]) => name === "chip")).toHaveLength(1);
+    advance(BET_MS - 1);
+    expect(chipsIn(spotStack(view.container))).toEqual([]);
+    advance(1);
+    expect(chipsIn(spotStack(view.container))).toEqual(["#chip-25"]);
   });
 
   it("Rebet and 2x fly a short burst; the stack shows when the last chip lands", () => {

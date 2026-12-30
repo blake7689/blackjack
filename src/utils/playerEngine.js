@@ -1,5 +1,6 @@
 import { apiGet, apiPost, apiPut, apiDelete, getToken, setToken, clearToken, swapToken, COLD_START_TIMEOUT_MS } from "./api";
 import { dropDraft } from "./strategy/savedDraft";
+import { cleanPlan, validPlan } from "./strategy/betting";
 
 // The API's /api/player/me profile; it never includes a password or a player id. //
 export function normalizePlayer(profile) {
@@ -59,7 +60,7 @@ export const changePassword = (currentPassword, newPassword, userName) => swapTo
 // The caller drops the token, and only if the same session is still signed in (#212).
 export const deleteMe = (currentPassword) => apiDelete("/player/me", { currentPassword });
 
-// A deliberate sign-out (log out, account delete) also forgets the kept strategy draft; an expired session does not (savedDraft.js).
+// A deliberate sign-out (log out, account delete) also forgets the kept strategy drafts; an expired session does not (savedDraft.js).
 export const logoutPlayer = () => {
   clearToken();
   dropDraft();
@@ -82,6 +83,13 @@ export const getStrategies = () => getArray("/player/me/strategies");
 // A write may be the first call after the API has gone cold, so it waits that out.
 export const saveStrategy = ({ id, ...strategy }) => apiPut(`/player/me/strategies/${id}`, strategy, false, COLD_START_TIMEOUT_MS);
 export const deleteStrategy = (id) => apiDelete(`/player/me/strategies/${id}`, undefined, COLD_START_TIMEOUT_MS);
+
+// The player's own betting strategies (#252), like the strategies above. A row the app could not bet by is left out.
+export const getBettingStrategies = async () => (await getArray("/player/me/betting-strategies"))
+  .filter((plan) => typeof plan?.id === "string" && validPlan(plan))
+  .map((plan) => ({ id: plan.id, ...cleanPlan(plan) }));
+export const saveBettingStrategy = ({ id, ...plan }) => apiPut(`/player/me/betting-strategies/${id}`, plan, false, COLD_START_TIMEOUT_MS);
+export const deleteBettingStrategy = (id) => apiDelete(`/player/me/betting-strategies/${id}`, undefined, COLD_START_TIMEOUT_MS);
 
 // Saved simulator runs (#3), newest first. PUT creates, renames or pins (the client makes the id), so it sends the whole run; at 50 the server
 // drops the oldest unpinned one. A write may be the first call after the API has gone cold, so it waits that out too.
@@ -115,14 +123,19 @@ export const getRoundStats = (params) => getListed(`/player/me/rounds/stats${que
 
 // Where the Session range starts, by the server's clock: the createdAt of this sign-in's oldest round (its shoeIds are `<key>:<n>`), null before one.
 // It pages through the whole history (100 a page, newest first), since rounds from another device may sit between this sign-in's; a page with none of
-// them is no reason to stop. shortcut: at most 10 pages (the latest 1,000 rounds), so past that the answer is the oldest of this sign-in's rounds seen
-// (null if none); a session filter in the API would lift it.
+// them is no reason to stop. Past 10 pages it goes on only while the last page still held one, so a long sitting is reached in full (History has no
+// limit, #252), and only while the cursor still moves down, so a bad answer cannot loop for ever. shortcut: rounds of this sign-in lying behind
+// 1,000 of another device's are not found; a session filter in the API would be exact.
 export async function getSessionStart(key, stale) {
   let start = null;
   let before;
-  for (let page = 0; page === 0 || (page < 10 && before && !stale()); page += 1) {
+  let mine;
+  let older = true;
+  for (let page = 0; page === 0 || (before && !stale() && (page < 10 || (mine && older))); page += 1) {
     const { items, nextBefore } = await getRounds({ limit: 100, before });
-    start = items.findLast((round) => round.shoeId?.startsWith(`${key}:`))?.createdAt ?? start;
+    mine = items.findLast((round) => round.shoeId?.startsWith(`${key}:`));
+    start = mine?.createdAt ?? start;
+    older = !(nextBefore >= before);
     before = nextBefore;
   }
   return start;

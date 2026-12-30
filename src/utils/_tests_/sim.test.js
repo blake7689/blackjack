@@ -540,7 +540,7 @@ describe("words", () => {
   });
 
   it("describe a difference, with a cost only when there is one", () => {
-    expect(differenceText(["h16v10", "stand", "hit", 4120, 0.031])).toBe("Hard 16 vs 10 · Stand instead of Hit · 4,120× · ≈ −3¢ each");
+    expect(differenceText(["h16v10", "stand", "hit", 4120, 0.031])).toBe("Hard 16 vs 10 · Stand instead of Hit · 4,120× · ≈ −3% of the bet each");
     for (const cost of [0, -0.2, 0.004, null]) expect(differenceText(["h16v10", "surrender", "decline", 1, cost])).toBe("Hard 16 vs 10 · Surrender instead of Decline · 1×");
   });
 });
@@ -568,5 +568,35 @@ describe("the worker's simulate message", () => {
     self.onmessage({ data: { id: 2, type: "simulate", params: raw({ rounds: 1e9 }) } });
     expect(posted).toEqual([{ id: 2, result: { error: "invalid" } }]);
     vi.unstubAllGlobals();
+  });
+});
+
+// #252: the simulator takes even money on a blackjack paid 6:5, as Coach does, with any strategy and at any count.
+describe("even money on a blackjack that pays 6:5", () => {
+  const rules = (blackjackPayout) => ({ ...RULE_PRESETS.Vegas, blackjackPayout, blackjackPaysImmediately: false });
+  const answers = (blackjackPayout, strategy) => {
+    const { entries } = record(() => playRun(params({ rules: rules(blackjackPayout), rounds: 10000, strategy })));
+    return entries.filter((e) => e.state.phase === GamePhases.OFFERS && e.state.offers.evenMoney).map((e) => e.action.type);
+  };
+
+  it.each([["basic strategy", STRATEGY], ["a player's own chart", custom("S")]])("is taken every time it is offered by %s", (_, strategy) => {
+    const made = answers("6:5", strategy);
+    expect(made.length).toBeGreaterThan(5);
+    expect(new Set(made)).toEqual(new Set(["EVEN_MONEY"]));
+  });
+
+  it("is still declined at 3:2", () => {
+    const made = answers("3:2", STRATEGY);
+    expect(made.length).toBeGreaterThan(5);
+    expect(new Set(made)).toEqual(new Set(["DECLINE_OFFERS"]));
+  });
+});
+
+describe("the simulator's decisions carry no odds question (#252)", () => {
+  it("logs its choices with no `request`: the simulator never builds one", () => {
+    const { entries } = record(() => playRun(params()));
+    const made = entries.flatMap((e) => e.state.decisions);
+    expect(made.length).toBeGreaterThan(0);
+    expect(made.filter((d) => d.request !== undefined)).toEqual([]);
   });
 });

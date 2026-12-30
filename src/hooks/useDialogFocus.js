@@ -11,7 +11,7 @@ export function useDialogFocus(ref, onClose, first = "button") {
     const onKeyDown = (e) => {
       if (e.key === "Escape") return latest.current();
       if (e.key !== "Tab") return;
-      const stops = ref.current.querySelectorAll("input, button");
+      const stops = ref.current.querySelectorAll("input, select, button");
       const [start, end] = [stops[0], stops[stops.length - 1]];
       if (document.activeElement === (e.shiftKey ? start : end)) { e.preventDefault(); (e.shiftKey ? end : start).focus(); }
     };

@@ -65,7 +65,7 @@ test('the Table rules sheet has no serious accessibility violations, over the ta
 
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Home' }).click();
-  await page.getByRole('button', { name: 'Rules' }).click();
+  await page.getByRole('button', { name: 'Table rules' }).click();
   await expect(sheet).toBeVisible();
   await expectNoSeriousA11y(page, 'rules sheet, over Home');
 });
@@ -92,13 +92,13 @@ test('game board mid-round has no serious accessibility violations (#120)', asyn
 
 test('game board at the results has no serious accessibility violations, and announces them (#85)', async ({ page }) => {
   await stubApi(page);
-  await seedRandom(page, 183); // the smoke test's deal: Hit makes 19, Stay, the dealer draws to 19 (a push)
+  await seedRandom(page, 183); // the smoke test's deal: Hit makes 19, Stand, the dealer draws to 19 (a push)
   await openTable(page);
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.board.busy')).toHaveCount(0);
   await expect(page.locator('.msg .verdict')).toBeVisible();
@@ -134,7 +134,7 @@ test('the top bar, its menu and the dock keys are at least 44 px, in every face 
   await offers.getByRole('button', { name: 'No thanks' }).click();
   await expect(page.getByRole('button', { name: 'Hit', exact: true })).toBeEnabled({ timeout: 15_000 });
   await small('your move');
-  await page.getByRole('button', { name: 'Stay', exact: true }).click();
+  await page.getByRole('button', { name: 'Stand', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await small('results');
 });
@@ -170,11 +170,14 @@ test.describe('settings', () => {
     });
   }
 
-  test('Settings with Sound & haptics open and Sound on (Volume enabled) has no serious accessibility violations (#86)', async ({ page }) => {
+  // Sound is "coming soon" (#252), so Volume can no longer be enabled: the scan has Vibration on and the save bar over the dimmed controls.
+  test('Settings with Sound & haptics open, Sound coming soon and Vibration on has no serious accessibility violations (#86, #252)', async ({ page }) => {
     await page.getByRole('button', { name: /^Sound & haptics/ }).click();
-    await page.locator('label.sw', { hasText: 'Sound' }).click(); // the checkbox sits under its track: tap the row
-    await expect(page.getByRole('slider', { name: 'Volume' })).toBeEnabled();
-    await expectNoSeriousA11y(page, 'settings, Sound & haptics open, Sound on');
+    await page.locator('label.sw', { hasText: 'Vibration' }).click(); // the checkbox sits under its track: tap the row
+    await expect(page.getByRole('switch', { name: /^Vibration/ })).toBeChecked();
+    await expect(page.getByText('Coming soon', { exact: true })).toHaveCount(2); // under Sound and under Volume
+    await expect(page.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-disabled', 'true');
+    await expectNoSeriousA11y(page, 'settings, Sound & haptics open, coming soon');
   });
 
   test('Settings with unsaved changes and the save bar has no serious accessibility violations (#84)', async ({ page }) => {

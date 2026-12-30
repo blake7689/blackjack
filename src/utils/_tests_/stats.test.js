@@ -15,10 +15,10 @@ describe("ranges and figures", () => {
     expect(Date.parse(rangeStart("7"))).toBeLessThan(Date.now()); // the clock by default
   });
 
-  it("netOf is payout less stake, to the cent; percent rounds down", () => {
+  it("netOf is payout less stake, to the cent; percent rounds to the nearest, never to a false 0 or 100", () => {
     expect(netOf(round(10, 22))).toBe(12);
     expect(netOf(round(0.1, 0.3))).toBe(0.2);
-    expect([percent(2, 3), percent(199, 200), percent(0, 5), percent(5, 5)]).toEqual([66, 99, 0, 100]);
+    expect([percent(2, 3), percent(2, 75), percent(199, 200), percent(1, 300), percent(0, 5), percent(5, 5)]).toEqual([67, 3, 99, 1, 0, 100]);
   });
 
   it("the bankroll line runs from 0, oldest first, to the cent", () => {

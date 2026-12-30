@@ -16,12 +16,25 @@ describe("Leave game and return Home?", () => {
     fireEvent.click(screen.getByRole("button", { name: "Nav Home" }));
     const dialog = screen.getByRole("dialog", { name: "Leave game and return Home?" });
     expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("Any bet in the circle will be lost.");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("This hand ends and any bets on it are lost.");
     const [safe, danger] = within(dialog).getAllByRole("button");
     expect([safe.textContent, danger.textContent]).toEqual(["Keep playing", "Leave"]);
     expect(document.activeElement).toBe(safe);
     expect(danger.className).toContain("danger-o");
     expect(safe.className).not.toContain("danger");
+  });
+
+  // the words follow the round, which plays on behind the dialog
+  it.each([
+    [GamePhases.PRE_DEAL, "Any bet in the circle is returned to you."],
+    [GamePhases.DEALING, "This hand ends and any bets on it are lost."],
+    [GamePhases.RESULTS, "This hand ends and any bets on it are lost."], // shown, but not paid yet
+    [GamePhases.POST_ROUND, "This round is already settled."],
+    [GamePhases.END_ROUND, "This round is already settled."],
+  ])("in %s says what really happens to the stake", (phase, words) => {
+    renderUI(<NavButtons />, { ...inRound, game: { phase } });
+    fireEvent.click(screen.getByRole("button", { name: "Nav Home" }));
+    expect(within(screen.getByRole("dialog")).getByText(words)).toBeTruthy();
   });
 
   it("Escape means Keep playing: it closes, resets nothing and returns focus to the Home button", () => {
@@ -105,6 +118,24 @@ describe("Log out?", () => {
     expect([safe.textContent, danger.textContent]).toEqual(["Stay logged in", "Log out"]);
     expect(document.activeElement).toBe(safe);
     expect(danger.className).toContain("danger-o");
+  });
+
+  it("warns that a payout still being sent can be lost, in place of saying the balance stays", () => {
+    renderUI(<NavButtons />, { path: "/game", player: { hasUnpaidPayout: () => true } });
+    fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
+    const dialog = screen.getByRole("dialog", { name: "Log out?" });
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("A payout is still being sent. Logging out now can lose it.");
+  });
+
+  it.each([
+    [GamePhases.PRE_DEAL, ""],
+    [GamePhases.RESULTS, " This hand ends and any bets on it are lost."],
+    [GamePhases.POST_ROUND, ""],
+  ])("in %s names the stake only while a hand is unsettled", (phase, words) => {
+    renderUI(<NavButtons />, { path: "/game", game: { phase } });
+    fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
+    const dialog = screen.getByRole("dialog");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe(`Your balance stays on your account.${words}`);
   });
 
   it("Escape keeps the session; Log out resets the game, signs out and goes Home", () => {

@@ -1,8 +1,9 @@
-import { describe, it, expect, afterEach } from "vitest";
-import { setCurrency } from "../money";
+import { describe, it, expect } from "vitest";
+import { DEVIATIONS } from "../strategy/deviations";
+import { STRATEGIES } from "../strategy/recommend";
 import {
   RULE_CATALOG, APP_TOGGLES, APP_SETTINGS, GROUPS, EDGE_NOTE, RULES_TITLE, VARIATIONS_TITLE, ADVANCED_TITLE,
-  visibleIn, togglesIn, hiddenKeys, choicesFor, patchFor, resetsTable, ruleSummary,
+  visibleIn, togglesIn, hiddenKeys, choicesFor, patchFor, resetsTable, ruleSummary, STRATEGY_HELP, MOVE_HINTS, MOVE_HINTS_OFF, oddsNote, strategyNote,
 } from "../ruleCatalog";
 import { RULE_PRESETS, rulePresetOf, CUSTOM } from "../rulePresets";
 import { initialGameState, SETTING_RANGES, RESET_SETTINGS } from "../gameReducer";
@@ -92,11 +93,11 @@ describe("ruleCatalog (#91, #84)", () => {
     }
   });
 
-  it("Gameplay keeps its settings: names, the Show hand totals subtitle, and the Auto deal 'Needs Rebet' subtitle", () => {
-    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "showOdds"]);
+  it("Gameplay keeps its settings: names, the Auto deal 'Needs Rebet automatically' subtitle", () => {
+    expect(Object.keys(APP_SETTINGS)).toEqual(["playTimeout", "handSpots", "resetInitialBet", "showTotals", "showCardCount", "autoDeal", "autoDealDelay", "soundOn", "soundVolume", "hapticsOn", "chipValues", "feltTheme", "accent", "mode", "tableMessages", "showKeyHints", "currency", "strategyHelp", "strategyId", "bettingId", "suggestBets", "showOdds", "moveHint"]);
     expect(APP_SETTINGS.playTimeout.label).toBe("Game speed");
-    expect(APP_SETTINGS.showTotals).toMatchObject({ label: "Show hand totals", sub: "Yours and the dealer's" });
-    expect(APP_SETTINGS.autoDeal).toMatchObject({ label: "Auto deal", sub: "Needs Rebet" });
+    expect(APP_SETTINGS.showTotals).toMatchObject({ label: "Show hand totals", });
+    expect(APP_SETTINGS.autoDeal).toMatchObject({ label: "Auto deal", sub: "Needs Rebet automatically" });
     expect(initialGameState.settings.showTotals).toBe(true);
   });
 
@@ -161,10 +162,9 @@ describe("ruleCatalog (#91, #84)", () => {
   });
 
   it("the note is Blake's wording exactly (L2-7), and the section titles", () => {
-    expect(EDGE_NOTE).toBe("House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.");
+    expect(EDGE_NOTE).toBe("House edge is an estimate for a player who uses basic strategy and declines insurance. A plus sign is worse for you. Insurance, House variations and Advanced options are not counted.");
     expect(EDGE_NOTE).toMatch(/estimate/);
-    expect(EDGE_NOTE).toMatch(/approximate/);
-    expect(EDGE_NOTE).toMatch(/plus sign means a worse deal/);
+    expect(EDGE_NOTE).toMatch(/plus sign is worse for you/);
     expect(EDGE_NOTE).toMatch(/Insurance, House variations and Advanced options are not counted/);
     expect([RULES_TITLE, VARIATIONS_TITLE, ADVANCED_TITLE]).toEqual(["Table rules", "House variations", "Advanced"]);
   });
@@ -415,16 +415,45 @@ describe("ruleCatalog (#91, #84)", () => {
   });
 });
 
-// Round 1 (#250): the two hints say what the settings do.
-describe("the Show odds and Strategy help hints", () => {
-  afterEach(() => setCurrency("USD"));
-
-  it.each([["USD", "$1"], ["GBP", "£1"], ["EUR", "€1"]])("Show odds says what a cent is of, in %s", (currency, one) => {
-    setCurrency(currency); // after the module was read: the hint is worded when it is read
-    expect(APP_SETTINGS.showOdds.hint).toBe(`Expected return of each move, in ¢ per ${one} bet`);
+// Round 2 (#252): the "i" texts, and the line under a choice that says what the chosen option does.
+describe("the Show odds, Strategy help and Strategy words", () => {
+  it("has short 'i' texts that carry no currency symbol", () => {
+    expect([APP_SETTINGS.showOdds.hint, APP_SETTINGS.strategyHelp.hint, APP_SETTINGS.strategyId.hint])
+      .toEqual(["Each move's chance of winning", "Help choosing your moves", "The chart that tips and grading follow"]);
+    expect([APP_SETTINGS.soundOn.hint, APP_SETTINGS.soundVolume.hint, APP_SETTINGS.soundOn.sub]).toEqual(["Table sounds are coming soon", "Table sounds are coming soon", "Coming soon"]);
   });
 
-  it("Strategy help says what Coach and Check each do", () => {
-    expect(APP_SETTINGS.strategyHelp.hint).toBe("Coach shows the move first; Check flags misses");
+  it("names the three kinds of help, 'check' stored as before and shown as Post Round Tips", () => {
+    expect(STRATEGY_HELP).toEqual([
+      { value: "off", label: "Off", hint: "No tips." },
+      { value: "coach", label: "Coach", hint: "Shows the best move before you play, and a tip after each round." },
+      { value: "check", label: "Post Round Tips", hint: "Quiet while you play, then a tip after each round." },
+    ]);
+  });
+
+  it("says what Show odds does on and off", () => {
+    expect([oddsNote(true), oddsNote(false)]).toEqual(["Each move shows your chance of winning. A push (tie) is not a win. Split is per hand.", "No figures on the moves."]);
+  });
+
+  it("offers the two ways Coach marks its move, underline first, and says when they do nothing (#252)", () => {
+    expect(MOVE_HINTS).toEqual([
+      { value: "underline", label: "Underline", hint: "A thin line under the button." },
+      { value: "tipbar", label: "Tip bar only", hint: "Nothing on the buttons; the tip bar says it." },
+    ]);
+    expect(APP_SETTINGS.moveHint).toEqual({ label: "Suggested move", hint: "How Coach marks the suggested move" });
+    expect(MOVE_HINTS_OFF).toBe("Only with Coach, which shows the move before you play.");
+  });
+
+  it("explains each built-in strategy, and a player's own with and without deviations", () => {
+    expect(strategyNote(STRATEGIES.basic)).toBe("Always plays the same hand the same way.");
+    expect(strategyNote(STRATEGIES["basic-dev"])).toBe("Changes up to 22 plays when the count calls for it: 12 against a 3 is a hit, but you stand at +2 or more. With Coach on, it also suggests bigger bets as the count rises.");
+    expect(strategyNote({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", deviations: false })).toBe("Your own chart.");
+    expect(strategyNote({ id: "0f8fad5b-d9cb-469f-a165-70867728950e", deviations: true })).toBe("Your own chart. It also makes the count plays, but squares you changed keep your move.");
+  });
+
+  // The note states facts about the deviations table: they are checked against it.
+  it("counts and describes the deviations as the table has them", () => {
+    expect(DEVIATIONS).toHaveLength(22);
+    expect(DEVIATIONS.find((d) => d.cell === "h12v3")).toEqual({ cell: "h12v3", index: 2, action: "stand" });
   });
 });

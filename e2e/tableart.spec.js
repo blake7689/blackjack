@@ -79,7 +79,7 @@ test('the count is never blank and moves one card at a time, as each lands face 
   await expect(page.getByRole('group', { name: 'Card count' })).toContainText('Count+1'); // king, 6 and 4 are down; the hole card is not counted
   await page.getByRole('button', { name: 'Hit' }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
 
   const rec = await page.evaluate(() => window.__count);
@@ -104,7 +104,7 @@ test('the menu opens from the keyboard, lists its items, Escape closes it and gi
   await page.keyboard.press('Enter');
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('button')).toHaveText(['Home', 'Table rules', 'Analytics', 'Settings', 'Log out']);
+  await expect(menu.getByRole('button')).toHaveText(['Home', 'Table rules', 'Analytics', 'Strategy', 'Settings', 'Log out']);
   await expect(menu.getByRole('radio')).toHaveCount(3); // the felt swatches
 
   await page.keyboard.press('Tab');
@@ -191,7 +191,7 @@ for (const [name, viewport, slides] of [['a 320 px phone', { width: 320, height:
     await expect(page.getByRole('img', { name: '5 of spades' })).toBeVisible();
     await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
     await expect(page.getByRole('img', { name: 'ace of hearts' })).toBeVisible();
-    await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.dealer-hand .fan-slot')).toHaveCount(8);
     await expect(page.locator('.player-hand .fan-slot')).toHaveCount(4);
@@ -244,6 +244,6 @@ test('five hands scroll one hand at a time, fading at the edges, with the hand i
   for (let i = 0; i < 5; i++) {
     await expect.poll(async () => { const t = await state(); return t.active === i && Math.abs(t.off) < 2; }, { message: `hand ${i + 1} is in play and centred` }).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'the page does not scroll sideways').toBe(true);
-    if (i < 4) await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+    if (i < 4) await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   }
 });

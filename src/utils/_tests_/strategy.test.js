@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { handActions } from "../blackjackLogic";
 import { RULE_PRESETS } from "../rulePresets";
-import { recommend, recommendOffer, recommendDecision, gradeDecision, STRATEGIES } from "../strategy/recommend";
+import { recommend, recommendOffer, recommendDecision, gradeDecision, blockedChoice, STRATEGIES } from "../strategy/recommend";
 import { explain } from "../strategy/explain";
 import { appliesTo, DEVIATIONS } from "../strategy/deviations";
 import { initialGameState } from "../gameReducer";
@@ -285,6 +285,78 @@ describe("offers", () => {
   });
 });
 
+describe("even money on a blackjack that pays 6:5 (#252)", () => {
+  const six = { ...vegas, blackjackPayout: "6:5", blackjackPaysImmediately: false };
+  const hand = { cards: cards("ace king"), bet: 10 };
+  const chart = { id: "c", chart: "S".repeat(340), deviations: false };
+  const ask = (offer, strategy, tc, settings = six) => recommendOffer(offer, hand, card("ace"), {}, strategy, tc, settings);
+
+  it.each([-10, 0, 2, 3, 10])("is taken at a count of %i by every strategy, and says why", (tc) => {
+    for (const strategy of [basic, counting, chart]) {
+      expect(ask("evenMoney", strategy, tc)).toEqual({ offer: "evenMoney", action: "evenMoney", cell: "insurance", sixToFive: true });
+    }
+  });
+
+  it("changes nothing at 3:2, or for insurance at 6:5", () => {
+    expect(ask("evenMoney", basic, 0, { ...six, blackjackPayout: "3:2" })).toMatchObject({ action: "decline" });
+    expect(ask("insurance", basic, 9)).toEqual({ offer: "insurance", action: "decline", cell: "insurance" });
+    expect(ask("insurance", counting, 3).action).toBe("insurance");
+  });
+
+  it("is graded so: declining it is a miss, taking it a match", () => {
+    const made = (action) => ({ phase: "offer", offer: "evenMoney", action, ranks: ["ace", "king"], up: "ace", tc: 0, legal: {} });
+    expect(gradeDecision(made("evenMoney"), basic, six)).toEqual({ match: true, wanted: "evenMoney" });
+    expect(gradeDecision(made("decline"), basic, six)).toEqual({ match: false, wanted: "evenMoney" });
+    expect(gradeDecision(made("decline"), basic, { ...six, blackjackPayout: "3:2" })).toEqual({ match: true, wanted: "decline" });
+  });
+});
+
+describe("the chart's first choice that cannot be made (blockedChoice, #252)", () => {
+  const chart = (code) => ({ id: "c", chart: code.repeat(340), deviations: false });
+  const none = { hit: true, double: false, split: false, surrender: false };
+  const blocked = (ranks, code, legal = none, patch = {}) => blockedChoice({ cards: cards(ranks) }, card("10"), legal, chart(code), { ...vegas, ...patch });
+
+  it.each([["D", "double"], ["d", "double"], ["P", "split"], ["R", "surrender"], ["r", "surrender"], ["q", "surrender"]])("chart letter %s names %s", (code, move) => {
+    expect(blocked("10 6", code)).toBe(move);
+  });
+
+  it.each(["H", "S"])("chart letter %s is never blocked", (code) => expect(blocked("10 6", code)).toBeNull());
+
+  it("names nothing where the choice can be made", () => {
+    expect(blocked("10 6", "D", { ...none, double: true })).toBeNull();
+    expect(blocked("8 8", "P", { ...none, split: true })).toBeNull();
+    expect(blocked("10 6", "R", { ...none, surrender: true })).toBeNull();
+  });
+
+  it("p is a split only where doubling after a split is allowed", () => {
+    expect(blocked("2 2", "p", none, { doubleAfterSplit: true })).toBe("split");
+    expect(blocked("2 2", "p", none, { doubleAfterSplit: false })).toBeNull();
+  });
+
+  it("never names surrender at a table with none; q then means split", () => {
+    expect(blocked("10 6", "R", none, { surrender: "none" })).toBeNull();
+    expect(blocked("8 8", "q", none, { surrender: "none" })).toBe("split");
+    expect(blocked("8 8", "q", { ...none, split: true }, { surrender: "none" })).toBeNull();
+  });
+
+  // vegas peeks, so early surrender against a ten is offered at the deal; once declined it is not a move the player "can't" make
+  it.each(["early", "earlyNoAce"])("never names surrender after %s surrender was offered and declined; a split hand, never offered it, still does", (surrender) => {
+    expect(blocked("10 6", "R", none, { surrender })).toBeNull();
+    expect(blocked("10 4 2", "R", none, { surrender })).toBeNull();
+    expect(blockedChoice({ cards: cards("10 6"), isSplit: true }, card("10"), none, chart("R"), { ...vegas, surrender })).toBe("surrender");
+  });
+
+  it("still names surrender where it was never offered: no peek, or an up card that gets no offer", () => {
+    expect(blocked("10 4 2", "R", none, { surrender: "early", dealerHoleBehaviour: "drawAfter" })).toBe("surrender");
+    expect(blockedChoice({ cards: cards("10 4 2") }, card("9"), none, chart("R"), { ...vegas, surrender: "early" })).toBe("surrender");
+  });
+
+  it("reads a pair from its pair row even when it cannot be split", () => {
+    expect(blockedChoice({ cards: cards("8 8") }, card("6"), none, basic, vegas)).toBe("split");
+    expect(blockedChoice({ cards: cards("5 5") }, card("6"), none, basic, vegas)).toBe("double");
+  });
+});
+
 describe("grading", () => {
   const legal = { hit: true, double: true, triple: true, split: false, surrender: true };
   const decision = (patch) => ({ phase: "play", ranks: ["6", "5"], up: "6", tc: 0, legal, ...patch });
@@ -313,38 +385,50 @@ describe("grading", () => {
 });
 
 describe("explain", () => {
-  const dev = (tc, below) => ({ tc, below });
+  // the published index of a play, at a count that makes it
+  const dev = (cell, action, tc) => ({ ...DEVIATIONS.find((d) => d.cell === cell && d.action === action), tc });
   it.each([
-    [{ action: "stand", cell: "h16v10", deviation: dev(4) }, "Count +4: the shoe is rich enough in tens to stand."],
-    [{ action: "insurance", cell: "insurance", offer: "insurance", deviation: dev(3) }, "Count +3: the shoe is rich enough in tens to take insurance."],
-    [{ action: "evenMoney", cell: "insurance", offer: "evenMoney", deviation: dev(3) }, "Count +3: the shoe is rich enough in tens to take even money."],
-    [{ action: "hit", cell: "h12v4", deviation: dev(-1, true) }, "Count -1: too few tens are left, so hit."],
-    [{ action: "stand", cell: "h16v10", deviation: dev(0) }, "Count 0: the shoe is rich enough in tens to stand."],
-    [{ action: "decline", offer: "insurance", cell: "insurance" }, "Insurance loses money unless the shoe is rich in tens, so say no."],
-    [{ action: "decline", offer: "evenMoney", cell: "insurance" }, "Even money gives up value over time, so keep your blackjack."],
-    [{ action: "decline", offer: "surrender", cell: "h12v10" }, "This hand is worth more than half your bet, so play it out."],
-    [{ action: "surrender", cell: "h16v10" }, "This hand loses so often that keeping half your bet is the better deal."],
-    [{ action: "split", cell: "pAv6" }, "Split aces and eights: two new hands do far better than a 12 or a 16."],
-    [{ action: "split", cell: "p8v10" }, "Split aces and eights: two new hands do far better than a 12 or a 16."],
-    [{ action: "split", cell: "p9v8" }, "Against an 8, two hands do better than playing this pair as one."],
-    [{ action: "split", cell: "p2v7" }, "Against a 7, two hands do better than playing this pair as one."],
-    [{ action: "stand", cell: "p10v6" }, "Never split tens or fives: together they are already a strong start."],
-    [{ action: "double", cell: "p5v6" }, "You're likely to finish ahead, so get more money in against a 6."],
-    [{ action: "hit", cell: "p5v10" }, "One card can't bust you, so take it."],
-    [{ action: "double", cell: "s17v4" }, "A soft hand can't bust with one more card, so double while the dealer shows a weak 4."],
-    [{ action: "double", cell: "h11vA" }, "You're likely to finish ahead, so get more money in against an ace."],
-    [{ action: "hit", cell: "s18v9" }, "A soft hand can't bust with one more card, and it can still improve."],
-    [{ action: "hit", cell: "pAv10" }, "A soft hand can't bust with one more card, and it can still improve."],
-    [{ action: "hit", cell: "h11v10" }, "One card can't bust you, so take it."],
-    [{ action: "hit", cell: "p4v10" }, "One card can't bust you, so take it."],
-    [{ action: "hit", cell: "h16v10" }, "Standing on 16 against a 10 loses more often than taking a card."],
-    [{ action: "stand", cell: "s19v10" }, "Your soft 19 is already good enough to stand on."],
-    [{ action: "stand", cell: "h17vA" }, "17 is strong enough: another card is more likely to hurt than help."],
-    [{ action: "stand", cell: "p9v7" }, "18 is strong enough: another card is more likely to hurt than help."],
-    [{ action: "stand", cell: "h13v6" }, "The dealer's 6 busts often, so don't risk busting first."],
-    [{ action: "stand", cell: "h16vA" }, "Standing is the best choice for 16 against an ace."],
+    [{ action: "stand", cell: "h16v10", deviation: dev("h16v10", "stand", 4) }, "At count +1 or more, stand."],
+    [{ action: "insurance", cell: "insurance", offer: "insurance", deviation: dev("insurance", "insurance", 3) }, "Insurance pays off from count +3."],
+    [{ action: "evenMoney", cell: "insurance", offer: "evenMoney", deviation: dev("insurance", "insurance", 5) }, "Take even money from count +3."],
+    [{ action: "hit", cell: "h12v4", deviation: { ...dev("h12v4", "hit", -1), below: true } }, "Under count 0, hit."],
+    [{ action: "hit", cell: "h13v2", deviation: dev("h13v2", "hit", -2) }, "Under count -1, hit."],
+    [{ action: "surrender", cell: "h15v10", deviation: dev("h15v10", "surrender", 0) }, "At count 0 or more, surrender."],
+    [{ action: "split", cell: "p10v6", deviation: dev("p10v6", "split", 4) }, "At count +4 or more, split."],
+    [{ action: "double", cell: "h9v7", deviation: dev("h9v7", "double", 6) }, "At count +3 or more, double."],
+    [{ action: "decline", offer: "insurance", cell: "insurance" }, "Insurance loses money unless many tens are left."],
+    [{ action: "decline", offer: "evenMoney", cell: "insurance" }, "Your blackjack earns more without it."],
+    [{ action: "decline", offer: "surrender", cell: "h12v10" }, "Playing on is worth more than half your bet."],
+    [{ action: "evenMoney", offer: "evenMoney", cell: "insurance", sixToFive: true }, "Blackjack pays only 6:5, so take the sure 1 to 1."],
+    [{ action: "surrender", cell: "h16v10" }, "You'd lose this often, so taking half back is better."],
+    [{ action: "split", cell: "pAv6" }, "Two hands beat playing a 12 or a 16."],
+    [{ action: "split", cell: "p8v10" }, "Two hands beat playing a 12 or a 16."],
+    [{ action: "split", cell: "p9v8" }, "Two hands beat one against an 8."],
+    [{ action: "split", cell: "p2v7" }, "Two hands beat one against a 7."],
+    [{ action: "stand", cell: "p10v6" }, "Keep your 20. It's very strong."],
+    [{ action: "double", cell: "p5v6" }, "You have the edge: double against a 6."],
+    [{ action: "hit", cell: "p5v10" }, "One card can't bust you."],
+    [{ action: "double", cell: "s17v4" }, "You can't bust, and the dealer's 4 is weak."],
+    [{ action: "double", cell: "h11vA" }, "You have the edge: double against an ace."],
+    [{ action: "hit", cell: "s18v9" }, "You can't bust, and the hand can get better."],
+    [{ action: "hit", cell: "pAv10" }, "You can't bust, and the hand can get better."],
+    [{ action: "hit", cell: "h11v10" }, "One card can't bust you."],
+    [{ action: "hit", cell: "p4v10" }, "One card can't bust you."],
+    [{ action: "hit", cell: "h16v10" }, "Standing on 16 against a 10 loses more than hitting."],
+    [{ action: "stand", cell: "s19v10" }, "Soft 19 is strong enough."],
+    [{ action: "stand", cell: "h17vA" }, "17 is strong enough. Another card likely hurts."],
+    [{ action: "stand", cell: "p9v7" }, "18 is strong enough. Another card likely hurts."],
+    [{ action: "stand", cell: "h13v6" }, "The dealer's 6 busts often. Don't bust first."],
+    [{ action: "stand", cell: "h16vA" }, "Standing is best for 16 against an ace."],
   ])("%j", (rec, sentence) => {
     expect(explain(rec)).toBe(sentence);
+  });
+
+  it("says the player's own chart where it differs from basic strategy, and basic's reason where it agrees", () => {
+    expect(explain({ action: "stand", cell: "h11v6" }, "double")).toBe("Your chart says stand.");
+    expect(explain({ action: "decline", offer: "surrender", cell: "h16v10" }, "surrender")).toBe("Your chart says not to surrender.");
+    expect(explain({ action: "surrender", offer: "surrender", cell: "p10v10" }, "decline")).toBe("Your chart says surrender.");
+    expect(explain({ action: "hit", cell: "h16v10" }, "hit")).toBe("Standing on 16 against a 10 loses more than hitting.");
   });
 
   it("has a sentence for every two-card hand of every preset, at a low and a high count", () => {

@@ -6,12 +6,12 @@ import { useLocation } from "react-router-dom";
 // header does not. Always at once: a smooth scroll runs on for ~300 ms and the hint bubble hides on any scroll (HintLayer, L1-38). `toScroll` waits
 // until the section is open: the body must be there, or the page is too short to scroll that far. `sections` must be a constant. //
 export function useSections(sections) {
-  const { hash } = useLocation();
+  const { hash, key } = useLocation(); // `key`: a link to the section already in the address opens it again
   const linked = sections.includes(hash.slice(1)) ? hash.slice(1) : null;
   const [open, setOpen] = useState(linked);
   const toScroll = useRef(null);
   const reveal = useCallback((id) => { toScroll.current = id; setOpen(id); }, []);
-  useEffect(() => { if (linked) reveal(linked); }, [linked, reveal]);
+  useEffect(() => { if (linked) reveal(linked); }, [linked, key, reveal]);
   useEffect(() => {
     if (!toScroll.current || toScroll.current !== open) return;
     document.getElementById(`sec-${open}`)?.scrollIntoView({ block: "start", behavior: "auto" });

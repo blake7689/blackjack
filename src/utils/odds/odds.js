@@ -1,5 +1,5 @@
-// Hand odds (#15): the expected return of each move per $1 of the hand's bet. Pure, and fed only what the player can see: the hand, the
-// dealer's up card and the composition (the shoe less the face-up cards seen). Never the shoe's order, the hole card or a hidden card.
+// Hand odds (#15): each move's expected return per $1 of the hand's bet and, under `win`, its chance of winning (a push is not a win; #252).
+// Pure, and fed only what the player can see: the hand, the dealer's up card and the composition (the shoe less the face-up cards seen). Never the shoe's order, the hole card or a hidden card.
 // Exact and composition dependent, except where a comment says otherwise. A composition is 10 counts: values 2 to 10, then aces (11).
 import { canDouble, canHit, canSplit, canSurrender } from "../blackjackLogic";
 import { DealerHoleOptions } from "../constants/dealerHoleOptions";
@@ -98,14 +98,14 @@ function table(up, counts, settings, peeked) {
     // The chance the dealer's unseen card makes a blackjack.
     natural: () => (natural < 0 || barred >= 0 ? 0 : left[natural] / n),
     key: () => drawn,
-    // The sum of fn(value) over every card that may come next, with that card out of the shoe while fn runs.
+    // The sum of fn(value) over every card that may come next, with that card out of the shoe while fn runs; `p` is the card's chance.
     next(fn) {
       let sum = 0;
       for (let i = 0; i < 10; i++) {
         if (!left[i]) continue;
         const p = this.chance(i);
         left[i] -= 1; n -= 1; drawn += KEYS[i];
-        sum += p * fn(i + 2);
+        sum += p * fn(i + 2, p);
         left[i] += 1; n += 1; drawn -= KEYS[i];
       }
       return sum;
@@ -118,8 +118,10 @@ const add = ({ hard, ace }, value) => ({ hard: hard + (value === 11 ? 1 : value)
 const totalOf = ({ hard, ace }) => (ace && hard <= 11 ? hard + 10 : hard);
 export const card = (value) => ({ value, rank: value === 11 ? "ace" : String(value) });
 
-// { moves, split }: `moves()` gives every legal move's figure but Split's, which `split` (null when the hand can't) works out on its own,
-// as it is the slow one. `composition` excludes the cards on show; the dealer's hole card is still in it.
+const BUSTED = { ev: -1, win: 0 };
+
+// { moves, split }: `moves()` gives every legal move's figures but Split's, which `split` (null when the hand can't) works out on its own,
+// as it is the slow one (it answers { ev, win }, `win` being the chance for each of the two hands). `composition` excludes the cards on show; the dealer's hole card is still in it.
 export function analyseHand(hand, upCard, counts, settings) {
   const up = upCard.value;
   const shoe = table(up, counts, settings, settings.dealerHoleBehaviour === DealerHoleOptions.US_PEEK && up >= 10);
@@ -140,42 +142,76 @@ export function analyseHand(hand, upCard, counts, settings) {
     return ev;
   };
 
-  // The best of standing and hitting on. The memo is keyed by the cards drawn, so it serves one starting hand.
+  // The chance standing on `total` wins: the dealer busts or finishes lower. A dealer blackjack beats it.
+  const wins = (total) => {
+    if (total > 21) return 0;
+    if (total === 21 && onceOn21) return 1 - shoe.natural();
+    const odds = shoe.dealer();
+    let p = odds[BUST];
+    for (let k = 0; k < total - 17; k++) p += odds[k];
+    return p;
+  };
+  const standing = (total, share) => ({ ev: stand(total, 1, share), win: wins(total) });
+
+  // { ev, win } over every next card: `then(value)` answers the same for one of them.
+  const drawing = (then) => {
+    let win = 0;
+    const ev = shoe.next((value, p) => {
+      const r = then(value);
+      win += p * r.win;
+      return r.ev;
+    });
+    return { ev, win };
+  };
+
+  // Standing or hitting on, whichever returns more (its chance of winning goes with it). The memo is keyed by the cards drawn, so it
+  // serves one starting hand.
   const hitting = (share) => {
     const memo = new Map();
-    const hit = (h) => shoe.next((value) => best(add(h, value)));
+    const hit = (h) => drawing((value) => best(add(h, value)));
     const best = (h) => {
       const total = totalOf(h);
-      if (total > 21) return -1;
-      if (total === 21) return stand(21, 1, share); // the engine stands a 21 itself
-      let ev = memo.get(shoe.key());
-      if (ev === undefined) memo.set(shoe.key(), ev = Math.max(stand(total, 1, share), hit(h)));
-      return ev;
+      if (total > 21) return BUSTED;
+      if (total === 21) return standing(21, share); // the engine stands a 21 itself
+      let found = memo.get(shoe.key());
+      if (found === undefined) {
+        const stay = standing(total, share);
+        const more = hit(h);
+        memo.set(shoe.key(), found = stay.ev >= more.ev ? stay : more);
+      }
+      return found;
     };
     return { hit, best };
   };
 
   // One more card for twice the bet, then stand.
-  const double = (h, share) => shoe.next((value) => stand(totalOf(add(h, value)), 2, share));
+  const double = (h, share) => drawing((value) => {
+    const total = totalOf(add(h, value));
+    return { ev: stand(total, 2, share), win: wins(total) };
+  });
 
   const moves = () => {
-    const out = { dealerBust: shoe.dealer()[BUST], stand: stand(totalOf(start), 1, base) };
-    if (canHit(hand, settings)) out.hit = hitting(base).hit(start);
+    const out = { dealerBust: shoe.dealer()[BUST], stand: stand(totalOf(start), 1, base), win: { stand: wins(totalOf(start)) } };
+    const put = (move, { ev, win }) => { out[move] = ev; out.win[move] = win; };
+    if (canHit(hand, settings)) put("hit", hitting(base).hit(start));
     if (canDouble(hand, settings)) {
-      out.double = double(start, base);
+      put("double", double(start, base));
       // Two cards unless the first busts. tripleDrawsOnBust changes nothing here: a busted hand loses all three stakes either way.
-      if (settings.tripleDown) out.triple = shoe.next((first) => {
+      if (settings.tripleDown) put("triple", drawing((first) => {
         const h = add(start, first);
-        return totalOf(h) > 21 ? -3 : shoe.next((second) => stand(totalOf(add(h, second)), 3, base));
-      });
+        return totalOf(h) > 21 ? { ev: -3, win: 0 } : drawing((second) => {
+          const total = totalOf(add(h, second));
+          return { ev: stand(total, 3, base), win: wins(total) };
+        });
+      }));
     }
     if (canSurrender(hand, { cards: [upCard] }, settings)) {
       // Late with no peek waits for the dealer: a blackjack takes the whole bet (playerSurrender).
       const waits = settings.surrender === SurrenderOptions.LATE && settings.dealerHoleBehaviour !== DealerHoleOptions.US_PEEK;
       out.surrender = -0.5 - (waits ? shoe.natural() / 2 : 0);
     }
-    if (up === 11) out.insurance = insuranceEv(counts);
-    if (up === 11 && hand.cards.length === 2 && totalOf(start) === 21) out.evenMoney = 1;
+    if (up === 11) put("insurance", { ev: insuranceEv(counts), win: tenShare(counts) });
+    if (up === 11 && hand.cards.length === 2 && totalOf(start) === 21) put("evenMoney", { ev: 1, win: 1 });
     return out;
   };
 
@@ -185,17 +221,19 @@ export function analyseHand(hand, upCard, counts, settings) {
     const one = add({ hard: 0, ace: false }, value);
     const half = (share) => {
       const play = hitting(share);
-      return shoe.next((second) => {
+      return drawing((second) => {
         const h = add(one, second);
         const total = totalOf(h);
-        if (total === 21) return settings.blackJackOnSplit ? (1 - shoe.natural()) * pays : stand(21, 1, share);
+        if (total === 21) return settings.blackJackOnSplit ? { ev: (1 - shoe.natural()) * pays, win: 1 - shoe.natural() } : standing(21, share);
         const dealt = { cards: [card(value), card(second)], isSplit: true };
-        if (value === 11 && !settings.hitSplitAces) return stand(total, 1, share); // split aces get one card
-        return Math.max(play.best(h), canDouble(dealt, settings) ? double(h, share) : -Infinity);
+        if (value === 11 && !settings.hitSplitAces) return standing(total, share); // split aces get one card
+        const played = play.best(h);
+        const doubled = canDouble(dealt, settings) ? double(h, share) : null;
+        return doubled && doubled.ev > played.ev ? doubled : played;
       });
     };
     const first = half(base);
-    return first + (base === 0 ? first : half(0));
+    return { ev: first.ev + (base === 0 ? first.ev : half(0).ev), win: first.win }; // the share a dealer blackjack takes never changes the chance
   };
 
   return { moves, split: canSplit(hand, 1, settings.maxSplitHands, settings.resplitAces) ? split : null };
@@ -203,23 +241,30 @@ export function analyseHand(hand, upCard, counts, settings) {
 
 export function handOdds(hand, upCard, counts, settings) {
   const { moves, split } = analyseHand(hand, upCard, counts, settings);
-  return { ...moves(), ...(split && { split: split() }) };
+  const out = moves();
+  if (split) ({ ev: out.split, win: out.win.split } = split());
+  return out;
 }
 
 // Insurance costs half the bet and pays 2:1 on that: +1 per $1 bet when the hole card is a ten, -0.5 when not.
+const tenShare = (counts) => counts[8] / counts.reduce((sum, c) => sum + c, 0);
 function insuranceEv(counts) {
   return (1.5 * counts[8]) / counts.reduce((sum, c) => sum + c, 0) - 0.5;
 }
 
 // The figures at the offers, before any peek: the dealer may still have a blackjack. `declineEvenMoney`: playing the blackjack on.
 // With the `hand` offered early surrender, also `natural`, the chance of that blackjack: playing on loses the bet to it first.
+// `win` on an ace: the chance of the dealer's blackjack (insurance), 1 for even money, and of the blackjack winning when played on.
 export function offerOdds(upCard, counts, settings, hand) {
   const shoe = table(upCard.value, counts, settings, false);
   const pays = settings.blackjackPayout === BlackjackPayouts.SIX_FIVE ? 1.2 : 1.5;
   return {
     dealerBust: shoe.dealer()[BUST],
     ...(hand && { natural: shoe.natural() }),
-    ...(upCard.value === 11 && { insurance: insuranceEv(counts), evenMoney: 1, declineEvenMoney: (1 - shoe.natural()) * pays }),
+    ...(upCard.value === 11 && {
+      insurance: insuranceEv(counts), evenMoney: 1, declineEvenMoney: (1 - shoe.natural()) * pays,
+      win: { insurance: tenShare(counts), evenMoney: 1, declineEvenMoney: 1 - shoe.natural() },
+    }),
   };
 }
 

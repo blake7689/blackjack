@@ -1,6 +1,7 @@
 import { HandResult } from "./constants/handResult";
 import { getHandTotals, roundNet } from "./blackjackLogic";
 import { money, signed } from "./money";
+import { handName } from "./handDisplay";
 
 // The verdict and the result tags (#83, DESIGN section 5): one word on the felt for the round, and with two or more hands a tag under each circle. The hand is
 // "blackjack" everywhere in play; Blakejack is only the app's name. //
@@ -46,7 +47,7 @@ export function resultsLine(hands, dealer, showTotals) {
   const say = (who, ...words) => { const heard = [...new Set(words.filter(Boolean))]; return heard.length > 0 && `${who}: ${heard.join(", ")}.`; };
   const total = (t, natural) => (natural ? "blackjack" : showTotals && String(t));
   return [
-    ...hands.map((h, i) => say(`Hand ${i + 1}`, tagOf(h).text.toLowerCase(), total(h.total, h.isBlackjack))),
+    ...hands.map((h, i) => say(handName(i), tagOf(h).text.toLowerCase(), total(h.total, h.isBlackjack))),
     say("Dealer", total(getHandTotals(dealer.cards).total, dealer.isBlackjack)),
   ].filter(Boolean).join(" ");
 }

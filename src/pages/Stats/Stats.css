@@ -10,7 +10,11 @@
 .st-loading { min-height: 50vh; } /* room for a deep link to scroll its section up before the data is in */
 .st-err { margin: 8px 0; color: var(--err-tx); font-size: 13px; font-weight: 600; }
 
-/* history: shoes, then their rounds */
+/* history: shoes, then their rounds, in a box of about a screen that scrolls (#252) */
+.rnd-box { max-height: max(220px, calc(var(--app-vh) - var(--s-head-h) - 130px)); overflow-y: auto; -webkit-overflow-scrolling: touch; margin-top: 12px; padding: 0 6px 10px; border: 1px solid var(--line-2); border-radius: var(--r2); }
+.rnd-box .rnd-h { padding-left: 4px; padding-right: 4px; }
+.rnd-box:focus-visible, .rnd-h:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rnd-box > .shoe-grp:first-child { margin-top: 10px; }
 .shoe-grp { margin-top: 18px; }
 .shoe-grp h3 { margin: 0; font-size: 14px; }
 .shoe-sum { display: flex; flex-wrap: wrap; gap: 2px 12px; margin: 2px 0 6px; font-size: 13px; color: var(--tx-2); }

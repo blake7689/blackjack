@@ -1,4 +1,5 @@
 import { useContext } from "react";
-import { StrategiesContext } from "../context/StrategiesContext";
+import { BettingContext, StrategiesContext } from "../context/StrategiesContext";
 
 export const useStrategies = () => useContext(StrategiesContext);
+export const useBetting = () => useContext(BettingContext);

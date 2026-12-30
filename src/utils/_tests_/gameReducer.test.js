@@ -522,7 +522,11 @@ describe("saved settings (#36)", () => {
   });
 
   it("keeps valid sound settings, clamps the volume and rounds it, and drops wrong types to the defaults (#86)", () => {
-    expect(sanitizeSettings({ soundOn: true, soundVolume: 80, hapticsOn: true })).toMatchObject({ soundOn: true, soundVolume: 80, hapticsOn: true });
+    // Sound is "coming soon" (#252): a saved true comes out false; the volume is kept for when it returns, and Vibration is untouched.
+    expect(sanitizeSettings({ soundOn: true, soundVolume: 80, hapticsOn: true })).toMatchObject({ soundOn: false, soundVolume: 80, hapticsOn: true });
+    expect(sanitizeSettings({ v: 5, soundOn: true }).soundOn).toBe(false);
+    expect(sanitizeSettings({ soundOn: true, autoDeal: true, resetInitialBet: false })).toMatchObject({ soundOn: false, autoDeal: false });
+    expect(sanitizeSettings({ soundOn: true, autoDeal: true, resetInitialBet: true })).toMatchObject({ soundOn: false, autoDeal: true });
     expect(sanitizeSettings({ soundVolume: 0 }).soundVolume).toBe(0); // 0 is a real volume, not "missing"
     expect(sanitizeSettings({ soundVolume: 100 }).soundVolume).toBe(100);
     expect(sanitizeSettings({ soundVolume: 250 }).soundVolume).toBe(100);
@@ -2126,9 +2130,10 @@ describe("a refused payout (#196)", () => {
   const refused = (s, payout = 20) => run(s, { type: "BET_REJECTED", seq: s.creditEvents.at(-1).seq, payout });
   afterEach(() => setCurrency("USD"));
 
-  it("sets a notice with the amount, and changes nothing else", () => {
+  it("sets a notice with the amount, takes the payout out of the session and the round's tip, and changes nothing else", () => {
     const s = won();
-    expect(refused(s)).toEqual({ ...s, payoutNotice: TEXT, refusedPayout: 20 });
+    expect(s.session).toMatchObject({ rounds: 1, net: 10, wins: 1, losses: 0 });
+    expect(refused(s)).toEqual({ ...s, payoutNotice: TEXT, refusedPayout: 20, lastRound: null, session: { ...s.session, net: -10, wins: 0, losses: 1, streak: 0 } });
   });
 
   it("names the amount in the player's currency, to the cent", () => {
