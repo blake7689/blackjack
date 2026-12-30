@@ -63,8 +63,8 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   a stale balance.
   A payout owed at a sign-out is kept in memory (#256, `openRef` / `owedRef`): the unanswered bets and settle of each round with a payout, under userName + email.
   That player's next sign-in in this tab sends them before anything new, with the same `requestId`, and never for another player (a replayed bet would be charged to them).
-  A re-send reports nothing to the game and never applies the replayed answer's `credits`; the balance is reloaded from `/me`. The unload warning stays on while anything
-  is kept, and account deletion drops it. Top-ups are not kept, and a reload loses all of it.
+  A re-send is the kept call followed by `getMe()`, retried as a pair, so the replayed answer's `credits` is never shown. The game is told only of a refused payout
+  (`refusedResend` -> `BET_REJECTED` with `earlier: true`, an earlier round's notice). The unload warning stays on while anything is kept, and account deletion drops it. Top-ups are not kept, and a reload loses all of it.
   Each round has a `roundId` (#238, a PlayerProvider ref: a `newRound` bet makes it, every bet and settle captures it when applied, retries resend it),
   so the API keeps one stake per round and a second tab cannot take this round's payout; a settle whose round had no accepted bet is refused.
 - Game rules are pure functions in `src/utils/`: `blackjackLogic.js` (hand evaluation), `gameEngine.js`

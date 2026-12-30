@@ -1,13 +1,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { StrictMode } from "react";
-import { render, act } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { render, act, screen } from "@testing-library/react";
+import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { PlayerProvider } from "../providers/PlayerProvider";
 import { GameProvider } from "../providers/GameProvider";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
+import GameBoard from "../components/GameBoard/GameBoard";
 import { GamePhases } from "../utils/constants/gamePhases";
-import { stackedShoe } from "../utils/_tests_/stackedShoe";
+import { gameReducer, initialGameState } from "../utils/gameReducer";
+import { playRound, stackedShoe } from "../utils/_tests_/stackedShoe";
+import { renderUI } from "./testUtils";
 
 // #256 C1: a payout still owed at a sign-out is kept in memory and sent after the same player signs in again. Real PlayerProvider, GameProvider,
 // playerEngine and api.js (so the real 401 handler); only fetch is fake. The fake ledger applies a requestId once and replays its answer.
@@ -20,6 +23,7 @@ vi.mock("../utils/cards", async (importOriginal) => {
 const OUT = "You were signed out.";
 const OWED = " A payout is still owed. It will be sent when you sign in again, if you don't reload or close this page first.";
 const IN_PLAY = " A round in play may not have been paid.";
+const REFUSED = "The server refused your $20 payout; it was not paid.";
 
 let server;
 const reply = (status, body) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body ?? {}) });
@@ -40,12 +44,15 @@ function ledger(account, path, sent) {
   return reply(200, answer);
 }
 
-// A queued fault: "down" = no answer, nothing applied; "lost" = applied, the answer never arrives; "hold" = waits for release("apply" | "down");
-// a number = that status.
+// A queued fault: "down" = no answer, nothing applied; "lost" = applied, the answer never arrives; "hold" = waits for release("apply" | "down" |
+// a status); a number = that status; none = answered.
 async function faulted(fault, apply) {
   if (fault === "down") throw new TypeError("Failed to fetch");
   if (typeof fault === "number") return reply(fault, { message: "refused" });
-  if (fault === "hold" && (await new Promise((resolve) => server.waiting.push(resolve))) === "down") throw new TypeError("Failed to fetch");
+  if (fault === "hold") {
+    const how = await new Promise((resolve) => server.waiting.push(resolve));
+    return faulted(how === "apply" ? undefined : how, apply);
+  }
   const answer = apply();
   if (fault === "lost") throw new DOMException("timed out", "TimeoutError");
   return answer;
@@ -60,9 +67,9 @@ async function fakeFetch(url, { method, headers, body }) {
     case "POST /auth/login":
       return server.refuseLogin ? reply(500, { message: "unavailable" }) : reply(200, { accessToken: sent.usernameOrEmail });
     case "GET /player/me":
-      return reply(200, { userName: account.userName, email: account.email, credits: account.balance });
+      return faulted(server.faults.me.shift(), () => reply(200, { userName: account.userName, email: account.email, credits: account.balance }));
     case "GET /player/me/settings":
-      return reply(200, {});
+      return faulted(server.faults.settings.shift(), () => reply(200, {}));
     case "PUT /player/me/settings":
       return reply(204, null);
     case "GET /player/me/strategies":
@@ -94,17 +101,20 @@ const guarded = () => { const e = new Event("beforeunload", { cancelable: true }
 const settles = () => server.sent.filter((r) => r.kind === "settle");
 const alice = () => server.accounts.alice;
 
-async function setup() {
+// `board`: the real table at /game, so what the player reads can be asked for.
+async function setup({ board = false } = {}) {
   const ctx = { shown: [], seq: 0 };
   function Probe() {
     ctx.player = usePlayer();
     ctx.state = useGameState();
     ctx.actions = useGameActions();
+    ctx.navigate = useNavigate();
     if (ctx.player.player) ctx.shown.push(ctx.player.player.credits); // every balance any render showed
     return null;
   }
-  const view = render(<StrictMode><MemoryRouter initialEntries={["/login"]}><PlayerProvider><GameProvider><Probe /></GameProvider></PlayerProvider></MemoryRouter></StrictMode>);
+  const view = render(<StrictMode><MemoryRouter initialEntries={["/login"]}><PlayerProvider><GameProvider><Probe />{board && <Routes><Route path="/game" element={<GameBoard />} /><Route path="*" element={null} /></Routes>}</GameProvider></PlayerProvider></MemoryRouter></StrictMode>);
   ctx.unmount = view.unmount;
+  ctx.go = async (to) => { act(() => { ctx.navigate(to); }); await flush(); };
   ctx.login = async (name = "alice") => { await act(async () => { await ctx.player.login({ usernameOrEmail: name, password: "dummy" }); }); await flush(); };
   // Credit events straight into the provider, as the game would make them, so each sequence is exact.
   const apply = async (event) => { act(() => ctx.player.applyCreditEvent({ seq: ++ctx.seq, ...event }, () => {})); await flush(); };
@@ -137,7 +147,7 @@ beforeEach(() => {
   shoes.next = null;
   server = {
     accounts: { alice: newAccount("alice", 1000), bob: newAccount("bob", 500) },
-    sent: [], waiting: [], refuseLogin: false, faults: { bet: [], settle: [], topup: [], delete: [] },
+    sent: [], waiting: [], refuseLogin: false, faults: { bet: [], settle: [], topup: [], delete: [], me: [], settings: [] },
   };
 });
 afterEach(() => {
@@ -447,9 +457,220 @@ describe("a won round's payout over a Log out, played through the game (#256)", 
     clean(ctx);
   });
 
-  it("a refusal of the re-send is not reported to the new table", async () => {
+  it("a refusal of the re-send is told on the new table", async () => {
     const ctx = await winUnpaid("down", 400);
     expect([settles().length, ctx.player.player.credits]).toEqual([2, 990]);
-    clean(ctx);
+    expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, hands: [], betCircle: 0, pendingBets: [], payoutNotice: REFUSED, payoutNoticeOld: true, notice: null });
+  });
+});
+
+// Signed out with a $20 payout owed, and its retry wait over: the next sign-in re-sends at once.
+async function owedOut(options) {
+  const ctx = await setup(options);
+  await ctx.owe();
+  await ctx.logOut();
+  await tick(1000);
+  return ctx;
+}
+// Signs in again and lets every retry run: nothing more is ever sent.
+async function noMore(ctx) {
+  const sent = server.sent.length;
+  await ctx.logOut();
+  await ctx.login();
+  await tick();
+  expect(server.sent).toHaveLength(sent);
+}
+
+describe("a re-send and the balance read after it are one retried pair (#256)", () => {
+  it.each([
+    ["had not applied it", "down", 0, 1010, [990, 1010]],
+    ["replays it, and the balance has moved since", "lost", 500, 1510, [1510]],
+  ])("the server %s and /player/me fails: both are retried until today's balance is read", async (_, first, moved, truth, allowed) => {
+    const ctx = await setup();
+    await ctx.bet();
+    server.faults.settle.push(first);
+    await ctx.settle();
+    await ctx.logOut();
+    await tick(1000);
+    alice().balance += moved;
+    server.faults.me.push(undefined, "down", "down"); // the sign-in's own read, then the re-send's twice
+    ctx.shown.length = 0;
+
+    await ctx.login();
+    expect([settles().length, ctx.player.reconnecting, guarded()]).toEqual([2, true, true]);
+    await tick(1000);
+    expect([settles().length, ctx.player.reconnecting, guarded()]).toEqual([3, true, true]);
+    await tick();
+
+    expect(settles()).toHaveLength(4);
+    expect(new Set(settles().map((r) => r.raw)).size).toBe(1);
+    expect([alice().balance, ctx.player.player.credits, ctx.player.reconnecting, guarded()]).toEqual([truth, truth, false, false]);
+    expect([...new Set(ctx.shown)]).toEqual(allowed);
+  });
+
+  it.each([403, 404])("a %i from /player/me after a confirmed settle is retried, not a refusal", async (status) => {
+    const ctx = await owedOut();
+    server.faults.me.push(undefined, status);
+    await ctx.login();
+    await tick();
+    expect([settles().length, ctx.player.player.credits, ctx.state.payoutNotice, ctx.player.refusedResend, guarded()]).toEqual([3, 1010, null, null, false]);
+    expect(console.error).not.toHaveBeenCalledWith("Ledger call refused; the game drops it", undefined);
+    await noMore(ctx);
+  });
+
+  it("a 401 from /player/me signs out, keeps the job, and it goes once on the next sign-in", async () => {
+    const ctx = await owedOut();
+    server.faults.me.push(undefined, 401);
+    await ctx.login();
+    await tick();
+    expect([ctx.player.player, ctx.player.notice, settles().length, guarded()]).toEqual([null, OUT + OWED, 2, true]);
+
+    await ctx.login();
+    await tick();
+    expect(settles()).toHaveLength(3);
+    expect(new Set(settles().map((r) => r.raw)).size).toBe(1);
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+    await noMore(ctx);
+  });
+
+  it.each([["between two tries", "down"], ["with the balance read on the wire", "hold"]])("a second sign-out %s keeps it, and it is paid once", async (_, fault) => {
+    const ctx = await owedOut();
+    server.faults.me.push(undefined, fault);
+    await ctx.login();
+    expect(settles()).toHaveLength(2);
+    await ctx.logOut();
+    if (fault === "hold") await release();
+    await tick();
+    expect(guarded()).toBe(true);
+    expect(settles()).toHaveLength(2);
+
+    await ctx.login();
+    await tick();
+    expect(settles()).toHaveLength(3);
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+    await noMore(ctx);
+  });
+});
+
+describe("a refused re-send is told on the table (#256)", () => {
+  it("on the message line, as an earlier round's notice", async () => {
+    const ctx = await owedOut({ board: true });
+    server.faults.settle.push(400);
+    await ctx.login();
+    await tick();
+    expect(screen.getByText(REFUSED)).toBeTruthy();
+    expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, payoutNotice: REFUSED, refusedPayout: 20, payoutNoticeOld: true });
+  });
+
+  it("refused before the saved settings answer: it survives the table's start", async () => {
+    const ctx = await owedOut();
+    server.faults.settings.push("hold");
+    server.faults.settle.push(400);
+    await ctx.login();
+    await tick(1000);
+    expect([ctx.state.phase, ctx.state.payoutNotice]).toEqual([GamePhases.NONE, REFUSED]);
+    await release();
+    expect([ctx.state.phase, ctx.state.payoutNotice]).toEqual([GamePhases.PRE_DEAL, REFUSED]);
+  });
+
+  it("refused while on another page: it is there on return to the table", async () => {
+    const ctx = await owedOut({ board: true });
+    server.faults.settle.push("hold");
+    await ctx.login();
+    await tick(1000);
+    await ctx.go("/settings");
+    expect(screen.queryByText(REFUSED)).toBeNull();
+    await release(400);
+    await ctx.go("/game");
+    await tick();
+    expect(screen.getByText(REFUSED)).toBeTruthy();
+  });
+
+  it("a sign-out clears it, and it does not come back", async () => {
+    const ctx = await owedOut();
+    server.faults.settle.push(400);
+    await ctx.login();
+    await tick();
+    expect(ctx.state.payoutNotice).toBe(REFUSED);
+    await ctx.logOut();
+    expect([ctx.state.payoutNotice, ctx.player.refusedResend]).toEqual([null, null]);
+    await ctx.login();
+    await tick();
+    expect([ctx.state.payoutNotice, ctx.player.refusedResend, settles().length]).toEqual([null, null, 2]);
+  });
+
+  it("a refusal landing after the sign-out reaches nobody else; the player is told on return", async () => {
+    const ctx = await owedOut();
+    server.faults.settle.push("hold");
+    await ctx.login();
+    await ctx.logOut();
+    await ctx.login("bob");
+    await release(400);
+    await tick();
+    expect([ctx.state.payoutNotice, ctx.player.refusedResend, ctx.player.player.credits]).toEqual([null, null, 500]);
+
+    await ctx.logOut();
+    server.faults.settle.push(400);
+    await ctx.login();
+    await tick();
+    expect([ctx.state.payoutNotice, settles().length]).toEqual([REFUSED, 3]);
+  });
+
+  it("a sign-out during the refusal's balance reload: nobody else is told", async () => {
+    const ctx = await owedOut();
+    server.faults.me.push(undefined, "hold");
+    server.faults.settle.push(400);
+    await ctx.login();
+    expect(server.waiting).toHaveLength(1); // refused; the balance reload is out
+    await ctx.logOut();
+    await ctx.login("bob");
+    await release();
+    await tick();
+    expect([ctx.state.payoutNotice, ctx.player.refusedResend, ctx.player.player.credits]).toEqual([null, null, 500]);
+  });
+
+  it("a refused bet of the same round says nothing by itself; the settle after it does", async () => {
+    const ctx = await setup();
+    server.faults.bet.push("down");
+    await ctx.bet();
+    await ctx.settle(20);
+    await ctx.logOut();
+    await tick(1000);
+    server.faults.bet.push(400);
+    server.faults.settle.push("hold");
+    await ctx.login();
+    await tick(1000);
+    expect([ctx.state.payoutNotice, ctx.player.refusedResend]).toEqual([null, null]);
+    await release(); // no stake on the server: "No open round to settle."
+    await tick();
+    expect([ctx.state.payoutNotice, ctx.player.player.credits, guarded()]).toEqual([REFUSED, 1000, false]);
+  });
+});
+
+describe("BET_REJECTED with `earlier` touches nothing of this table's rounds (#256)", () => {
+  const won = () => {
+    const { state } = playRound({ cards: ["10", "10", "9", "6", "K"] });
+    return { ...state, pendingBets: [{ seq: 99, amount: 5 }] };
+  };
+  const refuse = (state, earlier) => gameReducer(state, { type: "BET_REJECTED", payout: 20, ...(earlier && { earlier }) });
+
+  it.each([["after a won round", won], ["before any round", () => ({ ...initialGameState, phase: GamePhases.PRE_DEAL })]])("%s: only the notice is added", (_, make) => {
+    const state = make();
+    const next = refuse(state, true);
+    expect(next).toEqual({ ...state, payoutNotice: REFUSED, refusedPayout: 20, payoutNoticeOld: true, notice: null });
+    for (const key of ["session", "betStep", "lastRound", "hands", "pendingBets"]) expect(next[key], key).toBe(state[key]);
+  });
+
+  it.each([
+    ["an earlier round's", "You won", true, null],
+    ["this round's", "Payout refused", false, REFUSED],
+  ])("with a verdict on screen, %s refusal: the dock says %s", (_, words, earlier, line) => {
+    const state = won();
+    expect(state.phase).toBe(GamePhases.POST_ROUND);
+    renderUI(<GameBoard />, { game: refuse(state, earlier), path: "/game" });
+    expect(screen.getByText(words)).toBeTruthy();
+    expect(screen.queryByText("Payout refused") === null).toBe(earlier);
+    expect(screen.queryByText(REFUSED)?.textContent ?? null).toBe(line);
+    expect(!!document.querySelector(".verdict")).toBe(earlier);
   });
 });

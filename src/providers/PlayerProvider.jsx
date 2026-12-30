@@ -14,6 +14,8 @@ const identityOf = (p) => JSON.stringify([p.userName, p.email]);
 export function PlayerProvider({ children }) {
   const [player, setPlayer] = useState(null);
   const [creditChange, setCreditChange] = useState(null);
+  // A re-sent payout the server refused (#256), for the game to tell: a new object each time, cleared by every sign-in and sign-out.
+  const [refusedResend, setRefusedResend] = useState(null);
   // The latest player, updated synchronously so back-to-back credit changes never read a stale balance.
   const playerRef = useRef(null);
   // Displayed balance = the server's last answer + chips moved locally but not yet staked (unsent)
@@ -71,6 +73,11 @@ export function PlayerProvider({ children }) {
     const job = quiet ? null : { call, roundId, payout, newRound }; // quiet = the top-up: never kept over a sign-out
     if (job) openRef.current.add(job);
     if (payout) countUnpaid(unpaidRef.current + 1);
+    // A replayed answer holds the balance of its own time (#256): a re-send reads today's after the call, and both are retried until they answer.
+    // A refused read is not a refused call, so it counts as no answer; a 401 still ends it.
+    const send = resend
+      ? () => call().then(() => getMe().catch((err) => { throw err.status === 401 ? err : new Error("The balance was not read", { cause: err }); }))
+      : call;
     const stop = () => !playerRef.current || sessionRef.current !== session;
     pendingRef.current += optimistic;
     queueRef.current = queueRef.current.then(async () => {
@@ -92,16 +99,14 @@ export function PlayerProvider({ children }) {
         let res;
         ({ outcome, res } = skipped && !stop()
           ? { outcome: "rejected" }
-          : await sendLedgerCall(call, { shouldStop: stop, onReconnecting: setReconnecting }));
+          : await sendLedgerCall(send, { shouldStop: stop, onReconnecting: setReconnecting }));
         setReconnecting(false);
         if (outcome === "dropped" || stop()) return report(seq, "confirmed"); // balances were reset by the sign-out
         openRef.current.delete(job); // answered
         pendingRef.current -= held;
         held = 0;
         if (outcome === "confirmed") {
-          // A re-sent call's replayed answer holds the balance of its own time: ask for today's.
-          if (resend) await reload();
-          else setCredits(res.credits + unsentRef.current + pendingRef.current);
+          setCredits(res.credits + unsentRef.current + pendingRef.current);
           return report(seq, "confirmed");
         }
         if (!quiet) console.error("Ledger call refused; the game drops it", seq);
@@ -143,6 +148,7 @@ export function PlayerProvider({ children }) {
     openRef.current.clear();
     sessionRef.current += 1;
     countUnpaid(0);
+    setRefusedResend(null);
     if (p) {
       setNotice(null);
       shoeKeyRef.current = newRequestId();
@@ -154,7 +160,10 @@ export function PlayerProvider({ children }) {
     roundIdRef.current = undefined;
     if (p) {
       const who = identityOf(p);
-      owedRef.current.get(who)?.forEach((job) => enqueue({ ...job, resend: true, optimistic: 0 }, () => {})); // nothing to tell the game
+      // The game is told only of a refused payout: the outcome is never "rejected" after a sign-out, so it reaches no other player.
+      owedRef.current.get(who)?.forEach((job) => enqueue({ ...job, resend: true, optimistic: 0 }, (_, outcome) => {
+        if (outcome === "rejected" && job.payout) setRefusedResend({ payout: job.payout });
+      }));
       owedRef.current.delete(who);
     }
     setPlayer(p);
@@ -295,7 +304,7 @@ export function PlayerProvider({ children }) {
       }
       const roundId = roundIdRef.current;
       roundIdRef.current = undefined; // over: from here unpaidRef tells whether it is still owed
-      enqueue({ seq: event.seq, optimistic: event.amount, payout: event.amount > 0, roundId, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
+      enqueue({ seq: event.seq, optimistic: event.amount, payout: event.amount, roundId, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
     }
   }, [enqueue, setCredits, showChange]);
 
@@ -331,8 +340,8 @@ export function PlayerProvider({ children }) {
   }, [creditChange]);
 
   const value = useMemo(
-    () => ({ player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout }),
-    [player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout]
+    () => ({ player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout }),
+    [player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

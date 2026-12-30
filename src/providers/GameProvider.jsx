@@ -25,7 +25,7 @@ const warnUnsaved = (e) => { e.preventDefault(); e.returnValue = ""; }; // its o
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(gameReducer, initialGameState, (s) => ({ ...s, settings: readLook(s.settings) })); // starts with the last look, so no flash before the saved settings load
-  const { player, getCredits, applyCreditEvent } = usePlayer();
+  const { player, getCredits, applyCreditEvent, refusedResend } = usePlayer();
   const signedIn = player != null;
   const { deckCount, includeCutCard, playTimeout, autoDealDelay } = state.settings;
   const { pathname } = useLocation();
@@ -110,6 +110,11 @@ export function GameProvider({ children }) {
       appliedSeq.current = event.seq;
     }
   }, [state.creditEvents, applyCreditEvent]);
+
+  // A payout kept over a sign-out and then refused (#256): an earlier round's notice. It survives START_GAME; SIGN_OUT clears it.
+  useEffect(() => {
+    if (refusedResend) dispatch({ type: "BET_REJECTED", payout: refusedResend.payout, earlier: true });
+  }, [refusedResend]);
 
   // Each decision's odds (#15, #252): asked at every one, whether or not anything shows them, and kept in the round's state by question, so an
   // answer that arrives after the player has acted, or while the board is not on screen, is not lost. Nothing waits for one. The worker

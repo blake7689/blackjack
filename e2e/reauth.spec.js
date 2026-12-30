@@ -368,6 +368,37 @@ test('a payout still being sent at Log out goes out, the very same, after signin
   await expect(page.locator('#bal')).toHaveText('$995');
 });
 
+test('a re-sent payout the server refuses is told on the table (#256)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await stubApi(page, { settleRefusal: { status: 400, message: 'No open round to settle.', once: true } });
+  await seedRandom(page, 183);
+  let down = true;
+  let tried = 0;
+  await page.route('http://api.e2e.test/**/ledger/settle', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback();
+    tried += 1;
+    return down ? route.abort() : route.fallback(); // the first one to reach the stub is the re-send: refused
+  });
+  await login(page);
+  await placeBet(page);
+  await page.getByRole('button', { name: 'Deal', exact: true }).click();
+  await page.getByRole('button', { name: 'Surrender' }).click({ timeout: 15_000 });
+  await expect.poll(() => tried, { timeout: 15_000 }).toBeGreaterThan(0);
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  await page.getByRole('dialog', { name: 'Log out?' }).getByRole('button', { name: 'Log out' }).click();
+  down = false;
+
+  await page.getByRole('link', { name: 'Log in' }).click(); // by hand: a reload would drop the kept payout
+  await page.getByPlaceholder('Username or Email').fill('tester');
+  await page.getByPlaceholder('Password').fill('not-a-real-password');
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+
+  await expect(page.locator('.msg')).toContainText('The server refused your $5 payout; it was not paid.', { timeout: 20_000 });
+  await expect(page.locator('#bal')).toHaveText('$990');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
 test('closing the tab while a settings save has no answer asks first (#256)', async ({ page }) => {
   await stubApi(page);
   let saves = 0;
