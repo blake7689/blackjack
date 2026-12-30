@@ -25,7 +25,8 @@ export function clearToken() {
   try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* nothing stored */ }
 }
 
-// What the player reads when no answer came: every browser words that its own way (#238). Without a `status`, so callers know the outcome is unknown.
+// What the player reads when no answer came: every browser words that its own way (#238). It carries no `status`, so callers know the outcome is unknown;
+// a gateway's error page has the same words with its status (`request` below).
 export const NO_ANSWER = "No response from server. It may be paused; try again in a minute.";
 const unanswered = (cause) => { throw new Error(NO_ANSWER, { cause }); };
 
