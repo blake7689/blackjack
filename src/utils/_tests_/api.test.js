@@ -340,7 +340,21 @@ describe("token storage", () => {
     vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
 
     expect(() => setToken("tok-3")).not.toThrow();
-    expect(getToken()).toBeNull();
+    expect(getToken()).toBe("tok-3"); // kept for this tab only: without it nobody could sign in (#238)
     expect(() => clearToken()).not.toThrow();
+    expect(getToken()).toBeNull();
+  });
+
+  it("a token the storage refused hides the one it still holds, and signing out drops both", () => {
+    setToken("old");
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+    setToken("new");
+    expect(getToken()).toBe("new");
+    full.mockRestore();
+    clearToken();
+    expect(getToken()).toBeNull();
+    setToken("later"); // stored again: a sign-out in the storage alone counts
+    sessionStorage.clear();
+    expect(getToken()).toBeNull();
   });
 });

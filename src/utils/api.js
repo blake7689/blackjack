@@ -5,19 +5,23 @@ const REQUEST_TIMEOUT_MS = 10000;
 export const COLD_START_TIMEOUT_MS = 90000;
 
 // The bearer token lives in sessionStorage so a page refresh keeps you signed in (ADR-0002).
-// Storage can be unavailable (private mode, blocked site data); then the token simply isn't kept.
+// Storage can be unavailable (private mode, blocked site data) or full; then the token is kept here, until the page goes (#238).
+let unstored = null;
 export function getToken() {
+  if (unstored) return unstored;
   try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; }
 }
 
 export function setToken(token) {
-  try { sessionStorage.setItem(TOKEN_KEY, token); } catch { /* not kept; this tab stays signed in */ }
+  unstored = null;
+  try { sessionStorage.setItem(TOKEN_KEY, token); } catch { unstored = token; }
 }
 
 // Sign-outs so far: a request must not be re-sent once one has happened, because the token may be another account's (#212).
 let signOuts = 0;
 export function clearToken() {
   signOuts += 1;
+  unstored = null;
   try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* nothing stored */ }
 }
 
