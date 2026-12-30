@@ -490,6 +490,16 @@ describe("rules worked out by hand", () => {
     expect(again - first).toBeCloseTo(22 / 309, 10); // 22 aces left: the one stake a blackjack still took from the first split
   });
 
+  // Only the first hand's stake is lost to a dealer blackjack, so the second is played more carefully (it stands where the first hits) and wins
+  // less often. One stake each is what "all" plays for on a pair of tens, which is never doubled.
+  it("a split's chance of winning is that of both its hands, not of the first alone (original-only ENHC, #238)", () => {
+    const win = (rules, extra) => handOdds({ cards: [card(10), card(10)], ...extra }, card(11), composition(6, [10, 10, 11]), { ...ENHC, ...rules }).win.split;
+    const first = win({ noHoleCardLoss: "all" });
+    const second = win({ noHoleCardLoss: "original" }, { baseStake: 0 });
+    expect(first - second).toBeGreaterThan(0.005);
+    expect(win({ noHoleCardLoss: "original" })).toBeCloseTo((first + second) / 2, 10);
+  });
+
   it("tops a shoe that is nearly out up with a fresh one", () => {
     const few = [0, 0, 0, 0, 0, 0, 0, 0, 5, 0];
     const topped = composition(1, []).map((n, i) => n + few[i]);
