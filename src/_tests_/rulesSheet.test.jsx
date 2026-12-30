@@ -117,6 +117,14 @@ describe("RulesSheet", () => {
       expect(within(sheet()).getByRole("link", { name: "Change rules" }).getAttribute("href")).toBe("/settings#rules");
     });
 
+    it("closes the sheet, which the page does not do by itself when the player is already on Settings (#238)", () => {
+      const onClose = vi.fn();
+      renderUI(<RulesSheet settings={settings} onClose={onClose} />, { path: "/settings" });
+      fireEvent.click(within(sheet()).getByRole("link", { name: "Change rules" }));
+      expect(onClose).toHaveBeenCalledOnce();
+      expect(screen.getByTestId("location").textContent).toBe("/settings#rules");
+    });
+
     it("is not there for a visitor", () => {
       renderUI(<RulesSheet settings={settings} onClose={() => {}} />, { player: { player: null } });
       expect(within(sheet()).queryByRole("link", { name: "Change rules" })).toBeNull();

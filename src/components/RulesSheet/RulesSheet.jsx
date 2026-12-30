@@ -51,7 +51,7 @@ export default function RulesSheet({ settings, onClose }) {
               <ul>{items.map((text) => <li key={text}>{text}</li>)}</ul>
             </div>
           ))}
-          {player && <div className="sheet-act"><Link className="btn primary" to="/settings#rules">Change rules</Link></div>}
+          {player && <div className="sheet-act"><Link className="btn primary" to="/settings#rules" onClick={onClose}>Change rules</Link></div>}
         </div>
       </div>
     </div>,
