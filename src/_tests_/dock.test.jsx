@@ -1266,10 +1266,10 @@ describe("Dock", () => {
         el.remove();
       });
 
-      it("a held Enter does not press a dock key again; other repeats and other places keep theirs", () => {
+      it("a held Enter or Space does not press a dock key again; other repeats and other places keep theirs", () => {
         show({ phase: PRE_DEAL, betCircle: 10 });
         const held = (el, name) => fireEvent.keyDown(el, { key: name, repeat: true }); // false: prevented
-        expect(held(key("Deal"), "Enter")).toBe(false);
+        for (const name of ["Enter", " "]) expect(held(key("Deal"), name)).toBe(false);
         expect(fireEvent.keyDown(key("Deal"), { key: "Enter" })).toBe(true);
         expect(held(key("Deal"), "Tab")).toBe(true);
         const el = outside();

@@ -146,7 +146,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
   const onKey = useRef(null);
   useLayoutEffect(() => {
     onKey.current = (e) => {
-      if (e.repeat && e.key === "Enter" && ref.current.contains(e.target)) e.preventDefault(); // a held Enter clicks a focused button again and again: Next hand, then Deal, then Hit
+      if (e.repeat && (e.key === "Enter" || e.key === " ") && ref.current.contains(e.target)) e.preventDefault(); // held, it would go on to press each key the focus moves to: Next hand, then Deal, then Hit
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.(NOT_FOR_THE_TABLE) || document.querySelector(OPEN_LAYER)) return;
       const k = e.key === " " || e.key === "Enter" ? "space" : e.key.toLowerCase();
       const prev = lastKey.current;

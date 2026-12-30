@@ -161,3 +161,39 @@ test('two rounds of three spots with Enter: the second round starts from Deal, a
   await expect(page.getByRole('button', { name: /^Bet spot 3, \$10/ })).toBeVisible();
   expect(api.bets.map((b) => b.amount)).toEqual(Array(6).fill(10));
 });
+
+test('Space held with the focus on nothing is one press: letting go neither deals the kept bet nor hits (L2, #238)', async ({ page }) => {
+  const api = await toNextHand(page, { resetInitialBet: true });
+  const key = (name) => page.getByRole('button', { name, exact: true });
+  const blur = () => page.evaluate(() => document.activeElement.blur());
+  const repeat = async () => { for (let i = 0; i < 3; i++) await page.keyboard.down('Space'); }; // as a held key sends
+  await blur();
+  await page.keyboard.down('Space'); // Next hand, by the table's own key listener
+  await expect(key('Deal')).toBeFocused();
+  await expect(key('Deal')).toBeEnabled();
+  await repeat();
+  await page.keyboard.up('Space');
+  await expect(page.getByText('Tap Deal', { exact: true })).toBeVisible();
+  await expect(key('Deal')).toBeFocused();
+  expect(api.bets).toHaveLength(1);
+
+  await blur();
+  await page.keyboard.down('Space'); // Deal
+  const live = key('Hit').and(page.locator(':not([aria-disabled])')).or(page.getByRole('group', { name: 'Offers' })).or(key('Next hand'));
+  await expect(live).toBeVisible({ timeout: 30_000 });
+  await expect(key('Hit')).toBeFocused();
+  const cards = () => page.locator('.seat .fan-slot').count();
+  const dealt = await cards();
+  await repeat();
+  await page.keyboard.up('Space');
+  await expect(key('Hit')).toBeEnabled(); // a card on its way would dim it
+  expect(await cards()).toBe(dealt);
+
+  await page.keyboard.press('s');
+  await expect(key('Next hand')).toBeFocused({ timeout: 30_000 });
+  await page.keyboard.down('Space'); // on the focused key: its own click, on the way up
+  await repeat();
+  await page.keyboard.up('Space');
+  await expect(key('Deal')).toBeFocused();
+  await expect.poll(() => api.bets.length).toBe(2);
+});
