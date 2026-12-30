@@ -137,6 +137,15 @@ export function PlayerProvider({ children }) {
     });
   }, [setCredits, dropBadge, countUnpaid]);
 
+  // Sends what was kept for `who`, who must be the player signed in (#256).
+  // The game is told only of a refused payout: the outcome is never "rejected" after a sign-out, so it reaches no other player.
+  const sendOwed = useCallback((who) => {
+    owedRef.current.get(who)?.forEach((job) => enqueue({ ...job, resend: true, optimistic: 0 }, (_, outcome) => {
+      if (outcome === "rejected" && job.payout) setRefusedResend({ payout: job.payout });
+    }));
+    owedRef.current.delete(who);
+  }, [enqueue]);
+
   // A sign-out keeps every unanswered call of a round that still owes a payout (#256); the same player's next sign-in sends them before anything new.
   const signIn = useCallback((p) => {
     const leaving = playerRef.current;
@@ -158,17 +167,10 @@ export function PlayerProvider({ children }) {
     pendingRef.current = 0;
     roundRefusedRef.current = false;
     roundIdRef.current = undefined;
-    if (p) {
-      const who = identityOf(p);
-      // The game is told only of a refused payout: the outcome is never "rejected" after a sign-out, so it reaches no other player.
-      owedRef.current.get(who)?.forEach((job) => enqueue({ ...job, resend: true, optimistic: 0 }, (_, outcome) => {
-        if (outcome === "rejected" && job.payout) setRefusedResend({ payout: job.payout });
-      }));
-      owedRef.current.delete(who);
-    }
+    if (p) sendOwed(identityOf(p));
     setPlayer(p);
     return p;
-  }, [countUnpaid, enqueue]);
+  }, [countUnpaid, sendOwed]);
 
   // Restore a session after a page refresh; an expired token (401, which clears it) just leaves you signed out; any other failure keeps the token and
   // sets `restoreFailed`. Ignore a late answer if you logged out or in as someone else meanwhile (the session changed).
@@ -214,6 +216,7 @@ export function PlayerProvider({ children }) {
   // updatePlayer and deletePlayer resolve false when the session changed while the request was out: the answer is another account's (#212).
   const updatePlayer = useCallback(async (profile) => {
     const session = sessionRef.current;
+    const who = identityOf(playerRef.current);
     let updated;
     try {
       updated = await updateProfile(profile);
@@ -221,11 +224,21 @@ export function PlayerProvider({ children }) {
       if (sessionRef.current !== session) return false;
       throw err;
     }
-    if (sessionRef.current !== session) return false;
+    if (sessionRef.current !== session) {
+      // The server renamed the account that asked, so what is owed to it follows the new name (#256), and goes now if its player is already back under it.
+      const kept = owedRef.current.get(who);
+      if (kept) {
+        const renamed = identityOf(updated);
+        owedRef.current.delete(who);
+        owedRef.current.set(renamed, [...kept, ...(owedRef.current.get(renamed) ?? [])]);
+        if (playerRef.current && identityOf(playerRef.current) === renamed) sendOwed(renamed);
+      }
+      return false;
+    }
     playerRef.current = { ...updated, credits: playerRef.current.credits };
     setPlayer(playerRef.current);
     return playerRef.current;
-  }, []);
+  }, [sendOwed]);
   // One change at a time (#196): the first revokes the token, so a second request would 401 and sign the player out. Held here, not in
   // Settings, so it survives leaving that page. A press while one runs sends nothing and resolves false.
   const changingRef = useRef(false);

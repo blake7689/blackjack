@@ -58,6 +58,13 @@ async function faulted(fault, apply) {
   return answer;
 }
 
+// The API's profile write: the account answers to its new name and email from then on.
+function rename(account, { userName, email }) {
+  Object.assign(account, { userName, email });
+  server.accounts[userName] = account;
+  return { userName, email, credits: account.balance };
+}
+
 async function fakeFetch(url, { method, headers, body }) {
   const path = url.match(/\/(auth|player|ledger)\/.*$/)[0];
   const sent = body === undefined ? undefined : JSON.parse(body);
@@ -75,8 +82,8 @@ async function fakeFetch(url, { method, headers, body }) {
     case "GET /player/me/strategies":
     case "GET /player/me/betting-strategies":
       return reply(200, []);
-    case "PUT /player/me": // the session was revoked
-      return reply(401, { message: "Unauthorized" });
+    case "PUT /player/me": // with no queued fault: the session was revoked
+      return faulted(server.faults.profile.shift() ?? 401, () => reply(200, rename(account, sent)));
     case "PUT /player/me/password":
       return reply(204, null);
     case "DELETE /player/me":
@@ -147,7 +154,7 @@ beforeEach(() => {
   shoes.next = null;
   server = {
     accounts: { alice: newAccount("alice", 1000), bob: newAccount("bob", 500) },
-    sent: [], waiting: [], refuseLogin: false, faults: { bet: [], settle: [], topup: [], delete: [], me: [], settings: [] },
+    sent: [], waiting: [], refuseLogin: false, faults: { bet: [], settle: [], topup: [], delete: [], me: [], settings: [], profile: [] },
   };
 });
 afterEach(() => {
@@ -672,5 +679,130 @@ describe("BET_REJECTED with `earlier` touches nothing of this table's rounds (#2
     expect(screen.queryByText("Payout refused") === null).toBe(earlier);
     expect(screen.queryByText(REFUSED)?.textContent ?? null).toBe(line);
     expect(!!document.querySelector(".verdict")).toBe(earlier);
+  });
+});
+
+// A rename (or e-mail change) answered only after a sign-out: what is owed follows the account to its new name.
+describe("a rename that succeeds after a sign-out takes the kept payout with it (#256)", () => {
+  const NEW = { userName: "alice2", email: "alice@t.test" };
+  // Sends the profile change and leaves it unanswered; `answered` is what updatePlayer resolves to.
+  async function hang(ctx, change = NEW) {
+    server.faults.profile.push("hold");
+    act(() => { ctx.answered = ctx.player.updatePlayer({ userName: "alice", email: "alice@t.test", ...change }); });
+    await flush();
+  }
+  // A $20 payout with no answer, then the change on the wire, then a sign-out.
+  async function owedHanging(change, signOut = "Log out") {
+    const ctx = await setup();
+    await ctx.owe();
+    await hang(ctx, change);
+    await SIGN_OUTS[signOut](ctx);
+    await tick(1000);
+    return ctx;
+  }
+  const paidOnce = async (ctx, balance = 1010) => {
+    expect(settles()).toHaveLength(2);
+    expect(settles()[1].raw).toBe(settles()[0].raw); // same requestId and roundId
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([balance, balance, false]);
+  };
+
+  it.each([
+    ["Log out", "user name", NEW, "alice2"],
+    ["a 401", "user name", NEW, "alice2"],
+    ["Log out", "email", { email: "new@t.test" }, "alice"],
+  ])("after %s, a new %s: signing in as the renamed player sends it once", async (signOut, _, change, name) => {
+    const ctx = await owedHanging(change, signOut);
+    await release();
+    await expect(ctx.answered).resolves.toBe(false);
+    await tick();
+    expect([ctx.player.player, settles().length, guarded()]).toEqual([null, 1, true]);
+
+    await ctx.login(name);
+    await tick();
+    await paidOnce(ctx);
+    await noMore(ctx);
+  });
+
+  it.each([["had not applied it", "down"], ["had applied it", "lost"]])("signed in as the new name before the answer, and the server %s: sent when it arrives, to today's balance", async (_, first) => {
+    const ctx = await setup();
+    await ctx.bet();
+    server.faults.settle.push(first);
+    await ctx.settle();
+    await hang(ctx);
+    await ctx.logOut();
+    await tick(1000);
+    rename(alice(), NEW); // the server has it; only the answer is slow
+    await ctx.login("alice2");
+    await tick();
+    expect([settles().length, guarded()]).toEqual([1, true]);
+    alice().balance += 500;
+
+    await release();
+    await tick();
+
+    await paidOnce(ctx, 1510);
+    await noMore(ctx);
+  });
+
+  it("one owed under each name: both go, the older first", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await hang(ctx);
+    await ctx.logOut();
+    await tick(1000);
+    rename(alice(), NEW);
+    await ctx.login("alice2");
+    await ctx.owe(); // a second round, its payout unanswered too
+    await ctx.logOut();
+    await tick(1000);
+    await release();
+
+    await ctx.login("alice2");
+    await tick();
+
+    expect(settles()).toHaveLength(4);
+    expect(settles().slice(2).map((r) => r.raw)).toEqual(settles().slice(0, 2).map((r) => r.raw));
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1020, 1020, false]);
+    await noMore(ctx);
+  });
+
+  it("another player signed in when it arrives: nothing goes for them and the page still warns", async () => {
+    const ctx = await owedHanging();
+    await ctx.login("bob");
+    ctx.shown.length = 0;
+    await release();
+    await tick();
+    expect([settles().length, ctx.player.hasUnpaidPayout(), ctx.player.notice, guarded()]).toEqual([1, false, null, true]);
+    expect([...new Set(ctx.shown)].filter((c) => c !== 500)).toEqual([]);
+
+    await ctx.logOut();
+    await ctx.login("alice2");
+    await tick();
+    await paidOnce(ctx);
+    await noMore(ctx);
+  });
+
+  it.each([["is refused", 409], ["gets no answer", "down"]])("a rename that %s leaves it under the old name", async (_, fault) => {
+    const ctx = await owedHanging();
+    await release(fault);
+    await expect(ctx.answered).resolves.toBe(false);
+    await tick();
+    expect(guarded()).toBe(true);
+
+    await ctx.login();
+    await tick();
+    await paidOnce(ctx);
+    await noMore(ctx);
+  });
+
+  it.each([["before", true], ["after", false]])("a first and last name change only, signed in again %s the answer: still sent, once", async (_, early) => {
+    const ctx = await owedHanging({ firstName: "Al", lastName: "Ice" });
+    if (early) await ctx.login();
+    await release();
+    await tick();
+    if (!early) await ctx.login();
+    await tick();
+    await paidOnce(ctx);
+    await noMore(ctx);
   });
 });
