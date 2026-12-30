@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { apiGet, apiPost, apiPut, apiDelete, getToken, setToken, clearToken, setUnauthorizedHandler, swapToken, COLD_START_TIMEOUT_MS } from "../api";
+import { apiGet, apiPost, apiPut, apiDelete, NO_ANSWER, getToken, setToken, clearToken, setUnauthorizedHandler, swapToken, COLD_START_TIMEOUT_MS } from "../api";
 
 const respond = (res) => {
   const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: 1 }), text: async () => "", ...res }));
@@ -71,11 +71,24 @@ describe("timeout", () => {
     expect(timeout.mock.calls).toEqual([[90000], [5000]]);
   });
 
-  it("a timed-out or dropped request rejects without a status, which callers treat as unknown", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("signal timed out", "TimeoutError"); }));
+  // Each browser words these its own way, and the pages print the message (#238).
+  it.each([
+    ["no connection, Chrome", new TypeError("Failed to fetch")],
+    ["no connection, Safari", new TypeError("Load failed")],
+    ["a timeout, Chrome", new DOMException("signal timed out", "TimeoutError")],
+    ["a timeout, Safari", new DOMException("Fetch is aborted", "AbortError")],
+  ])("%s: rejects in plain words, without a status, which callers treat as unknown", async (_, cause) => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw cause; }));
     const error = await apiPost("/x", {}).catch((e) => e);
-    expect(error.name).toBe("TimeoutError");
+    expect(error.message).toBe("No response from server. It may be paused; try again in a minute.");
     expect(error.status).toBeUndefined();
+    expect(error.cause).toBe(cause);
+  });
+
+  it("so does a refusal whose body never arrives", async () => {
+    respond({ ok: false, status: 400, text: async () => { throw new TypeError("network error"); } });
+    const error = await apiPost("/x", {}).catch((e) => e);
+    expect([error.message, error.status]).toEqual([NO_ANSWER, undefined]);
   });
 });
 
@@ -103,7 +116,7 @@ describe("errors", () => {
     }
   });
 
-  it("shows the API's specific errors, then its message, then the raw text, then a default", async () => {
+  it("shows the API's specific errors, then its message; an answer that is not the API's own is no response, its text never shown", async () => {
     respond({ ok: false, status: 400, text: async () => JSON.stringify({ message: "Registration failed.", errors: ["Username 'x' is already taken."] }) });
     await expect(apiPost("/x", {})).rejects.toThrow("Username 'x' is already taken.");
 
@@ -113,11 +126,10 @@ describe("errors", () => {
     respond({ ok: false, status: 400, text: async () => JSON.stringify({ message: "Insufficient credits." }) });
     await expect(apiPost("/x", {})).rejects.toThrow("Insufficient credits.");
 
-    respond({ ok: false, status: 401, text: async () => "Invalid username/email or password." });
-    await expect(apiPost("/x", {})).rejects.toThrow("Invalid username/email or password.");
-
-    respond({ ok: false, status: 500 });
-    await expect(apiDelete("/Player/1")).rejects.toThrow("DELETE /Player/1 failed");
+    for (const page of ["<html><body>503 Service Unavailable</body></html>", "", "null", '{"title":"Not ours"}']) {
+      respond({ ok: false, status: 503, text: async () => page });
+      expect(await apiDelete("/x").catch((e) => e)).toMatchObject({ message: NO_ANSWER, status: 503 });
+    }
   });
 
   it("signs out on a 401 to a signed-in request, but not on a failed login", async () => {

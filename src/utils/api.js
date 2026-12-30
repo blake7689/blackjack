@@ -25,6 +25,10 @@ export function clearToken() {
   try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* nothing stored */ }
 }
 
+// What the player reads when no answer came: every browser words that its own way (#238). Without a `status`, so callers know the outcome is unknown.
+export const NO_ANSWER = "No response from server. It may be paused; try again in a minute.";
+const unanswered = (cause) => { throw new Error(NO_ANSWER, { cause }); };
+
 let onUnauthorized = () => {};
 // Called when a signed-in request gets 401 (expired or revoked token), after the token is cleared.
 export function setUnauthorizedHandler(handler) {
@@ -52,7 +56,7 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout), // a request with no answer fails instead of hanging
-  });
+  }).catch(unanswered);
   if (!res.ok) {
     // A 401 from the swap's own silent re-login (it carries the old token) is a refused login, not a revoked session: changePassword handles it.
     if (res.status === 401 && token && !(ungated && url === "/auth/login")) {
@@ -67,10 +71,10 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
         onUnauthorized();
       }
     }
-    const txt = await res.text();
+    const txt = await res.text().catch(unanswered);
     // err.status tells callers a definite refusal (4xx) from a network failure, which has none.
     // retryAfter (429 only): the lockout's whole seconds, as the server sent it.
-    throw Object.assign(new Error(errorMessage(txt) || `${method} ${url} failed`), {
+    throw Object.assign(new Error(errorMessage(txt) || NO_ANSWER), {
       status: res.status,
       ...(res.status === 429 && { retryAfter: res.headers.get("Retry-After") }),
     });
@@ -78,14 +82,15 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
   return res.status === 204 ? null : res.json().catch(() => null);
 }
 
-// API errors are JSON ({ message, errors }); show the specific errors when there are any.
+// API errors are JSON ({ message, errors }); show the specific errors when there are any. Anything else (a gateway's HTML page) is not the API
+// answering, and its text is never shown.
 function errorMessage(text) {
   try {
     const body = JSON.parse(text);
     const details = Array.isArray(body.errors) ? body.errors.flatMap((e) => (typeof e === "string" ? [e] : e.errors ?? [])) : [];
     return details.length ? details.join(" ") : body.message;
   } catch {
-    return text;
+    return undefined;
   }
 }
 
