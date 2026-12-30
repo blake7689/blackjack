@@ -439,3 +439,87 @@ test('on a phone the page does not scroll sideways and every control is at least
   const bottom = await tooSmall(page.locator('.danger-zone .btn'));
   expect(bottom.found).toEqual([]);
 });
+
+// Q5 (#238, WCAG 2.4.11): walks the page with `key` and names every stop that lies completely behind `cover` (the page head or the save bar).
+async function hiddenStops(page, key, cover) {
+  const found = [];
+  let stops = 0;
+  for (; stops < 200; stops++) {
+    await page.keyboard.press(key);
+    const stop = await page.evaluate((sel) => {
+      const el = document.activeElement;
+      if (el === document.body) return null;
+      const bar = document.querySelector(sel);
+      if (bar.contains(el)) return { inside: true };
+      const box = (el.matches('.sw input') ? el.closest('.sw') : el).getBoundingClientRect();
+      const over = bar.getBoundingClientRect();
+      return { hidden: box.top >= over.top - 1 && box.bottom <= over.bottom + 1 || box.bottom <= 0 || box.top >= innerHeight, name: `${el.id || el.textContent || el.getAttribute('name')} ${Math.round(box.top)}-${Math.round(box.bottom)}` };
+    }, cover);
+    if (!stop || (stop.inside && stops > 5)) break;
+    if (stop.hidden) found.push(stop.name);
+  }
+  return { found, stops };
+}
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }, { width: 320, height: 568 }]) {
+  test(`no keyboard stop is hidden behind the page head or the save bar, ${viewport.width}x${viewport.height} (Q5, #238)`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await stubApi(page);
+    await openSettings(page);
+    await option(page, 'Deck size', '8').click(); // the save bar shows
+    await expect(unsaved(page)).toBeVisible();
+    await section(page, 'Table rules').focus();
+    const down = await hiddenStops(page, 'Tab', '.dirty');
+    expect(down.stops).toBeGreaterThan(40);
+    expect(down.found, 'behind the save bar').toEqual([]);
+    const up = await hiddenStops(page, 'Shift+Tab', '.s-head');
+    expect(up.stops).toBeGreaterThan(40);
+    expect(up.found, 'behind the page head').toEqual([]);
+  });
+}
+
+test('Analytics on a phone: no keyboard stop of the Strategy section is hidden behind the page head (Q5, #238)', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await stubApi(page);
+  await login(page);
+  await page.goto('/stats#strategy');
+  await expect(page.getByRole('radiogroup', { name: 'Strategy help' })).toBeVisible();
+  await page.locator('#sec-simulator-h').focus();
+  const up = await hiddenStops(page, 'Shift+Tab', '.s-head');
+  expect(up.stops).toBeGreaterThan(10);
+  expect(up.found).toEqual([]);
+});
+
+// Q6 (#238): the bar goes with its buttons.
+for (const name of ['Save changes', 'Discard']) {
+  test(`${name} by keyboard puts the focus on the open section's header, on screen; by mouse the page does not move (Q6, #238)`, async ({ page }) => {
+    await stubApi(page);
+    await openSettings(page);
+    const header = section(page, 'Table rules');
+    const scroller = page.locator('.settings-screen');
+    const button = unsaved(page).getByRole('button', { name });
+    await option(page, 'Surrender', 'None').click();
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(header).toBeFocused();
+    await expect(header).toBeInViewport({ ratio: 1 });
+    if (name === 'Save changes') await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible(); // it makes the page head taller
+    const clearOfHead = async (el) => { const [bar, box] = [await page.locator('.s-head').boundingBox(), await el.boundingBox()]; return box.y >= bar.y + bar.height; };
+    expect(await clearOfHead(header)).toBe(true);
+
+    await option(page, 'Surrender', name === 'Discard' ? 'None' : 'Late').click();
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
+    // where a control is on screen, not scrollTop: "Saved" makes the head 30 px taller, and Chrome scrolls by as much to keep the page still
+    const place = async () => (await group(page, 'Surrender').boundingBox()).y;
+    const was = await place();
+    await button.click();
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(header).toBeFocused();
+    expect(await header.evaluate((el) => el.matches(':focus-visible'))).toBe(false); // no ring for a mouse
+    if (name === 'Save changes') await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+    await expect.poll(async () => Math.abs(await place() - was)).toBeLessThan(2);
+    await section(page, 'Gameplay').click(); // Q3 with the taller head
+    expect(await clearOfHead(section(page, 'Gameplay'))).toBe(true);
+  });
+}

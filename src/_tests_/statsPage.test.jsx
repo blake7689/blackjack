@@ -54,7 +54,9 @@ const open = async (name) => { fireEvent.click(head(name)); await flush(); };
 const choose = async (label, value) => { fireEvent.change(screen.getByLabelText(label), { target: { value } }); await flush(); };
 const body = (id) => document.getElementById(`sec-${id}`);
 const paths = () => [...new Set(requests.map((r) => r.path))].sort();
-const KEY = "this-sign-in";
+let KEY; // a new sign-in for each test: getSessionStart keeps what it found
+let signIns = 0;
+beforeEach(() => { signIns += 1; KEY = `sign-in-${signIns}`; });
 const START = "2026-12-18T09:00:00.1234567Z"; // the server's text, passed back as it is
 // A round of this sign-in; `row` alone is an earlier sign-in's or another device's.
 const mine = (id, patch) => row(id, { shoeId: `${KEY}:1`, createdAt: START, ...patch });
@@ -180,6 +182,26 @@ describe.each([
     expect(shown()).toBeTruthy();
   });
 
+  it("Try again keeps the keyboard's place in the section, loading, failed again and loaded (#238)", async () => {
+    const data = server[endpoint];
+    server[endpoint] = fail;
+    await view();
+    await open(name);
+    const again = () => { const button = screen.getByRole("button", { name: "Try again" }); button.focus(); fireEvent.click(button); };
+    const kept = () => document.activeElement !== document.body && body(name.toLowerCase()).contains(document.activeElement);
+    again();
+    expect(screen.getByRole("status").textContent).toBe("Loading your stats...");
+    expect(kept(), "loading").toBe(true);
+    await flush();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(kept(), "failed again").toBe(true);
+    server[endpoint] = data;
+    again();
+    await flush();
+    expect(shown()).toBeTruthy();
+    expect(kept(), "loaded").toBe(true);
+  });
+
   it("the range and rules filters reach every one of its requests", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-18T12:00:00.000Z"));
@@ -263,6 +285,13 @@ describe("Overview", () => {
       ["Won", "40%", "4 of 10 hands"], ["Pushed", "10%", "1 of 10 hands"], ["Lost", "50%", "5 of 10 hands"], ["Blackjacks", "20%", "2 of 10 hands"],
     ]);
     expect(section.getByText("Outcome rates (share of hands)")).toBeTruthy();
+  });
+
+  it("writes the outcome rates' counts with commas, like the tile above them (#238)", async () => {
+    server.stats = stats({ hands: 1290, wins: 454 });
+    await show();
+    expect(tile("Hands")).toBe("1,290");
+    expect(body("overview").querySelector(".bars .viz-tip").textContent).toBe("454 of 1,290 hands");
   });
 
   it("says how long history is kept and which round is not recorded, once (#238, #252)", async () => {

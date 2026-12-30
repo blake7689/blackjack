@@ -86,12 +86,13 @@ const Balance = memo(function Balance({ player, tapEnabled }) {
 });
 
 // Hi-Lo over the cards seen face up, and the true count (running count per deck left). Live and never blank: both move as each card
-// lands face up (the hole card when it turns), because the figures leave out the cards still on their way. Fixed-width figures, so the box never moves. //
+// lands face up (the hole card when it turns), because the figures leave out the cards still on their way. (A card of the shoe before a mid-round
+// refill was never in them.) Fixed-width figures, so the box never moves. //
 function Count() {
-  const { runningCount, shoe, hands, dealer } = useGameState();
+  const { runningCount, uncounted, shoe, hands, dealer } = useGameState();
   const onTable = [...hands.flatMap((h) => h.cards), ...dealer.cards];
   const { has } = useLanded(onTable); // subscribes to landings
-  const flying = onTable.filter((c) => !has(c.id));
+  const flying = onTable.filter((c) => !has(c.id) && !uncounted.includes(c.id));
   const running = runningCount - flying.reduce((sum, c) => sum + c.count, 0);
   const trueCount = shownTrueCount(running, cardsRemaining(shoe) + flying.length);
   return (

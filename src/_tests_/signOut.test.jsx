@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act, screen, fireEvent } from "@testing-library/react";
+import { render, act, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import Settings from "../pages/Settings";
 import { PlayerProvider } from "../providers/PlayerProvider";
@@ -7,6 +7,7 @@ import { GameProvider } from "../providers/GameProvider";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
 import { GamePhases } from "../utils/constants/gamePhases";
+import { getSettings } from "../utils/playerEngine";
 import { stackedShoe } from "../utils/_tests_/stackedShoe";
 
 // A test that needs a scripted round sets shoes.next; every other shoe is a real one.
@@ -194,6 +195,32 @@ describe("a refused payout and sign-out (#196)", () => {
   });
 });
 
+// #238 S3: the reducer settles the decided round, but the player is gone before the event is applied: nothing goes out, least of all to the next account.
+describe("Log out while the results show", () => {
+  afterEach(() => { shoes.next = null; });
+
+  it("sends no payout (the dialog says the bets are lost), and the next account's balance and table are clean", async () => {
+    const calls = [];
+    vi.stubGlobal("fetch", (url, init) => { calls.push(url); return fakeFetch(url, init); });
+    shoes.next = stackedShoe(["10", "10", "9", "6", "K"]);
+    const ctx = await setup();
+    act(() => ctx.actions.addBet(10));
+    act(() => ctx.actions.deal());
+    const advance = () => act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await advance();
+    act(() => ctx.actions.stand(0));
+    for (let i = 0; i < 10 && ctx.state.phase !== GamePhases.RESULTS; i++) await advance();
+    expect(ctx.state.phase).toBe(GamePhases.RESULTS);
+    await SIGN_OUTS["Log out"](ctx);
+    await flush();
+    await ctx.signIn("bob");
+    await advance();
+    expect(calls.filter((url) => url.endsWith("/ledger/settle"))).toEqual([]);
+    expect(ctx.player.player).toMatchObject({ userName: "bob", credits: 500 });
+    expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, payoutNotice: null, session: { rounds: 0, net: 0 } });
+  });
+});
+
 const SAVED_DELAY = { alice: 1000, bob: 2000 }; // each account's saved autoDealDelay
 
 // In front of the fake server: logs every request as "METHOD path account" and holds the ones named in hold() until released.
@@ -348,7 +375,7 @@ describe("a late account answer does not act on the next account (#212)", () => 
   it.each([
     ["succeeds", () => reply(200, aliceProfile)],
     ["is refused", () => reply(400, { message: "refused" })],
-  ])("1c Settings save: when A's late profile PUT %s, A's setting reaches neither B's table nor B's account", async (_, answer) => {
+  ])("1c Settings save: when A's late profile PUT %s, A's setting is saved to A's account and reaches neither B's table nor B's account", async (_, answer) => {
     const net = heldServer();
     const ctx = await setup({ at: "/settings" });
     const release = net.hold("PUT /player/me alice");
@@ -369,7 +396,32 @@ describe("a late account answer does not act on the next account (#212)", () => 
     await ctx.signIn("bob");
     await release(answer());
     expect({ showCardCount: ctx.state.settings.showCardCount, settingsPuts: net.sent.filter((key) => key.startsWith("PUT /player/me/settings")) })
-      .toEqual({ showCardCount, settingsPuts: [] });
+      .toEqual({ showCardCount, settingsPuts: ["PUT /player/me/settings alice"] });
+  });
+
+  // The server may be asleep for half a minute: long enough to leave the page and bet (#238).
+  it.each([
+    ["succeeds", () => reply(200, aliceProfile)],
+    ["is refused", () => reply(400, { message: "refused" })],
+  ])("1c Settings save: a table rule saved beside a name never resets the hand dealt before the profile PUT %s", async (_, answer) => {
+    const net = heldServer();
+    const ctx = await setup({ at: "/settings" });
+    const release = net.hold("PUT /player/me alice");
+    await click(/^Table rules/);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Deck size" })).getByRole("radio", { name: /^8/ }));
+    await click(/^Account/);
+    fireEvent.change(screen.getByRole("textbox", { name: "First name" }), { target: { value: "Late" } });
+    await click("Save changes");
+    await click("Table");
+    await click("Discard and leave");
+    act(() => ctx.actions.addBet(100));
+    act(() => ctx.actions.deal());
+    await flush();
+    const table = () => ({ phase: ctx.state.phase, bets: ctx.state.hands.map((hand) => hand.bet), decks: ctx.state.settings.deckCount, credits: ctx.player.player.credits });
+    const dealt = table();
+    expect(dealt).toMatchObject({ bets: [100], decks: 8, credits: 900 });
+    await release(answer());
+    expect(table()).toMatchObject({ phase: dealt.phase, bets: [100], decks: 8 });
   });
 
   it("1d Settings delete: A's late answer neither resets B's table nor navigates B", async () => {
@@ -419,5 +471,27 @@ describe("a late account answer does not act on the next account (#212)", () => 
     await release(reply(401, { message: "Unauthorized" }));
     expect({ bets: net.sent.filter((key) => key.includes("/ledger/bet")), bobBalance: server.balances.bob })
       .toEqual({ bets: ["POST /ledger/bet alice"], bobBalance: 500 });
+  });
+
+  // The token gone from the storage while A is signed in (site data cleared): the table used to play on with a balance the server did not have (#238).
+  it("5 A's bets sent without a token sign A out and say so; their late 401s never reach B, whose token they never get", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const net = heldServer();
+    const ctx = await setup();
+    const releaseSettings = net.hold("GET /player/me/settings undefined");
+    const releaseBet = net.hold("POST /ledger/bet undefined");
+    const refused = () => reply(401, { message: "Unauthorized" });
+    sessionStorage.clear();
+    const late = getSettings().catch((err) => err.status);
+    act(() => ctx.actions.addBet(100));
+    act(() => ctx.actions.deal());
+    await flush();
+    await releaseBet(refused());
+    expect({ player: ctx.player.player, notice: ctx.player.notice, phase: ctx.state.phase }).toEqual({ player: null, notice: "You were signed out.", phase: GamePhases.NONE });
+    await ctx.signIn("bob");
+    await releaseSettings(refused());
+    expect(await late).toBe(401);
+    expect({ user: ctx.player.player?.userName, token: token(), credits: ctx.player.player?.credits, bets: net.sent.filter((key) => key.includes("/ledger/bet")) })
+      .toEqual({ user: "bob", token: "bob", credits: 500, bets: ["POST /ledger/bet undefined"] });
   });
 });

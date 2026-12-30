@@ -30,7 +30,7 @@ export default function TableMenu({ onRules, felt, onFelt }) {
   useEffect(() => {
     if (!open) return;
     const onPointer = (e) => { if (!navRef.current.contains(e.target) && !menuBtnRef.current.contains(e.target)) setOpen(false); };
-    const onKey = (e) => { if (e.key === "Escape") { setOpen(false); menuBtnRef.current.focus(); } };
+    const onKey = (e) => { if (e.key === "Escape") { setOpen(false); menuBtnRef.current.focus({ preventScroll: true }); } };
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
     return () => {
@@ -39,7 +39,7 @@ export default function TableMenu({ onRules, felt, onFelt }) {
     };
   }, [open]);
 
-  const pick = (action) => () => { setOpen(false); menuBtnRef.current.focus(); action(); }; // the menu is closing: any dialog it opens gives focus back to the menu button, not to a hidden item
+  const pick = (action) => () => { setOpen(false); menuBtnRef.current.focus({ preventScroll: true }); action(); }; // the menu is closing: any dialog it opens gives focus back to the menu button, not to a hidden item
   // The page already on show: its item only closes the menu (going there again would ask Settings to discard its draft).
   const item = (path, icon, name, action) => (
     <button type="button" className="menu-i" aria-current={pathname === path ? "page" : undefined} onClick={pick(pathname === path ? () => {} : action)}><Icon id={icon} />{name}</button>

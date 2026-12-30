@@ -100,7 +100,7 @@ export default function Overview({ scope, byRound }) {
             points={recent ? netByRound(recent.items) : netByDay(stats.daily)} head={[recent ? "Round" : "Day", "Net so far"]} />
           <More stats={stats} />
           <BarRow title="Outcome rates (share of hands)" head={["Outcome", "Hands", "Rate"]} rows={RATES.map(([label, key]) => ({
-            label, share: percent(stats[key], stats.hands), detail: `${stats[key]} of ${stats.hands} hands`,
+            label, share: percent(stats[key], stats.hands), detail: `${count(stats[key])} of ${count(stats.hands)} hands`,
           }))} />
           <p className="note">A blackjack also counts as won or pushed.</p>
           <p className="note">{NOT_KEPT}</p>

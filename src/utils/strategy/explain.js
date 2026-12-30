@@ -1,5 +1,7 @@
 // Every word of the tip line's "i" (#3, #252): why the strategy says so, from a recommend / recommendOffer answer, and the notes that go
 // with it. The one place these sentences live.
+import { percent } from "../odds/view";
+
 const DO = { hit: "hit", stand: "stand", double: "double", split: "split", surrender: "surrender", insurance: "take insurance", evenMoney: "take even money" };
 
 const DECLINE = {
@@ -80,7 +82,7 @@ export function closeNote(other, pick, offer) {
 }
 
 // Another move wins more often than `mine`. Each is { name, win, ev, approx? }: `ev` its average return, which settles the ending.
-const share = ({ win, approx }) => `${approx ? "about " : ""}${Math.round(win * 100)}%`;
+const share = ({ win, approx }) => `${approx ? "about " : ""}${percent(win)}`;
 export function winsMoreNote(other, mine) {
   const figures = `${other.name[0].toUpperCase()}${other.name.slice(1)} wins more often (${share(other)} vs ${share(mine)})`;
   return mine.ev >= other.ev ? `${figures}, but ${mine.name} earns more.` : `${figures} and earns more with these cards.`;

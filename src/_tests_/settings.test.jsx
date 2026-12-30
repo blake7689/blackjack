@@ -155,7 +155,23 @@ describe("Settings: the page", () => {
       expect(last().options).toEqual({ block: "start", behavior: "auto" });
     });
 
-    it("a tap on a header (opening or closing) never scrolls the page", () => {
+    it("a tap that leaves the opened section above the page's head scrolls it back; closing one never scrolls (Q3, #238)", () => {
+      open();
+      show("Table rules");
+      document.querySelector(".s-head").getBoundingClientRect = () => ({ bottom: 51 });
+      let top = 50;
+      document.getElementById("sec-play").getBoundingClientRect = () => ({ top });
+      fireEvent.click(sectionButton("Gameplay"));
+      expect(scrolls).toHaveLength(1);
+      expect(last().el.id).toBe("sec-play");
+      expect(last().options).toEqual({ block: "start", behavior: "auto" });
+      fireEvent.click(sectionButton("Gameplay"));
+      top = 51; // just clear of it
+      fireEvent.click(sectionButton("Gameplay"));
+      expect(scrolls).toHaveLength(1);
+    });
+
+    it("a tap on a header (opening or closing) never scrolls the page while the section is on screen", () => {
       open();
       fireEvent.click(sectionButton("Account"));
       expect(expanded()).toEqual(["Account"]);
@@ -401,6 +417,66 @@ describe("Settings: the Table rules section is part of the draft", () => {
   });
 });
 
+describe("Settings: the focus when the save bar goes (Q6, #238)", () => {
+  const change = () => { show("Gameplay"); fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ })); };
+  const press = (button) => { button.focus(); fireEvent.click(button); };
+
+  it("Discard and Save hand it to the open section's header", async () => {
+    openLive();
+    change();
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Gameplay"));
+    change();
+    press(saveButton());
+    await flush();
+    expect(note().textContent).toBe("Saved");
+    expect(document.activeElement).toBe(sectionButton("Gameplay"));
+  });
+
+  it("with every section closed the first header takes it; in Account never a field (a phone would open its keyboard)", () => {
+    open();
+    change();
+    fireEvent.click(sectionButton("Gameplay"));
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Table rules"));
+    show("Account");
+    type("First name", "Ada");
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Account"));
+  });
+
+  it("'Save and reset' in the new shoe dialog does too", async () => {
+    openLive({ phase: GamePhases.PLAYER_TURN });
+    show("Table rules");
+    fireEvent.click(radio("Deck size", "8"));
+    press(saveButton());
+    press(screen.getByRole("button", { name: "Save and reset" }));
+    await flush();
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(sectionButton("Table rules"));
+  });
+
+  it("a sign-out that ends the draft too has no header to give it to, and nothing breaks", () => {
+    const view = open();
+    change();
+    view.playerCtx.player = null;
+    view.gameState.settings = { ...view.gameState.settings, showCardCount: false }; // what the draft said
+    view.rerender(<Settings />);
+    expect(screen.getByText("Please log in to manage settings.")).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+    expect(scrolls).toHaveLength(0);
+  });
+
+  it("undoing the change on its own control leaves the focus there", () => {
+    open();
+    change();
+    const control = screen.getByRole("switch", { name: /^Show the count/ });
+    press(control);
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(control);
+  });
+});
+
 describe("Settings: the Save and Discard bar", () => {
   it("shows only while something is changed, with the count, Discard and Save changes", () => {
     open();
@@ -471,6 +547,15 @@ describe("Settings: the Save and Discard bar", () => {
     await flush();
     expect(note().textContent).toBe("Saved");
     expect(note().className).not.toContain("error");
+  });
+
+  it("a save dropped by a sign-out never says 'Saved' (#238)", async () => {
+    open({}, { actions: { changeSettings: vi.fn().mockResolvedValue(false) } });
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    fireEvent.click(saveButton());
+    await flush();
+    expect(document.querySelector(".s-note")).toBeNull();
   });
 
   it("an unchanged draft saves nothing: Rebet on then off, a preset and back, the same chips", () => {
@@ -546,7 +631,7 @@ describe("Settings: profile fields are part of the draft too", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("the profile PUT runs first, and the settings follow only once it is answered", async () => {
+  it("the settings do not wait for the profile's answer (#238); 'Saved' does", async () => {
     let answer;
     const updatePlayer = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
     const { gameActions } = open({}, { player: { updatePlayer } });
@@ -555,12 +640,27 @@ describe("Settings: profile fields are part of the draft too", () => {
     show("Gameplay");
     fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
     fireEvent.click(saveButton());
+    await flush();
     expect(updatePlayer).toHaveBeenCalledTimes(1);
-    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ showCardCount: false }]]);
+    expect(document.querySelector(".s-note")).toBeNull();
     await act(async () => { answer(); });
     await flush();
-    expect(gameActions.changeSettings).toHaveBeenCalledWith({ showCardCount: false });
-    expect(updatePlayer.mock.invocationCallOrder[0]).toBeLessThan(gameActions.changeSettings.mock.invocationCallOrder[0]);
+    expect(note().textContent).toBe("Saved");
+    expect(gameActions.changeSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Incorrect password.", "Name taken"])("when the profile is refused (%s) and the settings fail too, the note says both", async (message) => {
+    open({}, { player: { updatePlayer: vi.fn().mockRejectedValue(new Error(message)) }, actions: { changeSettings: vi.fn().mockRejectedValue(new Error("no")) } });
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    show("Account");
+    type("Username", "taken");
+    typePassword();
+    fireEvent.click(saveButton());
+    await flush();
+    expect(note().textContent).toBe("Your profile isn't saved yet. Couldn't save your settings to your account. They apply here until you reload.");
+    expect(screen.getByRole("alert").textContent).toBe(message);
   });
 
   it("a refused profile does not block the settings: they save, the profile stays dirty with its error, and Account opens", async () => {
@@ -704,7 +804,7 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 8 }]]);
   });
 
-  it("is shown before the profile PUT: nothing is sent while it is open, and the profile goes first once confirmed", async () => {
+  it("is shown before the profile PUT: nothing is sent while it is open, and both go once confirmed", async () => {
     const updatePlayer = vi.fn().mockResolvedValue(true);
     const { gameActions } = open({ phase: GamePhases.PLAYER_TURN }, { player: { updatePlayer } });
     show("Account");
@@ -717,8 +817,7 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     fireEvent.click(screen.getByRole("button", { name: "Save and reset" }));
     await flush();
     expect(updatePlayer).toHaveBeenCalledTimes(1);
-    expect(gameActions.changeSettings).toHaveBeenCalledWith({ deckCount: 8 });
-    expect(updatePlayer.mock.invocationCallOrder[0]).toBeLessThan(gameActions.changeSettings.mock.invocationCallOrder[0]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 8 }]]);
   });
 
   it("Include cut card counts as a table rule that resets the shoe", () => {

@@ -5,24 +5,33 @@ const REQUEST_TIMEOUT_MS = 10000;
 export const COLD_START_TIMEOUT_MS = 90000;
 
 // The bearer token lives in sessionStorage so a page refresh keeps you signed in (ADR-0002).
-// Storage can be unavailable (private mode, blocked site data); then the token simply isn't kept.
+// Storage can be unavailable (private mode, blocked site data) or full; then the token is kept here, until the page goes (#238).
+let unstored = null;
 export function getToken() {
+  if (unstored) return unstored;
   try { return sessionStorage.getItem(TOKEN_KEY); } catch { return null; }
 }
 
 export function setToken(token) {
-  try { sessionStorage.setItem(TOKEN_KEY, token); } catch { /* not kept; this tab stays signed in */ }
+  unstored = null;
+  try { sessionStorage.setItem(TOKEN_KEY, token); } catch { unstored = token; }
 }
 
 // Sign-outs so far: a request must not be re-sent once one has happened, because the token may be another account's (#212).
 let signOuts = 0;
 export function clearToken() {
   signOuts += 1;
+  unstored = null;
   try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* nothing stored */ }
 }
 
+// What the player reads when no answer came: every browser words that its own way (#238). It carries no `status`, so callers know the outcome is unknown;
+// a gateway's error page has the same words with its status (`request` below).
+export const NO_ANSWER = "No response from server. It may be paused; try again in a minute.";
+const unanswered = (cause) => { throw new Error(NO_ANSWER, { cause }); };
+
 let onUnauthorized = () => {};
-// Called when a signed-in request gets 401 (expired or revoked token), after the token is cleared.
+// Called when a signed-in request gets 401 (expired, revoked or missing token), after the token is cleared.
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = handler;
 }
@@ -48,12 +57,15 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
     },
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(timeout), // a request with no answer fails instead of hanging
-  });
+  }).catch(unanswered);
   if (!res.ok) {
+    // A request without a token (gone from the storage while the player was signed in) signs out too, or the table plays on without the server (#238);
+    // a guest's refused sign-in or sign-up does not.
     // A 401 from the swap's own silent re-login (it carries the old token) is a refused login, not a revoked session: changePassword handles it.
-    if (res.status === 401 && token && !(ungated && url === "/auth/login")) {
-      // Sent with the old token while a swap ran (or finished): wait for it and retry once with the new token.
-      if (!ungated && !retried && (swap || getToken() !== token)) {
+    if (res.status === 401 && (token || !url.startsWith("/auth/")) && !(ungated && url === "/auth/login")) {
+      // Sent with the old token while a swap ran (or finished): wait for it and retry once with the new token. Without a token it is never sent
+      // again: the new one may be another player's.
+      if (token && !ungated && !retried && (swap || getToken() !== token)) {
         await swap;
         const fresh = getToken();
         if (signOuts === session && fresh && fresh !== token) return request(method, url, body, timeout, ungated, true);
@@ -63,25 +75,26 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
         onUnauthorized();
       }
     }
-    const txt = await res.text();
+    const txt = await res.text().catch(unanswered);
     // err.status tells callers a definite refusal (4xx) from a network failure, which has none.
     // retryAfter (429 only): the lockout's whole seconds, as the server sent it.
-    throw Object.assign(new Error(errorMessage(txt) || `${method} ${url} failed`), {
+    throw Object.assign(new Error(errorMessage(txt) || NO_ANSWER), {
       status: res.status,
       ...(res.status === 429 && { retryAfter: res.headers.get("Retry-After") }),
     });
   }
-  return res.status === 204 ? null : res.json().catch(() => null);
+  return res.status === 204 ? null : res.json().catch(unanswered);
 }
 
-// API errors are JSON ({ message, errors }); show the specific errors when there are any.
+// API errors are JSON ({ message, errors }); show the specific errors when there are any. Anything else (a gateway's HTML page) is not the API
+// answering, and its text is never shown.
 function errorMessage(text) {
   try {
     const body = JSON.parse(text);
     const details = Array.isArray(body.errors) ? body.errors.flatMap((e) => (typeof e === "string" ? [e] : e.errors ?? [])) : [];
     return details.length ? details.join(" ") : body.message;
   } catch {
-    return text;
+    return undefined;
   }
 }
 

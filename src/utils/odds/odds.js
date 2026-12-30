@@ -16,7 +16,7 @@ const fullShoe = (deckCount) => Array.from({ length: 10 }, (_, i) => deckCount *
 export function composition(deckCount, seen) {
   const left = fullShoe(deckCount);
   for (const value of seen) left[value - 2] -= 1;
-  return left.map((n) => Math.max(0, n)); // a mid-round refill can leave more on the table than one shoe holds
+  return left.map((n) => Math.max(0, n)); // `seen` holds this shoe's cards alone (the reducer's countSeen); never below none, should it ever not
 }
 
 // Every way the dealer can finish from an up card, whatever the shoe: which cards, in how many orders, to what. Busts are the rest.
@@ -121,7 +121,7 @@ export const card = (value) => ({ value, rank: value === 11 ? "ace" : String(val
 const BUSTED = { ev: -1, win: 0 };
 
 // { moves, split }: `moves()` gives every legal move's figures but Split's, which `split` (null when the hand can't) works out on its own,
-// as it is the slow one (it answers { ev, win }, `win` being the chance for each of the two hands). `composition` excludes the cards on show; the dealer's hole card is still in it.
+// as it is the slow one (it answers { ev, win }, `win` being a hand's chance, the average of the two). `composition` excludes the cards on show; the dealer's hole card is still in it.
 export function analyseHand(hand, upCard, counts, settings) {
   const up = upCard.value;
   const shoe = table(up, counts, settings, settings.dealerHoleBehaviour === DealerHoleOptions.US_PEEK && up >= 10);
@@ -233,7 +233,8 @@ export function analyseHand(hand, upCard, counts, settings) {
       });
     };
     const first = half(base);
-    return { ev: first.ev + (base === 0 ? first.ev : half(0).ev), win: first.win }; // the share a dealer blackjack takes never changes the chance
+    const second = base === 0 ? first : half(0);
+    return { ev: first.ev + second.ev, win: (first.win + second.win) / 2 }; // the hand with less to lose may be played another way, so its chance can differ (#238)
   };
 
   return { moves, split: canSplit(hand, 1, settings.maxSplitHands, settings.resplitAces) ? split : null };

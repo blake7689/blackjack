@@ -1,6 +1,6 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, sampleRounds, VEGAS } from './fixtures';
 
-// Layout at nine sizes (#168), the plain round also at four more (EXTRA, #238). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
+// Layout at nine sizes (#168), the plain round also at six more (EXTRA, #238). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
 // sections and the three Analytics sections (#15), and the strategy editor with its pickers (#3). The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
 // After every step the page is audited, and a violation fails the test with every offender listed:
 //   - no sideways scroll; - nothing outside the viewport, cut by an overflow ancestor, or with its text cut in its own box;
@@ -13,8 +13,9 @@ const SIZES = [[320, 568], [375, 667], [414, 760], [568, 320], [844, 390], [412,
 const SECTIONS = { rules: /^Table rules/, play: /^Gameplay/, chips: /^Chips/, look: /^Appearance/, sound: /^Sound/, account: /^Account/ };
 // 1024x600 (a short desktop window) is inside the 521-620 px band where the felt print gives up its room to the tip line.
 const HELPED = [...SIZES, [1024, 600]];
-// Sizes only the plain round runs at (#238): a tablet-ish portrait (the two-line insurance verdict), and two landscape sizes between the phone and the desktop dock.
-const EXTRA = [[600, 800], [640, 360], [740, 360], [899, 700]];
+// Sizes only the plain round runs at (#238): a tablet-ish portrait (the two-line insurance verdict), two landscape sizes between the phone and the desktop dock, and
+// two large phones held sideways (900 px or wider, yet a phone's height).
+const EXTRA = [[600, 800], [640, 360], [740, 360], [899, 700], [915, 412], [956, 440]];
 const RUNS = [['off', SIZES], ['coach', HELPED]];
 // Show odds (#15): the figures under the keys, or in the tip line where the keys have no room. The split rounds and the three spots run with
 // them, help off and Coach; the three spots also with Check, for its miss line.
@@ -35,7 +36,6 @@ const WAIVERS = [
   { name: 'neighbour-pill-scrolled-568x320', kind: 'clipped', sizes: ['568x320'], match: /span\.pill\.num "\d+" .* cut by section\.seats\.scroll/, reason: 'four or more hands scroll the seats row, and the total pill of a neighbouring hand is cut by its masked edge: a hand scrolled partly out by design' },
   // The single-spot split results (step 10) at 568x320: a LOSE tag (y 237.6) ends 2.4 px past the felt over the dock; it is the same at 426a58c, not caused by multi-hand.
   { name: 'split-lose-tag-clipped-568x320', kind: 'clipped', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,.* cut by div\.felt/, reason: 'split results at 568x320: the LOSE tag ends 2.4 px below the felt (pre-existing)' },
-  { name: 'split-lose-tag-text-568x320', kind: 'text', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,/, reason: 'split results at 568x320: the LOSE tag text is 52 px in a 44 px box (pre-existing)' },
   { name: 'split-lose-tag-dock-568x320', kind: 'overlap', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,.* x footer\.dock/, reason: 'split results at 568x320: the LOSE tag overlaps the dock by 2.4 px (pre-existing)' },
 ];
 const helpOf = new WeakMap(); // page -> the Strategy help its test signed in with
@@ -128,6 +128,9 @@ function auditInPage({ kind }) {
   // the named stops under a slider read apart (#250: "Very fastFast" at 320 px)
   const stops = [...document.querySelectorAll('.stops span')].filter(vis).map((e) => [e.textContent, e.getBoundingClientRect()]);
   stops.slice(1).forEach(([name, b], i) => { const [before, a] = stops[i]; if (b.left - a.right < 4 && b.top < a.bottom) out.strict.push(`"${before}" and "${name}" are ${Math.round((b.left - a.right) * 10) / 10} px apart (at least 4)`); });
+  // the result tags of neighbouring hands read apart (#238): a long word may spill past its own hand
+  const tags = kind === 'table' ? [...document.querySelectorAll('.seats .seat')].map((e) => [...e.querySelectorAll('.tag')].filter(vis)) : [];
+  tags.slice(1).forEach((own, i) => { for (const a of tags[i]) for (const b of own) { const ra = a.getBoundingClientRect(), rb = b.getBoundingClientRect(); if (rb.left - ra.right < 4 && rb.top < ra.bottom && ra.top < rb.bottom) out.strict.push(`${desc(a)} and ${desc(b)} are ${Math.round((rb.left - ra.right) * 10) / 10} px apart (at least 4)`); } });
   const q = (s) => { const e = document.querySelector(s); return e && vis(e) ? Math.round(e.getBoundingClientRect().height * 10) / 10 : null; };
   // Show odds (#15): nothing in a dock key leaves it, and no word of the tip line lies on anything else or leaves the screen
   out.spill = 0;
@@ -307,6 +310,10 @@ async function noSideways(page, size, step) {
   const spilling = await page.evaluate(() => [...document.querySelectorAll('.tile dd')]
     .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.textContent} needs ${e.scrollWidth} px of ${e.clientWidth}`));
   expect.soft(spilling, `${size}, ${step}: figures spilling out of their tile`).toEqual([]);
+  // nor does an amount break inside its number (#238); a net may, after a comma
+  const broken = await page.evaluate(() => [...document.querySelectorAll('.tile dd')].map((e) => e.firstChild).filter((n) => n?.nodeType === Node.TEXT_NODE && /^\D?[\d,.]+$/.test(n.textContent))
+    .filter((n) => { const range = document.createRange(); range.selectNodeContents(n); return new Set([...range.getClientRects()].map((r) => r.top)).size > 1; }).map((n) => n.textContent));
+  expect.soft(broken, `${size}, ${step}: amounts broken over two lines`).toEqual([]);
 }
 
 // Analytics (#15), with stored rounds that stress it: seven figure amounts, a twelve hand round, 14 rounds (Load more). Every size, rounds tip line off.
@@ -698,9 +705,31 @@ test('the audit still sees an overlap inside a box that scrolls on a settings pa
   expect(overlaps[0]).toMatch(/"one".* x .*"two"/);
 });
 
+// One spot split into three on a phone held sideways (#238): the result tags have only the circle's width. Seed 11892: 8,8 vs 4, then a third 8.
+for (const [w, h] of [[640, 360], [844, 390], [956, 440]]) {
+  test.describe(`one spot, three hands at ${w}x${h} (#238)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+
+    test('the results are whole', async ({ page }) => {
+      await start(page, 11892, 'off');
+      await placeBet(page, 25);
+      await btn(page, 'Deal').click();
+      for (const hands of [2, 3]) {
+        await expect(btn(page, 'Split')).toBeEnabled({ timeout: 20_000 });
+        await btn(page, 'Split').click();
+        await expect(page.locator('.player-hand')).toHaveCount(hands);
+      }
+      for (let i = 0; i < 3; i++) { await hitReady(page); await btn(page, 'Stand').click(); }
+      await nextReady(page);
+      await audit(page, `${w}x${h}`, 'three hands, results');
+    });
+  });
+}
+
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.
-for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
+for (const [help, sizes, odds] of [...RUNS, ['off', [[360, 740], [740, 360], [915, 412]]], ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
   test.describe(`three spots at ${size}${title(help, odds)} (#59)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
@@ -750,6 +779,10 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
       }
       await nextReady(page);
       await audit(page, size, 'M6 results');
+      for (const [kind, word] of odds ? [] : [['bj', 'BLACKJACK'], ['surrender', 'SURRENDER'], ['even', 'EVEN MONEY']]) { // the longest results, whole at every hand (#238); even money is never beside an insurance tag
+        await page.locator('.seat .amt > .tag:first-child').evaluateAll((tags, [k, t]) => { for (const tag of tags) if (k !== 'even' || !tag.nextSibling) { tag.className = `tag ${k}`; tag.textContent = t; } }, [kind, word]);
+        await audit(page, size, `M6 results, ${word}`);
+      }
       if (help !== 'off') { // the round's own line, then the longest there is
         const words = page.locator('.tip-line .tip-text');
         await expect(words).not.toHaveText('');

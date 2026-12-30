@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { newRequestId } from "../utils/ledgerCall";
 
-const FAILED = "The simulation couldn't run.";
+const FAILED = "The simulation couldn't run. Reload the page and try again.";
 const IDLE = { running: false, progress: 0, done: null, error: "" };
 
 // One simulator run at a time (#3), in a worker of its own: it never waits on the odds, and Cancel is just ending it. `params` as cleanParams

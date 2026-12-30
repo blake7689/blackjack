@@ -15,6 +15,12 @@ export const PRESETS = [
   preset("1326", "1-3-2-6", 150, "1,3,2,6", "next", "first", "first"),
 ];
 
+// Stands in for a saved plan whose list has not arrived (#238), as UNLOADED does for a strategy: it suggests no bet, and its step never moves.
+export const UNLOADED_PLAN = preset("unloaded", "", 25, "1", "stay", "stay", "stay");
+
+// The plan an id stands for in a store of them ({ all, status }, usePlayerItems): null, no plan, for "strategy" and for one that is not there.
+export const planFor = ({ all, status }, id) => all.find((p) => p.id === id) ?? (status === "loaded" || id === "strategy" ? null : UNLOADED_PLAN);
+
 // The built-in deviations' own ramp bets exactly as this preset does, so it has no entry of its own: the preset is shown as the choice.
 const SAME_AS = { "basic-dev": "count" };
 

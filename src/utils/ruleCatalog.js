@@ -166,6 +166,9 @@ export const strategyNote = ({ id, deviations, countRules }, matching = true, su
   return `Your own chart.${deviations ? counts : ""}`;
 };
 
+// Shown while the player's own list (`what`: "strategies" | "betting strategies") is not there: `status` is usePlayerItems'.
+export const loadingWords = (status, what) => (status === "loading" ? `Loading your ${what}...` : `Couldn't load your ${what}. Trying again.`);
+
 // Betting strategies (#252). The presets' figures are those of strategy/betting.js PRESETS (change them together); amounts show in the chosen currency.
 export const HOUSE_EDGE_NOTE = "Win and loss systems, such as Martingale, don't change the house edge. They change how much you bet, not your chances. A win or a loss is the whole round's total; a push changes nothing.";
 const PRESET_NOTES = {

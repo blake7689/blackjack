@@ -3,8 +3,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, fireEvent, act, renderHook } from "@testing-library/react";
 import { renderUI } from "./testUtils";
+import { scrolls } from "./setup";
 import Stats from "../pages/Stats/Stats";
-import { StrategiesContext } from "../context/StrategiesContext";
+import { BettingContext, StrategiesContext } from "../context/StrategiesContext";
 import { useAnalysis } from "../hooks/useAnalysis";
 import { useSavedRuns } from "../hooks/useSavedRuns";
 import { useSimRun } from "../hooks/useSimRun";
@@ -15,6 +16,7 @@ import { simulate } from "../utils/sim/simulate";
 import { RULE_PRESETS } from "../utils/rulePresets";
 import { cleanParams } from "../utils/sim/params";
 import { runSimulation } from "../utils/sim/summary";
+import { PRESETS } from "../utils/strategy/betting";
 import { STRATEGIES } from "../utils/strategy/recommend";
 
 vi.setConfig({ testTimeout: 30_000 }); // real 800-round runs, several times slower under coverage
@@ -149,9 +151,57 @@ describe("the form", () => {
     expect(worker().sent[0].params).toMatchObject({ strategy: { betRamp: "25:1,1,2,4,8" } });
   });
 
+  // #238 N2: a reload on the page draws it before the saved settings are in; the form copies them once.
+  it("waits on Loading for the saved settings, then takes them, and the deep link still scrolls to it", async () => {
+    const { rerender, gameState } = await view({ game: { starting: true } });
+    expect(screen.getByText("Shuffling up...")).toBeTruthy();
+    expect(screen.queryByLabelText("Strategy")).toBeNull();
+    expect(requests).toEqual([]);
+    Object.assign(gameState, { starting: false, settings: { ...initialGameState.settings, strategyId: "basic-dev" } });
+    rerender(<Stats />);
+    await flush();
+    expect(field("Strategy").value).toBe("basic-dev");
+    expect(scrolls.map((s) => s.el.id)).toEqual(["sec-simulator"]);
+  });
+
   it("shows basic strategy for a strategy setting that is no longer there", async () => {
     await view({ game: { settings: { ...initialGameState.settings, strategyId: MINE.id } } });
     expect(field("Strategy").value).toBe("basic");
+  });
+
+  // #238 S7: a run as basic strategy, or with other bets, would answer for something the player did not pick.
+  it.each([
+    ["strategy", "Strategy", "strategies", { strategyId: MINE.id }, StrategiesContext, Object.values(STRATEGIES), MINE, "basic"],
+    ["betting plan", "Betting strategy", "betting strategies", { bettingId: MINE.id }, BettingContext, PRESETS, { ...PRESETS[0], id: MINE.id, name: "Mine" }, "flat"],
+  ])("runs nothing while the chosen %s has not loaded, unless another is picked", async (_, label, what, patch, Context, builtIn, mine, other) => {
+    const game = { settings: { ...initialGameState.settings, ...patch } };
+    const page = (status, all) => <Context.Provider value={{ all, custom: [], status, dirty: false }}><Stats /></Context.Provider>;
+    const shown = () => field(label).selectedOptions[0].textContent;
+    const { rerender } = renderUI(page("loading", builtIn), { path: "/stats#simulator", game, player: { getShoeKey: () => "key" } });
+    await flush();
+    expect(shown()).toBe(`Loading your ${what}...`);
+    expect(button("Run").getAttribute("aria-disabled")).toBe("true");
+    await click("Run");
+    expect(made).toHaveLength(0);
+    rerender(page("failed", builtIn));
+    expect(shown()).toBe(`Couldn't load your ${what}. Trying again.`);
+    set(label, other);
+    expect(button("Run").getAttribute("aria-disabled")).toBeNull();
+    expect([...field(label).options].map((o) => o.value)).not.toContain("unloaded");
+    rerender(page("loaded", [...builtIn, mine]));
+    set(label, MINE.id);
+    await click("Run");
+    expect(worker().sent).toHaveLength(1);
+  });
+
+  it("takes the chosen strategy up by itself when the list arrives", async () => {
+    const page = (status, all) => <StrategiesContext.Provider value={{ all, custom: [], status, dirty: false }}><Stats /></StrategiesContext.Provider>;
+    const { rerender } = renderUI(page("loading", Object.values(STRATEGIES)), { path: "/stats#simulator", game: { settings: { ...initialGameState.settings, strategyId: MINE.id } }, player: { getShoeKey: () => "key" } });
+    await flush();
+    rerender(page("loaded", WITH_MINE));
+    expect(field("Strategy").value).toBe(MINE.id);
+    await click("Run");
+    expect(worker().sent[0].params.strategy.chart).toBe(MINE.chart);
   });
 
   // #252: wherever a strategy is picked, a line says what the picked one does, and the select is described by it.
@@ -183,8 +233,19 @@ describe("the form", () => {
     expect(worker().sent).toEqual([{ id: 1, type: "simulate", params: params({ rules: { ...RULE_PRESETS.Europe, deckCount: 2 }, spots: 3, rounds: 10000, bankroll: 2500.5, bet: 7, seed: 99, strategy: MINE }) }]);
   });
 
+  // #238 N3: the message above the form writes its own limits this way.
+  it("reads numbers written with thousands commas or spaces", async () => {
+    await view();
+    set("Bankroll", "1,000,000.50");
+    set("Bet", " 1 000 ");
+    set("Seed", "4,294,967,295");
+    await click("Run");
+    expect(alerts()).toEqual([]);
+    expect(worker().sent[0].params).toMatchObject({ bankroll: 1000000.5, bet: 1000, seed: 4294967295 });
+  });
+
   it.each([
-    ["Bankroll", ""], ["Bankroll", "lots"], ["Bankroll", "1000000001"], ["Bet", "0"], ["Bet", "1000001"], ["Seed", ""], ["Seed", "  "], ["Seed", "-1"], ["Seed", "1.5"], ["Seed", "4294967296"],
+    ["Bankroll", ""], ["Bankroll", "lots"], ["Bankroll", "1000000001"], ["Bet", "0"], ["Bet", "1000001"], ["Seed", ""], ["Seed", "  "], ["Seed", "-1"], ["Seed", "1.5"], ["Seed", "4294967296"], ["Bankroll", "1,5"], ["Bankroll", " "],
   ])("refuses %s %j with a message and starts nothing", async (label, value) => {
     await view();
     const good = field(label).value;
@@ -262,7 +323,7 @@ describe("running", () => {
     await view();
     await click("Run");
     break_(worker());
-    expect(alerts()).toEqual(["The simulation couldn't run."]);
+    expect(alerts()).toEqual(["The simulation couldn't run. Reload the page and try again."]);
     expect(worker().terminated).toBe(true);
     expect(document.querySelector("progress")).toBeNull();
     await run();
@@ -274,7 +335,7 @@ describe("running", () => {
     vi.stubGlobal("Worker", class { constructor() { throw new Error("blocked"); } });
     await view();
     await click("Run");
-    expect(alerts()).toEqual(["The simulation couldn't run."]);
+    expect(alerts()).toEqual(["The simulation couldn't run. Reload the page and try again."]);
     expect(button("Run").getAttribute("aria-disabled")).toBeNull();
   });
 
@@ -400,8 +461,8 @@ describe("results", () => {
 
   it("ask for the Session range from this sign-in's first round", async () => {
     server.stats = { rounds: 1, hands: 1, net: 1 };
-    server.rounds = { items: [{ id: 1, shoeId: "key:1", createdAt: "2026-12-19T09:00:00.1234567Z" }], nextBefore: null };
-    await view();
+    server.rounds = { items: [{ id: 1, shoeId: "played:1", createdAt: "2026-12-19T09:00:00.1234567Z" }], nextBefore: null };
+    await view({ player: { getShoeKey: () => "played" } }); // a key of its own: a found start is kept
     set("Range", "session");
     await run();
     expect(requests.filter((r) => r.path === "/rounds/stats").map((r) => r.params)).toEqual([{ preset: "Vegas", from: "2026-12-19T09:00:00.1234567Z" }]);
@@ -684,6 +745,7 @@ describe("saved runs", () => {
     await click("Try again");
     expect(alerts()).toEqual([]);
     expect(items()).toHaveLength(1);
+    expect(document.activeElement.id).toBe("sim-saved"); // the button went as it was pressed (#238)
   });
 
   it("keeps the list it has when reading it again fails", async () => {

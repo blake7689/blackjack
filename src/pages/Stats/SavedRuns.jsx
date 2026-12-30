@@ -62,7 +62,7 @@ export default function SavedRuns({ saved, running, onRunAgain, scope }) {
       {status === "failed" && (
         <div className="st-msg">
           <p role="alert">Couldn&apos;t load your saved runs.</p>
-          <button type="button" className="btn" onClick={reload}>Try again</button>
+          <button type="button" className="btn" onClick={() => { toFocus.current = "sim-saved"; reload(); }}>Try again</button>
         </div>
       )}
       {error && <p className="st-err" role="alert">{error}</p>}

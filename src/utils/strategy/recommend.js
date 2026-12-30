@@ -11,6 +11,12 @@ export const STRATEGIES = {
   "basic-dev": { id: "basic-dev", name: "Basic + deviations", chart: null, deviations: true, betRamp: "25:1,1,2,4,8" },
 };
 
+// Stands in for a saved strategy whose list has not arrived (#238): it is known to be another one, so nothing is suggested or graded by it.
+export const UNLOADED = { id: "unloaded", name: "", chart: null, deviations: false, betRamp: null };
+
+// The strategy an id stands for in a store of them ({ all, status }, usePlayerItems): basic for one that is not there.
+export const strategyFor = ({ all, status }, id) => all.find((s) => s.id === id) ?? (status === "loaded" ? STRATEGIES.basic : UNLOADED);
+
 // The chart row a hand is played from: its pair row only while it may be split, else its total. `code` is the chart's letter.
 function locate(hand, upCard, canSplit, strategy, settings) {
   const { cards } = hand;

@@ -12,7 +12,7 @@ import { basicChart } from "../utils/strategy/charts";
 import { draftOf } from "../utils/strategy/draft";
 import { logoutPlayer } from "../utils/playerEngine";
 import { initialGameState } from "../utils/gameReducer";
-import { STRATEGIES } from "../utils/strategy/recommend";
+import { STRATEGIES, UNLOADED } from "../utils/strategy/recommend";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { fakePlayer, NavButtons } from "./testUtils";
 
@@ -1008,15 +1008,16 @@ describe("unsaved edits", () => {
 describe("loading", () => {
   const NOTE = "Couldn't load your strategies. Trying again.";
 
-  it("retries with a growing wait while the table plays Basic, then applies the saved one", async () => {
+  it("retries with a growing wait while the table plays by none, not Basic (#238), then applies the saved one", async () => {
     vi.useFakeTimers();
     server.settings = ok({ v: 5, strategyId: ID(1) });
     server.list = offline;
     const ctx = await mount();
     expect(listGets()).toBe(1);
     expect(screen.getByText(NOTE)).toBeTruthy();
-    expect(picked()).toEqual(["Basic strategy"]);
-    expect(ctx.state.strategy).toBe(STRATEGIES.basic);
+    expect(picked()).toEqual([]);
+    expect(screen.queryByText("Always plays the same hand the same way.")).toBeNull();
+    expect(ctx.state.strategy).toBe(UNLOADED);
     expect(ctx.state.phase).toBe(GamePhases.PRE_DEAL);
     await tick(999);
     expect(listGets()).toBe(1);

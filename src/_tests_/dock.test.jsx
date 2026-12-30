@@ -1209,6 +1209,75 @@ describe("Dock", () => {
       expect(document.activeElement).toBe(key("Next hand"));
     });
 
+    describe("from the results to the next bet (Q4, #238)", () => {
+      const toSweep = (extra = {}) => {
+        const view = show({ phase: POST_ROUND, hands: [hand(["10", "9"], { payout: 20 })], ...extra });
+        const go = (game, props = {}) => { Object.assign(view.gameState, game); view.rerender(<Dock busy={false} {...props} />); };
+        return { ...view, go };
+      };
+
+      it.each([["a kept bet", 10], ["no kept bet", 0]])("Next hand hands the focus to Deal, dimmed for the sweep, and it stays there (%s)", (_, betCircle) => {
+        const { go, gameActions } = toSweep();
+        expect(document.activeElement).toBe(key("Next hand"));
+        go({ phase: END_ROUND });
+        expect(document.activeElement).toBe(key("Deal"));
+        expect(dimmed("Deal")).toBe(true);
+        fireEvent.click(key("Deal")); // a second Enter, too early
+        go({ phase: PRE_DEAL, hands: [], betCircle });
+        expect(document.activeElement).toBe(key("Deal"));
+        expect(dimmed("Deal")).toBe(betCircle === 0);
+        expect(gameActions.deal).not.toHaveBeenCalled();
+        fireEvent.click(key("Deal"));
+        expect(gameActions.deal).toHaveBeenCalledTimes(betCircle ? 1 : 0);
+        expect(gameActions.clearBet).not.toHaveBeenCalled();
+      });
+
+      it.each([1, 2, 3])("with %i spots: while the results are held a press on Next hand does nothing and keeps the focus", (handSpots) => {
+        const hands = Array.from({ length: Math.max(2, handSpots) }, (_, spot) => hand(["10", "9"], { payout: 20, spot }));
+        const { go, gameActions } = toSweep({ hands, settings: settings({ handSpots }) });
+        go({}, { held: true });
+        fireEvent.click(key("Next hand"));
+        expect(gameActions.continueRound).not.toHaveBeenCalled();
+        expect(document.activeElement).toBe(key("Next hand"));
+        go({}, { held: false });
+        fireEvent.click(key("Next hand"));
+        expect(gameActions.continueRound).toHaveBeenCalledOnce();
+        go({ phase: END_ROUND });
+        expect(document.activeElement).toBe(key("Deal"));
+      });
+
+      it("auto deal: the focus stays on Pause when the table moves on by itself, and a press still pauses", () => {
+        const { go, gameActions } = toSweep({ settings: settings({ resetInitialBet: true, autoDeal: true }) });
+        key("Pause auto deal").focus();
+        go({ phase: END_ROUND });
+        expect(document.activeElement).toBe(key("Pause auto deal"));
+        go({ phase: PRE_DEAL, hands: [], betCircle: 10 });
+        expect(document.activeElement).toBe(key("Pause auto deal"));
+        fireEvent.click(document.activeElement);
+        expect(gameActions.pauseAutoDeal).toHaveBeenCalledOnce();
+      });
+
+      it("a focus outside the dock stays where it is", () => {
+        const { go } = toSweep();
+        const el = outside();
+        go({ phase: END_ROUND });
+        go({ phase: PRE_DEAL, betCircle: 10 });
+        expect(document.activeElement).toBe(el);
+        el.remove();
+      });
+
+      it("a held Enter or Space does not press a dock key again; other repeats and other places keep theirs", () => {
+        show({ phase: PRE_DEAL, betCircle: 10 });
+        const held = (el, name) => fireEvent.keyDown(el, { key: name, repeat: true }); // false: prevented
+        for (const name of ["Enter", " "]) expect(held(key("Deal"), name)).toBe(false);
+        expect(fireEvent.keyDown(key("Deal"), { key: "Enter" })).toBe(true);
+        expect(held(key("Deal"), "Tab")).toBe(true);
+        const el = outside();
+        expect(held(el, "Enter")).toBe(true);
+        el.remove();
+      });
+    });
+
     it("never pulls focus out of Settings, a menu or a dialog", () => {
       const { rerender, gameState } = show({ phase: PRE_DEAL });
       const el = outside();

@@ -381,3 +381,14 @@ test('800 rounds run under 1 s and 100,000 under 20 s in the worker, with progre
   expect(long.ms).toBeLessThan(20_000);
   expect(long.steps).toBeGreaterThan(5);
 });
+
+test('opening Simulator below a long open Strategy leaves its header on screen, under the page head (Q3, #238)', async ({ page }) => {
+  await start(page);
+  await section(page, 'Strategy').click();
+  await expect(page.getByRole('radiogroup', { name: 'Strategy help' })).toBeVisible();
+  const simulator = page.locator('#sec-simulator-h');
+  await simulator.click();
+  await expect(simulator).toHaveAttribute('aria-expanded', 'true');
+  const barEnd = await page.locator('.s-head').evaluate((el) => el.getBoundingClientRect().bottom);
+  await expect.poll(async () => (await simulator.boundingBox()).y).toBeGreaterThanOrEqual(barEnd);
+});

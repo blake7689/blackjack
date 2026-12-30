@@ -6,8 +6,6 @@ import { validateField } from "../utils/validation";
 import Wordmark from "../components/Wordmark/Wordmark";
 import { Page } from "../components/PageScreens/PageScreens";
 
-const NETWORK_ERROR = /failed to fetch|network|timeout/i;
-
 const SIGNUP_FIELDS = [
   { name: "userName", label: "Username", autoComplete: "username" },
   { name: "email", label: "Email", autoComplete: "email" },
@@ -56,9 +54,7 @@ export default function Login({ signup: creating = false }) {
       await work();
       nav("/");
     } catch (err) {
-      const msg = NETWORK_ERROR.test(err.message)
-        ? "No response from server. It may be paused; try again in a minute."
-        : err.message || failure;
+      const msg = err.message || failure;
       setStatusMsg(msg);
       setError(msg);
       setLoading(false); // not after success: the page is going home, and a signed-in Login that is not loading redirects away

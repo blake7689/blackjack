@@ -27,7 +27,7 @@ import "./pages.css";
 
 // Settings (#84): one page, no tabs. Every section is an accordion card (closed on arrival, one open at a time; a deep link such as
 // /settings#rules opens its section). Every setting and profile field is a draft in `edits`, the rules included; a sticky bar shows the
-// change count and Save / Discard. Save sends only the keys that changed, the profile first (its failure never blocks the settings), and
+// change count and Save / Discard. Save sends only the keys that changed, the settings without waiting for the profile (a late answer must not change the table, #238), and
 // a changed RESET_SETTINGS key asks "Start a new shoe?" first during a round. A dirty draft asks "Discard your changes?" before leaving.
 // Changing the username or email, and deleting the profile, need the current password (BlackJackAPI#71). It is never part of the draft.
 
@@ -131,6 +131,18 @@ export default function Settings() {
   const canSave = count > invalid.length; // only invalid profile fields left: nothing to save
   const midRound = phase !== GamePhases.NONE && phase !== GamePhases.PRE_DEAL;
 
+  // The save bar goes with the button just pressed and the focus would fall to the page: the open section's header takes it (never a field: a phone would open its
+  // keyboard). Only a keyboard's focus moves the page there (Q6, #238).
+  const hadBar = useRef(false);
+  useEffect(() => {
+    if (hadBar.current && count === 0 && document.activeElement === document.body) {
+      const header = document.getElementById(`sec-${open ?? SECTIONS[0]}-h`);
+      header?.focus({ preventScroll: true });
+      if (header?.matches(":focus-visible")) header.scrollIntoView({ block: "nearest" });
+    }
+    hadBar.current = count > 0;
+  });
+
   // The appearance previews as it is picked; leaving puts the saved look back.
   useTheme(draft);
   const saved = useRef(settings);
@@ -165,6 +177,11 @@ export default function Settings() {
     setProfileError(""); // a refusal from the last try must not outlive a good save
     const problems = [];
     let failed = false;
+    // The settings apply here at once; the promise is the save to the account, awaited below. After the profile's answer they could reset a hand dealt meanwhile (#238).
+    const sent = pick(settingsChanged);
+    const request = settingsChanged.length ? changeSettings(sent) : null;
+    request?.catch(() => {}); // its failure is told below
+    forget(sent);
     if (profileChanged.length) {
       const password = identityPassword;
       // Without the password the username and email wait, like invalid fields: the rest still saves, with the old ones.
@@ -192,11 +209,10 @@ export default function Settings() {
         reveal("account");
       }
     }
-    if (settingsChanged.length) {
-      const sent = pick(settingsChanged);
-      const request = changeSettings(sent); // applies here at once; the promise is the save to the account
-      forget(sent);
-      try { await request; } catch { problems.push(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE); }
+    if (request) {
+      try {
+        if (await request === false) return setSaving(false); // signed out meanwhile, as above
+      } catch { problems.push(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE); }
     }
     setNotice(problems.length ? { text: problems.join(" "), error: true } : { text: "Saved" });
     setSaving(false);

@@ -225,7 +225,6 @@ function checkClaims(key, line, s, round, moved, mine) {
   const [hand] = played;
   const dealerTotal = getHandTotals(dealer.cards).total;
   const wrong = mismatched({ decisions }, round);
-  const insurancePaid = (h) => h.insurancePayout ?? 0;
   const amounts = [...line.matchAll(/[$£€]\d+(,\d{3})*(\.\d\d)?/g)].map((m) => m[0]);
   const note = `${key}: "${line}" (moved ${moved}, hands ${JSON.stringify(hands.map((h) => [h.cards.map((c) => c.rank).join(" "), h.bet, h.payout, h.result]))}, dealer ${dealer.cards.map((c) => c.rank).join(" ")})`;
   const is = (value, what = true) => expect(value, note).toBe(what);
@@ -289,7 +288,7 @@ function checkClaims(key, line, s, round, moved, mine) {
       is(decisions.length > 0, key === "lossStreakRight");
       break;
     case "spots": case "spotsNoMoves": {
-      is(new Set(played.map((h) => h.spot)).size > 1);
+      is(new Set(played.map((h) => h.spot)).size > 1 || (played.length > 1 && hand.insurance > 0)); // several spots, or an insured split
       is(decisions.length > 0, key === "spots");
       const count = (result) => played.filter((h) => h.result === result).length;
       for (const [result, word] of [[HandResult.WIN, "won"], [HandResult.LOSE, "lost"], [HandResult.SURRENDER, "surrendered"], [HandResult.PUSH, "pushed"]]) {
@@ -302,10 +301,9 @@ function checkClaims(key, line, s, round, moved, mine) {
     }
     case "splitUp": case "splitDown": case "splitEven": {
       is(played.some((h) => h.isSplit));
-      // the hands alone; level hands leave what the round moved (a lost insurance is money down)
-      const made = cents(played.reduce((sum, h) => sum + h.payout - insurancePaid(h) - h.bet, 0)) || moved;
-      is(Math.sign(made), key === "splitUp" ? 1 : key === "splitDown" ? -1 : 0);
-      if (key !== "splitEven") expect(amounts, note).toEqual([money(made)]);
+      is(played.some((h) => h.insurance > 0), false);
+      is(Math.sign(moved), key === "splitUp" ? 1 : key === "splitDown" ? -1 : 0);
+      if (key !== "splitEven") expect(amounts, note).toEqual([money(moved)]);
       break;
     }
     case "insuranceWon":
@@ -675,13 +673,22 @@ describe("a round's line", () => {
   });
 });
 
-// An insured split that comes out level on the hands has still lost the insurance stake: no wording may say the player broke even.
-describe("a level split after a lost insurance (#252 round 2)", () => {
-  it("does not say you broke even, when the insurance is gone", () => {
-    const s = play(["8", "A", "8", "7", "10", "10"], ["TAKE_INSURANCE", "SPLIT", "STAND", "STAND"], { strategy: STRATEGIES["basic-dev"], runningCount: 30, rules: { surrender: "none" } });
-    expect(s.session.net).toBe(-5);
-    expect(roundCase(s.lastRound, {}).key).toBe("splitDown");
-    for (const n of [0, 1, 2]) expect(roundTip({ ...s.lastRound, n }, {})).not.toMatch(/you broke even/i);
+// The dock's net has the insurance in it, so an insured split's line gives no amount to contradict it: it counts the hands, as several spots' does (#238).
+describe("a split with an insurance stake", () => {
+  const split = (card) => play(["8", "A", "8", "7", card, "10"], ["TAKE_INSURANCE", "SPLIT", "STAND", "STAND"], { strategy: STRATEGIES["basic-dev"], runningCount: 30, rules: { surrender: "none" } });
+
+  it.each([
+    ["level hands, the insurance lost", "10", "Both hands pushed", -5],
+    ["10 up on the hands, 5 up in all", "A", "One won, one pushed", 5],
+  ])("%s", (_, card, summary, net) => {
+    const s = split(card);
+    expect(s.session.net).toBe(net);
+    expect(roundCase(s.lastRound, {})).toEqual({ key: "spots", params: { summary } });
+  });
+
+  it("is an insured single hand when the split hand's stake was refused", () => {
+    const { lastRound } = split("A");
+    expect(roundCase({ ...lastRound, hands: [lastRound.hands[0], { ...lastRound.hands[1], bet: 0 }] }, {})).toEqual({ key: "insuranceLostWon" });
   });
 });
 

@@ -51,6 +51,7 @@ export function GameProvider({ children }) {
   // section 8); a failed load starts it with the settings it has. The sign-in pages count as entry routes too: whereRef lags the route commit
   // (Login's nav("/") may not have rendered yet), so a player can still read "/login" here (#144). //
   const loadedRef = useRef(false);
+  const savesRef = useRef({}); // this sign-in's settings saves (`save`, below)
   const load = useCallback((saved) => {
     const settings = sanitizeSettings(saved);
     dispatch({ type: "LOAD_SETTINGS", saved, shoe: createShoe(settings.deckCount, settings.includeCutCard) });
@@ -61,6 +62,7 @@ export function GameProvider({ children }) {
   const [late, setLate] = useState(null);
   useEffect(() => {
     loadedRef.current = false;
+    savesRef.current = {};
     setLate(null);
     if (!signedIn) { setStarted(false); dispatch({ type: "SIGN_OUT" }); return; }
     let current = true;
@@ -155,6 +157,26 @@ export function GameProvider({ children }) {
     if (!onGame) dispatch({ type: "CANCEL_AUTO_DEAL" });
   }, [onGame, state.autoDealPending]);
 
+  // Saves the whole settings object, one at a time and then only the newest (#238): two on the way could land in either order. Every caller's promise
+  // ends as the save that carried its values does; one that fails while a newer one waits ends as that one. A save still waiting at a sign-out is
+  // never sent (it would reach the next account) and resolves false.
+  const save = useCallback((settings) => {
+    const queue = savesRef.current;
+    queue.newest = settings;
+    const send = () => {
+      queue.waiting = null;
+      if (queue !== savesRef.current || !getToken()) return false; // no token: a 401 whose sign-out has not rendered yet
+      const sent = saveSettings({ v: SETTINGS_VERSION, ...queue.newest });
+      const answered = () => { queue.sent = null; };
+      sent.then(answered, answered);
+      queue.sent = sent;
+      return sent.catch((err) => queue.waiting ?? Promise.reject(err));
+    };
+    if (!queue.sent && !queue.waiting) return send();
+    queue.waiting ??= queue.sent.then(send, send);
+    return queue.waiting;
+  }, []);
+
   const actions = useMemo(() => ({
     startGame: () => dispatch({ type: "START_GAME", shoe: makeShoe() }),
     resetGame: (phase = GamePhases.NONE) => dispatch({ type: "RESET_GAME", shoe: makeShoe(), phase }),
@@ -178,16 +200,17 @@ export function GameProvider({ children }) {
     resumeAutoDeal: () => dispatch({ type: "RESUME_AUTO_DEAL" }),
     // Table settings deal a fresh shoe built with the new values and reset the table.
     changeSetting: (key, value) => actions.changeSettings({ [key]: value }),
-    // Applies at once; when signed in, also saves the whole settings object. The promise rejects if the save fails.
+    // Applies at once; when signed in, also saves the whole settings object (`save`). The promise rejects if the save fails, and is false when a sign-out dropped it.
     changeSettings: (values) => {
       const next = { ...stateRef.current.settings, ...values };
+      stateRef.current = { ...stateRef.current, settings: next }; // a second change before this one renders builds on it
       const shoe = Object.keys(values).some((k) => RESET_SETTINGS.includes(k)) ? createShoe(next.deckCount, next.includeCutCard) : undefined;
       dispatch({ type: "SET_SETTING", values, shoe });
       if (!getToken()) return Promise.resolve();
-      return loadedRef.current ? saveSettings({ v: SETTINGS_VERSION, ...next }) : Promise.reject(new Error("Settings have not loaded yet"));
+      return loadedRef.current ? save(next) : Promise.reject(new Error("Settings have not loaded yet"));
     },
     getPhase: () => stateRef.current.phase,
-  }), [makeShoe, getCredits]);
+  }), [makeShoe, getCredits, save]);
 
   // `starting`: signed in but the table not started yet, so Home shows Loading instead of its Start Game button (a provider flag, not round state).
   const starting = signedIn && !started;

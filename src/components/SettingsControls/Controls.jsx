@@ -154,7 +154,7 @@ export function Slider({ id, label, sub, hint, min, max, step, value, text, onCh
         <output htmlFor={`in-${id}`}>{text}</output>
       </div>
       <HintText id={hintId(id)} text={hint} />
-      <input id={`in-${id}`} type="range" min={min} max={max} step={step} value={value} aria-disabled={disabled || undefined} aria-describedby={hint ? hintId(id) : undefined}
+      <input id={`in-${id}`} type="range" min={min} max={max} step={step} value={value} aria-valuetext={text} aria-disabled={disabled || undefined} aria-describedby={hint ? hintId(id) : undefined}
         style={{ "--pct": `${((value - min) / (max - min)) * 100}%` }} onChange={(e) => !disabled && onChange(Number(e.target.value))} />
       {stops && (
         <div className="stops" aria-hidden="true">

@@ -107,13 +107,13 @@ describe("seenValues, the odds' composition", () => {
     expect(run(between, { type: "RESET_GAME", shoe: stackedShoe(["5"]), phase: GamePhases.PRE_DEAL }).seenValues).toEqual([]);
   });
 
-  it("after a mid-round refill holds just the cards on the table, taken from the new shoe", () => {
+  it("after a mid-round refill holds just the cards the new shoe has given (#238)", () => {
     let s = dealt(["10", "6", "4", "9"]); // the shoe is now empty
     s = { ...s, seenValues: [2, 2, 2, ...s.seenValues], seenIds: ["x", "y", "z", ...s.seenIds] };
     s = run(s, { type: "HIT", handIdx: 0, refill: () => stackedShoe(["3", "5"]) });
     expect(s.shoeSeq).toBeGreaterThan(1);
-    expect(s.seenValues).toEqual([10, 4, 3, 6]);
-    expect(s.seenIds).toHaveLength(4);
+    expect(s.seenValues).toEqual([3]);
+    expect(s.seenIds).toEqual([s.hands[0].cards[2].id]);
   });
 
   it("is empty after sign-out", () => {
@@ -121,7 +121,7 @@ describe("seenValues, the odds' composition", () => {
     expect(s.seenValues).toEqual([]);
   });
 
-  it("never goes below none left, when a refill leaves more on the table than a shoe holds", () => {
+  it("never goes below none left, whatever was seen", () => {
     expect(composition(1, [11, 11, 11, 11, 11, 11])[9]).toBe(0);
   });
 });
@@ -164,7 +164,9 @@ describe("oddsRequest", () => {
 });
 
 describe("percent", () => {
-  it.each([[0.4236, "42%"], [0.005, "1%"], [0.0049, "0%"], [0, "0%"], [1, "100%"], [0.695, "70%"]])("%f reads %s", (p, text) => {
+  it.each([[0.4236, "42%"], [0.005, "1%"], [0.695, "70%"], [0, "0%"], [1, "100%"],
+    [0.0049, "1%"], [0.997, "99%"], [1 - 1e-13, "100%"], [1e-13, "0%"], // 0% and 100% only for a sure thing (#238), give or take the sums' last digits
+  ])("%f reads %s", (p, text) => {
     expect(percent(p)).toBe(text);
   });
 });

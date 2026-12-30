@@ -24,6 +24,7 @@ export function PlayerProvider({ children }) {
   const roundRefusedRef = useRef(false);
   // The API keeps a stake per round (#238). A round's opening bet makes its id; each bet and settle reads it when applied, so queued and retried calls keep their own.
   const roundIdRef = useRef();
+  const stakedRef = useRef(); // the last round the server took a bet on: still `roundIdRef`'s = a round it has not settled
   const [reconnecting, setReconnecting] = useState(false);
   // A saved session is being restored (up to a cold API start): the table shows Loading, not Home, until it is answered.
   const [restoring, setRestoring] = useState(() => !!getToken());
@@ -59,6 +60,7 @@ export function PlayerProvider({ children }) {
     unsentRef.current = 0;
     pendingRef.current = 0;
     roundRefusedRef.current = false;
+    roundIdRef.current = undefined;
     setPlayer(p);
     return p;
   }, [countUnpaid]);
@@ -84,9 +86,14 @@ export function PlayerProvider({ children }) {
   useEffect(restore, [restore]);
   const skipRestore = useCallback(() => setRestoreFailed(false), []);
 
-  // Any signed-in request that gets 401 signs you out here.
+  // Any signed-in request that gets 401 signs you out here, and says so (#238); not on a load with an expired token, when nobody was signed in yet.
+  // shortcut: a round the player left unfinished counts as in play until the next deal; clear roundIdRef on a forfeit if that is ever seen.
   useEffect(() => {
-    setUnauthorizedHandler(() => signIn(null));
+    setUnauthorizedHandler(() => {
+      const unpaid = unpaidRef.current > 0 || (roundIdRef.current && stakedRef.current === roundIdRef.current);
+      if (playerRef.current) setNotice(`You were signed out.${unpaid ? " A round in play may not have been paid." : ""}`);
+      signIn(null);
+    });
     return () => setUnauthorizedHandler(() => {});
   }, [signIn]);
 
@@ -234,7 +241,7 @@ export function PlayerProvider({ children }) {
       const requestId = newRequestId(); // once per event; every retry reuses it
       if (event.newRound) roundIdRef.current = newRequestId();
       const roundId = roundIdRef.current;
-      const call = () => placeBet(event.amount, event.newRound, requestId, roundId);
+      const call = () => placeBet(event.amount, event.newRound, requestId, roundId).then((res) => { stakedRef.current = roundId; return res; });
       if (event.alreadyDeducted) {
         // The chips already left the shown balance as local moves; they are now held as pending until the server answers. A deal can queue
         // several (#59): each stays held until its own answer, so an earlier answer or a reload never shows a later one as unspent.
@@ -255,6 +262,7 @@ export function PlayerProvider({ children }) {
         round = { ...summary, shoeId: `${shoeKeyRef.current}:${shoeSeq}` };
       }
       const roundId = roundIdRef.current;
+      roundIdRef.current = undefined; // over: from here unpaidRef tells whether it is still owed
       enqueue({ seq: event.seq, optimistic: event.amount, payout: event.amount > 0, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
     }
   }, [enqueue, setCredits, showChange]);

@@ -340,6 +340,9 @@ describe("the suggested bet and the balance", () => {
     ["counts them with what is left, over the spots", { credits: 50, circle: 100, spots: 2 }, "Suggested bet $75 per spot"],
     ["holds while the whole balance is in the circle", { credits: 0, circle: 50 }, "Suggested bet $50"],
     ["is made of the rack's chosen chips", { unit: 500, credits: 199, chips: "25,100" }, "Suggested bet $175"],
+    ["is made of those chips when the balance covers it too", { unit: 15, credits: 1000, chips: "10,25" }, "Suggested bet $10"],
+    ["is the most they can make, not only the biggest chip first", { unit: 30, credits: 1000, chips: "10,25" }, "Suggested bet $30"],
+    ["is left out when it is under the smallest chip shown", { unit: 10, credits: 1000, chips: "25,100" }, ""],
     ["falls back to the largest chip that fits when none chosen does", { credits: 40, chips: "100" }, "Suggested bet $25"],
     ["is left out with no balance", { credits: 0 }, ""],
     ["is left out when a spot's share is under the smallest chip", { credits: 2, spots: 3 }, ""],
@@ -547,6 +550,22 @@ describe("the \"i\"'s sentences about the figures (#252)", () => {
     expect(double).toBeGreaterThan(stand);
     expect(win.stand).toBeGreaterThan(win.double);
     expect(tip(soft).why).toContain(`Stand wins more often (${pct(win.stand)} vs ${pct(win.double)}), but Double earns more.`);
+  });
+
+  it("gives the figures as the dock does: a near certainty is 99%, and no more often than another 99% (#238)", () => {
+    const soft = odds(["A", "6", "8", "7"]);
+    const [[request, answer]] = Object.entries(soft.answers);
+    const why = (win) => tip({ ...soft, answers: { [request]: { ...answer, win: { ...answer.win, ...win } } } }).why;
+    expect(why({ stand: 0.997, double: 0.4 })).toContain("Stand wins more often (99% vs 40%)");
+    expect(why({ stand: 0.997, double: 0.99, hit: 0.4 })).not.toContain("wins more often");
+  });
+
+  it("of two moves shown at the same percentage it names the one that earns more (#238)", () => {
+    const soft = odds(["A", "6", "8", "7"]);
+    const [[request, answer]] = Object.entries(soft.answers);
+    const why = (ev) => tip({ ...soft, answers: { [request]: { ...answer, ...ev, win: { ...answer.win, stand: 0.424, hit: 0.416, double: 0.39 } } } }).why;
+    expect(why({ double: 0.1, stand: -0.2, hit: -0.1 })).toContain("Hit wins more often (42% vs 39%)");
+    expect(why({ double: 0.1, stand: -0.1, hit: -0.2 })).toContain("Stand wins more often (42% vs 39%)");
   });
 
   it("calls Split's chance \"about\" there too", () => {

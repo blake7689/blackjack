@@ -28,7 +28,7 @@ describe("Leave game and return Home?", () => {
   it.each([
     [GamePhases.PRE_DEAL, "Any bet in the circle is returned to you."],
     [GamePhases.DEALING, "This hand ends and any bets on it are lost."],
-    [GamePhases.RESULTS, "This hand ends and any bets on it are lost."], // shown, but not paid yet
+    [GamePhases.RESULTS, "This round is already settled."], // not paid yet, but leaving pays it (#238 S3)
     [GamePhases.POST_ROUND, "This round is already settled."],
     [GamePhases.END_ROUND, "This round is already settled."],
   ])("in %s says what really happens to the stake", (phase, words) => {
@@ -129,7 +129,7 @@ describe("Log out?", () => {
 
   it.each([
     [GamePhases.PRE_DEAL, ""],
-    [GamePhases.RESULTS, " This hand ends and any bets on it are lost."],
+    [GamePhases.RESULTS, " This hand ends and any bets on it are lost."], // the payout can't be sent once signed out
     [GamePhases.POST_ROUND, ""],
   ])("in %s names the stake only while a hand is unsettled", (phase, words) => {
     renderUI(<NavButtons />, { path: "/game", game: { phase } });

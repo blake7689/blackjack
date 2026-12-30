@@ -146,6 +146,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
   const onKey = useRef(null);
   useLayoutEffect(() => {
     onKey.current = (e) => {
+      if (e.repeat && (e.key === "Enter" || e.key === " ") && ref.current.contains(e.target)) e.preventDefault(); // held, it would go on to press each key the focus moves to: Next hand, then Deal, then Hit
       if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || e.target.closest?.(NOT_FOR_THE_TABLE) || document.querySelector(OPEN_LAYER)) return;
       const k = e.key === " " || e.key === "Enter" ? "space" : e.key.toLowerCase();
       const prev = lastKey.current;
@@ -167,21 +168,21 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     return () => document.removeEventListener("keydown", listener);
   }, []);
 
-  // Focus follows the phase (offers: the first offer; your move: Hit; results: Next hand), but only when it was on nothing
+  // Focus follows the phase (offers: the first offer; your move: Hit; results: Next hand; the sweep: Deal), but only when it was on nothing
   // or already in the dock: never pulled from Settings, a menu or a dialog. It also runs when the open offers change: the focused
   // offer unmounts when taken, and focus would fall to the page. It runs again when `busy` clears, so a move that waited on a flying card still lands,
-  // and when the next spot is asked (#59), whose open offers can look the same as the last one's.
+  // and when the next spot is asked (#59), whose open offers can look the same as the last one's. At the sweep only from nothing: Pause, there before and after, keeps it.
   const asked = phase === GamePhases.OFFERS ? selectedHandIndex : -1;
   const openOffers = offers ? `${!!offers.insurance}${!!offers.evenMoney}${!!offers.surrender}` : "";
   useEffect(() => {
     const active = document.activeElement;
-    if (active && active !== document.body && !ref.current.contains(active)) return;
+    if (active && active !== document.body && (ending || !ref.current.contains(active))) return;
     ref.current.querySelector("[data-focus]")?.focus({ preventScroll: true });
-  }, [phase, openOffers, asked, busy]);
+  }, [phase, openOffers, asked, busy, ending]);
 
   const autoOn = settings.autoDeal && settings.resetInitialBet; // Pause / Resume shows between rounds while auto deal is on
   const pause = autoOn && (
-    <Key label={autoDealPaused ? "Resume" : "Pause"} icon={autoDealPaused ? "i-play" : "i-pause"} name={autoDealPaused ? "Resume auto deal" : "Pause auto deal"}
+    <Key key="pause" label={autoDealPaused ? "Resume" : "Pause"} icon={autoDealPaused ? "i-play" : "i-pause"} name={autoDealPaused ? "Resume auto deal" : "Pause auto deal"}
       onClick={autoDealPaused ? actions.resumeAutoDeal : actions.pauseAutoDeal} />
   );
   let face, rowA, rowB, acting = false;
@@ -199,7 +200,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
         <Key label="Rebet" icon="i-rebet" {...bind("B", wait || betCircle > 0 || rebetStake <= 0 || credits < rebetStake, () => (several ? actions.addSpots(rebet) : actions.addBet(rebetStake)))} />
         <Key label={<span className="glyph" data-text="2x" />} name="Double every bet" {...bind("X", wait || betCircle === 0 || credits < betCircle, () => (several ? actions.addSpots(betSpots) : actions.addBet(betCircle)))} />
         {pause}
-        <Key label="Deal" kind="primary big wider" bar={autoBar?.type === "DEAL" ? autoBar : undefined} {...bind("Space", wait || betCircle === 0 || !player, actions.deal)} />
+        <Key label="Deal" kind="primary big wider" focus={ending} bar={autoBar?.type === "DEAL" ? autoBar : undefined} {...bind("Space", wait || betCircle === 0 || !player, actions.deal)} />
       </>
     );
   } else if (phase === GamePhases.OFFERS) {
@@ -233,7 +234,8 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     rowB = (
       <>
         {pause}
-        <Key label="Next hand" icon="i-next" kind="primary big wider" focus bar={autoBar?.type === "CONTINUE" ? autoBar : undefined} {...bind("Space", held, actions.continueRound)} />
+        {/* its own key (and Pause's): without one React turns it into Clear, focus and all, and the next Enter clears the bet (Q4, #238) */}
+        <Key key="next" label="Next hand" icon="i-next" kind="primary big wider" focus bar={autoBar?.type === "CONTINUE" ? autoBar : undefined} {...bind("Space", held, actions.continueRound)} />
       </>
     );
   } else {

@@ -176,12 +176,21 @@ describe("choosing a betting strategy", () => {
     server.plans = no(404, "Not found."); // an API from before the feature
     const ctx = await mount();
     expect(screen.getByText("Couldn't load your betting strategies. Trying again.")).toBeTruthy();
-    expect(picked()).toEqual(["None"]);
+    expect(picked()).toEqual([]); // not None: another plan is chosen (#238)
+    expect(screen.queryByText(/^Your strategy sets no bet/)).toBeNull();
     server.plans = ok([plan(1, "Alpha")]);
     await tick(1000);
     expect(lists()).toBe(2);
     expect(picked()).toEqual(["Alpha"]);
     expect(ctx.state.betting.name).toBe("Alpha");
+  });
+
+  it("keeps None picked while the strategy itself loads, without saying it sets no bet", async () => {
+    server.settings = ok({ v: 5, strategyId: ID(50) });
+    server.strategies = offline;
+    await mount();
+    expect(picked()).toEqual(["None"]);
+    expect(screen.queryByText(/^Your strategy sets no bet/)).toBeNull();
   });
 
   it("says whether the suggestion shows, following Bet suggestions", async () => {

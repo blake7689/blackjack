@@ -130,8 +130,8 @@
   .board.tips .print { display: none; }
   .board.tips .mid { margin-top: auto; }
 }
-/* wide screens: the message line has 56 px */
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) { .mid { height: 56px; } }
+/* wide screens: the message line has 56 px. Not a large phone held sideways: up to 520 px high the landscape phone's rules stand alone, or the felt cuts the bets (#238) */
+@media (min-width: 900px) and (min-height: 521px) and (min-aspect-ratio: 5/4) { .mid { height: 56px; } }
 /* wide screens between rounds: the dealer's card place is printed faintly, so a big empty felt still has a centre */
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
   .dealer-container:empty::before { content: ""; width: var(--cw); height: var(--ch); box-sizing: border-box; border: 1.5px solid var(--print); border-radius: calc(var(--cw) * .07); opacity: .16; }
@@ -193,7 +193,7 @@
 @media (max-height: 520px), (min-width: 900px) and (min-aspect-ratio: 5/4) {
   .stage-in, .stage-in.multi { --fixed: 60px; --rows: 2.904; --cwr: clamp(40px, min((100cqb - var(--fixed)) / var(--rows), 13cqi, 100px), 104px); --stage-pt: 12px; --stage-pb: 6px; }
 }
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
+@media (min-width: 900px) and (min-height: 521px) and (min-aspect-ratio: 5/4) {
   .stage-in, .stage-in.multi { --fixed: 168px; --rows: 3.104; --cwr: clamp(60px, min((100cqb - var(--fixed)) / var(--rows), 12cqi, 156px), 160px); --stage-pt: 26px; --stage-pb: 12px; }
   .stage-in.multi { --cwr: clamp(48px, min((100cqb - var(--fixed)) / var(--rows), 9cqi, 124px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 124px); }
   .stage-in.multi.many { --cwr: clamp(48px, min((100cqb - var(--fixed)) / var(--rows), 6.5cqi, 110px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 110px); }

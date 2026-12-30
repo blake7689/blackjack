@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { focusTarget } from "../utils/opener";
+import { focusTarget, giveFocusBack } from "../utils/opener";
 
 // A modal dialog's keyboard: `first` takes focus, Escape is `onClose`, Tab stays inside, and focus goes back where it was.
 export function useDialogFocus(ref, onClose, first = "button") {
@@ -16,6 +16,6 @@ export function useDialogFocus(ref, onClose, first = "button") {
       if (document.activeElement === (e.shiftKey ? start : end)) { e.preventDefault(); (e.shiftKey ? end : start).focus(); }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); previous?.focus?.(); };
+    return () => { document.removeEventListener("keydown", onKeyDown); giveFocusBack(previous); };
   }, [ref, first]);
 }

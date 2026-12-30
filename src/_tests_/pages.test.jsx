@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { screen, fireEvent, act, within } from "@testing-library/react";
 import { renderUI, testPlayer } from "./testUtils";
+import { NO_ANSWER } from "../utils/api";
 import "../components/RulesSheet/RulesSheet"; // loads the lazy sheet (#169) now: a cold first import can outlast findByRole's 1 s on a busy run (#224)
 import Home from "../pages/Home";
 import Game from "../pages/Game";
@@ -32,6 +33,12 @@ describe("Home", () => {
       expect(screen.getByRole("button", { name: "Table rules" })).toBeTruthy();
       expect(screen.queryByRole("link", { name: "Play" })).toBeNull();
       expect(screen.queryByText(/Signed in as/)).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("says why the player was signed out: a 401 at the table ends here (#238)", () => {
+      renderUI(<Home />, { player: { player: null, notice: "You were signed out." } });
+      expect(screen.getByRole("alert").textContent).toBe("You were signed out.");
     });
 
     it("Rules opens the Table rules sheet without a Change rules link, and Close puts focus back on Rules", async () => {
@@ -202,7 +209,7 @@ describe("Log in (/login)", () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
     const shown = [];
     const login = vi.fn()
-      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockRejectedValueOnce(new Error(NO_ANSWER)) // api.js words it, for every page (#238)
       .mockRejectedValueOnce(new Error("Invalid username/email or password."))
       .mockRejectedValueOnce(new Error(""));
     renderUI(<Login />, { path: "/login", player: { player: null, login } });

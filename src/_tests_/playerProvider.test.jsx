@@ -104,10 +104,15 @@ describe("session", () => {
     expect(ctx.player).toBeNull();
 
     api.getToken.mockReturnValue("expired");
-    engine.getMe.mockRejectedValueOnce(new Error("401"));
+    engine.getMe.mockImplementationOnce(async () => {
+      await null; // the answer comes after the first render
+      api.setUnauthorizedHandler.mock.lastCall[0](); // as request() does with a 401
+      throw new Error("401");
+    });
     const second = setup();
     await settleQueue();
     expect(second.ctx.player).toBeNull();
+    expect(second.ctx.notice).toBeNull(); // nobody was signed in, so nobody was signed out (#238)
   });
 
   it("ignores a late restore after logging out meanwhile", async () => {
@@ -1991,5 +1996,85 @@ describe("the round summary on a settle event (#3)", () => {
     act(() => ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 20, round: { v: 1, shoeSeq: 3 } }, vi.fn()));
     await settleQueue();
     expect(engine.settleRound.mock.calls).toEqual([[20, expect.stringMatching(UUID), { v: 1, shoeId: expect.stringMatching(/^[0-9a-f-]{36}:3$/) }, undefined]]);
+  });
+});
+
+describe("the notice after a 401 (#238)", () => {
+  const OUT = "You were signed out.";
+  const UNPAID = `${OUT} A round in play may not have been paid.`;
+  const revoke = () => act(() => api.setUnauthorizedHandler.mock.calls[0][0]()); // what api.js does on a 401 to a signed-in request
+  const unauthorized = async () => { revoke(); throw refusal(401); };
+  const apply = async (ctx, event) => { act(() => ctx.applyCreditEvent(event, vi.fn())); await settleQueue(); };
+  const bet = (seq, newRound = true) => ({ seq, kind: "bet", amount: 10, newRound, alreadyDeducted: newRound, handTag: newRound ? null : 1 });
+  const settle = (seq, amount) => ({ seq, kind: "settle", amount });
+  beforeEach(() => {
+    engine.placeBet.mockResolvedValue({ credits: 990 });
+    engine.settleRound.mockResolvedValue({ credits: 1010 });
+  });
+
+  it("says so between rounds, and the next sign-in takes it away", async () => {
+    const { ctx } = await signedIn();
+    revoke();
+    expect([ctx.player, ctx.notice]).toEqual([null, OUT]);
+    await act(async () => { await ctx.login({}); });
+    expect(ctx.notice).toBeNull();
+  });
+
+  it("mentions the round while one the server took a bet on is not over", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    revoke();
+    expect(ctx.notice).toBe(UNPAID);
+  });
+
+  it("mentions it when the payout itself is refused with the 401", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    engine.settleRound.mockImplementation(unauthorized);
+    await apply(ctx, settle(2, 20));
+    expect([ctx.player, ctx.notice]).toEqual([null, UNPAID]);
+  });
+
+  it("does not once the round is paid", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    await apply(ctx, settle(2, 20));
+    revoke();
+    expect(ctx.notice).toBe(OUT);
+  });
+
+  it("does not for a lost round: nothing was owed", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    engine.settleRound.mockImplementation(unauthorized);
+    await apply(ctx, settle(2, 0));
+    expect(ctx.notice).toBe(OUT);
+  });
+
+  it("does not when the 401 is the opening bet's: that bet was never taken", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    await apply(ctx, settle(2, 20));
+    engine.placeBet.mockImplementation(unauthorized);
+    await apply(ctx, bet(3));
+    expect([ctx.player, ctx.notice]).toEqual([null, OUT]);
+  });
+
+  it("an earlier session's open round is not the next one's", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    act(() => ctx.logout());
+    expect(ctx.notice).toBeNull();
+    await act(async () => { await ctx.login({}); });
+    revoke();
+    expect(ctx.notice).toBe(OUT);
+  });
+
+  it("is not there when nobody was signed in: a reload with an expired token, or a sign-in that fails", async () => {
+    api.getToken.mockReturnValue("expired");
+    engine.getMe.mockImplementation(unauthorized);
+    const { ctx } = setup();
+    await settleQueue();
+    expect([ctx.player, ctx.notice]).toEqual([null, null]);
   });
 });

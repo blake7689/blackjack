@@ -36,15 +36,21 @@ export const registerPlayer = ({ userName, email, password, firstName, lastName 
   signInWith("/auth/register", { userName, email, password, firstName: firstName || null, lastName: lastName || null });
 
 // currentPassword is needed only to change the username or email (BlackJackAPI#71); without one the field is not sent.
+// A write to the account or the settings waits out a cold API: the server makes the change even when nobody waits for its answer (#238).
 export async function updateProfile({ userName, email, firstName, lastName, currentPassword }) {
-  return normalizePlayer(await apiPut("/player/me", { userName, email, firstName: firstName || null, lastName: lastName || null, currentPassword: currentPassword || undefined }));
+  return normalizePlayer(await apiPut("/player/me", { userName, email, firstName: firstName || null, lastName: lastName || null, currentPassword: currentPassword || undefined }, false, COLD_START_TIMEOUT_MS));
 }
 
 // The API revokes the token on a password change (#171), so sign in again at once with the new password and keep the
 // new token, holding every other request meanwhile. The password is only in this call's arguments. Resolves true when
-// that sign-in failed (the token is cleared; the caller signs out).
+// that sign-in failed (the token is cleared; the caller signs out). When the change's own answer was lost it may have been made all the same (#238):
+// the sign-in then tells, and if it fails too the change's error stands and the session is left as it was.
 export const changePassword = (currentPassword, newPassword, userName) => swapToken(async () => {
-  await apiPut("/player/me/password", { currentPassword, newPassword }, true);
+  let lost;
+  await apiPut("/player/me/password", { currentPassword, newPassword }, true, COLD_START_TIMEOUT_MS).catch((err) => {
+    if (err.status < 500) throw err;
+    lost = err;
+  });
   if (!getToken()) return false; // signed out while the change was in flight: stay signed out
   try {
     const { accessToken } = await apiPost("/auth/login", { usernameOrEmail: userName, password: newPassword }, COLD_START_TIMEOUT_MS, true);
@@ -52,13 +58,14 @@ export const changePassword = (currentPassword, newPassword, userName) => swapTo
     return false;
   } catch {
     if (!getToken()) return false;
+    if (lost) throw lost;
     clearToken();
     return true;
   }
 });
 
 // The caller drops the token, and only if the same session is still signed in (#212).
-export const deleteMe = (currentPassword) => apiDelete("/player/me", { currentPassword });
+export const deleteMe = (currentPassword) => apiDelete("/player/me", { currentPassword }, COLD_START_TIMEOUT_MS);
 
 // A deliberate sign-out (log out, account delete) also forgets the kept strategy drafts; an expired session does not (savedDraft.js).
 export const logoutPlayer = () => {
@@ -69,7 +76,7 @@ export const logoutPlayer = () => {
 // Ledger (ADR-0003): the server owns the balance and answers with it. //
 // Game settings saved on the server (#36): one flat object, or {} when none are saved.
 export const getSettings = () => apiGet("/player/me/settings");
-export const saveSettings = (settings) => apiPut("/player/me/settings", settings);
+export const saveSettings = (settings) => apiPut("/player/me/settings", settings, false, COLD_START_TIMEOUT_MS);
 
 // A list that may be the first thing asked of a cold API.
 async function getArray(url) {
@@ -126,7 +133,10 @@ export const getRoundStats = (params) => getListed(`/player/me/rounds/stats${que
 // them is no reason to stop. Past 10 pages it goes on only while the last page still held one, so a long sitting is reached in full (History has no
 // limit, #252), and only while the cursor still moves down, so a bad answer cannot loop for ever. shortcut: rounds of this sign-in lying behind
 // 1,000 of another device's are not found; a session filter in the API would be exact.
+// The oldest round of a sign-in never changes, so a start found by a whole search is kept: every section opened and every filter changed asks (#238).
+let found = {};
 export async function getSessionStart(key, stale) {
+  if (found.key === key) return found.start;
   let start = null;
   let before;
   let mine;
@@ -138,6 +148,7 @@ export async function getSessionStart(key, stale) {
     older = !(nextBefore >= before);
     before = nextBefore;
   }
+  if (start && !stale()) found = { key, start };
   return start;
 }
 

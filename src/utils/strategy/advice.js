@@ -2,17 +2,17 @@
 // cards, the dealer's up card, the odds answer made from those (state.answers) and the shown true count (never the shoe's order, the hole card or a hidden card).
 import { handActions, insuranceStake, spotHands } from "../blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "../cards";
-import { visibleChips } from "../chips";
+import { mostOf, visibleChips } from "../chips";
 import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { SurrenderOptions } from "../constants/ruleOptions";
 import { money, signed } from "../money";
 import { percent } from "../stats";
-import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
-import { countBand, planBet } from "./betting";
+import { bestMove, oddsRequest, percentOf, playOn, turnMoves } from "../odds/view";
+import { countBand, planBet, UNLOADED_PLAN } from "./betting";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, signedCount, winsMoreNote } from "./explain";
-import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES } from "./recommend";
+import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES, UNLOADED } from "./recommend";
 import { roundTip } from "./roundTips";
 
 const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
@@ -35,14 +35,9 @@ export function suggestedBet(ramp, tc) {
   return Number(unit) * Number(units.split(",")[countBand(tc)]);
 }
 
-// The suggestion as shown: never more per spot than the balance covers over the spots in play, then in a chip the rack showed with the
-// circles empty, so it holds still while chips are placed. `balance` counts those chips. null = no chip fits; 0 = the ramp sits out.
-function affordable(bet, balance, { handSpots, chipValues }) {
-  const each = balance / handSpots;
-  if (bet <= each) return bet;
-  const [chip] = visibleChips(chipValues, balance);
-  return chip <= each ? Math.floor(each / chip) * chip : null;
-}
+// The suggestion as shown: never more per spot than the balance covers over the spots in play, and an amount the chips the rack showed with the
+// circles empty can make (#238), so it holds still while chips are placed. `balance` counts those chips. null = no chip fits; 0 = the ramp sits out.
+const affordable = (bet, balance, { handSpots, chipValues }) => (bet && (mostOf(visibleChips(chipValues, balance), Math.min(bet, balance / handSpots)) || null));
 
 const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is "Nearly even odds"
 
@@ -77,8 +72,8 @@ function figureNotes(state, credits, answer, pick) {
   if (pick === "best") pick = known ? bestMove(legal, answer) : null;
   const mine = settings.showOdds && options.find((o) => o.move === pick);
   if (mine) {
-    const other = options.filter((o) => o !== mine).sort((a, b) => b.win - a.win)[0];
-    if (other && Math.round(other.win * 100) > Math.round(mine.win * 100)) notes.push(winsMoreNote(other, mine));
+    const other = options.filter((o) => o !== mine).sort((a, b) => percentOf(b.win) - percentOf(a.win) || b.ev - a.ev)[0]; // as shown: a gap nobody can see picks no move (#238)
+    if (other && percentOf(other.win) > percentOf(mine.win)) notes.push(winsMoreNote(other, mine));
   }
   const { surrender, dealerHoleBehaviour } = settings;
   if (surrender === SurrenderOptions.LATE && dealerHoleBehaviour !== DealerHoleOptions.US_PEEK && dealer.cards[0].value >= 10
@@ -128,7 +123,7 @@ export function tipFor(state, { credits, busy }) {
     const next = [];
     // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp
     const { betting: plan, betStep } = state;
-    if (coach && settings.suggestBets && phase === GamePhases.PRE_DEAL && (plan || strategy.betRamp)) {
+    if (coach && settings.suggestBets && phase === GamePhases.PRE_DEAL && plan !== UNLOADED_PLAN && (plan || strategy.betRamp)) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
       const bet = affordable(plan ? planBet(plan, betStep, count) : suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
@@ -141,7 +136,7 @@ export function tipFor(state, { credits, busy }) {
 
   if (!coach) return quiet;
 
-  if (!acting) return quiet;
+  if (!acting || strategy === UNLOADED) return quiet;
   const legal = handActions(hand, dealer, spotHands(hands, hand.spot), credits, settings);
   const up = dealer.cards[0];
   const custom = !!strategy.chart;
