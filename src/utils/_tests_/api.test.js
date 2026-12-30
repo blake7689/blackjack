@@ -143,13 +143,43 @@ describe("errors", () => {
     setUnauthorizedHandler(onUnauthorized);
 
     respond({ ok: false, status: 401 });
-    await expect(apiPost("/auth/login", {})).rejects.toThrow();
+    for (const url of ["/auth/login", "/auth/register"]) await expect(apiPost(url, {})).rejects.toMatchObject({ status: 401 });
     expect(onUnauthorized).not.toHaveBeenCalled();
 
     setToken("expired");
     await expect(apiGet("/player/me")).rejects.toThrow();
     expect(onUnauthorized).toHaveBeenCalledOnce();
     expect(getToken()).toBeNull();
+  });
+});
+
+// The token can go from the storage while the player is still signed in (site data cleared): the table must not play on without the server (#238).
+describe("a request sent without a token", () => {
+  it("a 401 to it signs out", async () => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetch = respond({ ok: false, status: 401 });
+    await expect(apiPost("/ledger/bet", {})).rejects.toMatchObject({ status: 401 });
+    expect(fetch.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a sign-in", async () => setToken("next")],
+    ["a password change", () => swapToken(async () => setToken("next"))],
+  ])("is never sent again with the token %s brought meanwhile, and leaves that session alone", async (_, bring) => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const { calls, fetch } = controlled();
+    const sent = apiPost("/ledger/bet", {}).catch((e) => e);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await bring();
+    calls[0].resolve(unauthorized);
+    expect(await Promise.race([sent, new Promise((resolve) => { setTimeout(resolve, 100, "sent again"); })])).toMatchObject({ status: 401 });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(getToken()).toBe("next");
   });
 });
 

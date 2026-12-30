@@ -31,7 +31,7 @@ export const NO_ANSWER = "No response from server. It may be paused; try again i
 const unanswered = (cause) => { throw new Error(NO_ANSWER, { cause }); };
 
 let onUnauthorized = () => {};
-// Called when a signed-in request gets 401 (expired or revoked token), after the token is cleared.
+// Called when a signed-in request gets 401 (expired, revoked or missing token), after the token is cleared.
 export function setUnauthorizedHandler(handler) {
   onUnauthorized = handler;
 }
@@ -59,10 +59,13 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
     signal: AbortSignal.timeout(timeout), // a request with no answer fails instead of hanging
   }).catch(unanswered);
   if (!res.ok) {
+    // A request without a token (gone from the storage while the player was signed in) signs out too, or the table plays on without the server (#238);
+    // a guest's refused sign-in or sign-up does not.
     // A 401 from the swap's own silent re-login (it carries the old token) is a refused login, not a revoked session: changePassword handles it.
-    if (res.status === 401 && token && !(ungated && url === "/auth/login")) {
-      // Sent with the old token while a swap ran (or finished): wait for it and retry once with the new token.
-      if (!ungated && !retried && (swap || getToken() !== token)) {
+    if (res.status === 401 && (token || !url.startsWith("/auth/")) && !(ungated && url === "/auth/login")) {
+      // Sent with the old token while a swap ran (or finished): wait for it and retry once with the new token. Without a token it is never sent
+      // again: the new one may be another player's.
+      if (token && !ungated && !retried && (swap || getToken() !== token)) {
         await swap;
         const fresh = getToken();
         if (signOuts === session && fresh && fresh !== token) return request(method, url, body, timeout, ungated, true);

@@ -7,6 +7,7 @@ import { GameProvider } from "../providers/GameProvider";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
 import { GamePhases } from "../utils/constants/gamePhases";
+import { getSettings } from "../utils/playerEngine";
 import { stackedShoe } from "../utils/_tests_/stackedShoe";
 
 // A test that needs a scripted round sets shoes.next; every other shoe is a real one.
@@ -470,5 +471,27 @@ describe("a late account answer does not act on the next account (#212)", () => 
     await release(reply(401, { message: "Unauthorized" }));
     expect({ bets: net.sent.filter((key) => key.includes("/ledger/bet")), bobBalance: server.balances.bob })
       .toEqual({ bets: ["POST /ledger/bet alice"], bobBalance: 500 });
+  });
+
+  // The token gone from the storage while A is signed in (site data cleared): the table used to play on with a balance the server did not have (#238).
+  it("5 A's bets sent without a token sign A out and say so; their late 401s never reach B, whose token they never get", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const net = heldServer();
+    const ctx = await setup();
+    const releaseSettings = net.hold("GET /player/me/settings undefined");
+    const releaseBet = net.hold("POST /ledger/bet undefined");
+    const refused = () => reply(401, { message: "Unauthorized" });
+    sessionStorage.clear();
+    const late = getSettings().catch((err) => err.status);
+    act(() => ctx.actions.addBet(100));
+    act(() => ctx.actions.deal());
+    await flush();
+    await releaseBet(refused());
+    expect({ player: ctx.player.player, notice: ctx.player.notice, phase: ctx.state.phase }).toEqual({ player: null, notice: "You were signed out.", phase: GamePhases.NONE });
+    await ctx.signIn("bob");
+    await releaseSettings(refused());
+    expect(await late).toBe(401);
+    expect({ user: ctx.player.player?.userName, token: token(), credits: ctx.player.player?.credits, bets: net.sent.filter((key) => key.includes("/ledger/bet")) })
+      .toEqual({ user: "bob", token: "bob", credits: 500, bets: ["POST /ledger/bet undefined"] });
   });
 });
