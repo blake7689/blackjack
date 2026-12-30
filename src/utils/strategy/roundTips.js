@@ -229,19 +229,16 @@ export function roundCase(round, answers = {}) {
   }
   const extra = highlight(round, played, choices, answers);
   if (extra) return extra;
-  if (new Set(played.map((h) => h.spot)).size > 1) return { key: choices.length ? "spots" : "spotsNoMoves", params: { summary: summarise(played) } };
-  if (played.some((h) => h.isSplit)) {
-    const made = cents(played.reduce((sum, h) => sum + h.payout - (h.insurancePayout ?? 0) - h.bet, 0)); // the hands alone, no insurance
-    const amount = made || net; // level hands with the insurance lost is money down
-    return { key: amount > 0 ? "splitUp" : amount < 0 ? "splitDown" : "splitEven", params: { amount: money(amount) } };
-  }
-
+  // An insured split counts its hands too: an amount for the hands alone would contradict the dock's net, which has the insurance in it (#238).
+  const insured = played.length > 1 && played.some((h) => h.insurance > 0);
+  if (insured || new Set(played.map((h) => h.spot)).size > 1) return { key: choices.length ? "spots" : "spotsNoMoves", params: { summary: summarise(played) } };
   const [hand] = played;
   if (hand.insurance > 0) {
     if (hand.insurancePayout > 0) return { key: "insuranceWon", params: { amount: money(cents(hand.insurancePayout - hand.insurance)) } };
     const after = { [HandResult.WIN]: "Won", [HandResult.PUSH]: "Push", [HandResult.SURRENDER]: "Surrender", [HandResult.LOSE]: "Lost" };
     return { key: `insuranceLost${after[hand.result]}` };
   }
+  if (played.some((h) => h.isSplit)) return { key: net > 0 ? "splitUp" : net < 0 ? "splitDown" : "splitEven", params: { amount: money(net) } };
   if (hand.result === HandResult.LOSE) return lost(hand, dealer, choices, answers);
   if (hand.result === HandResult.PUSH) {
     return hand.isBlackjack && dealer.isBlackjack ? { key: "pushBlackjack" } : { key: "push", params: { total: hand.total } };
