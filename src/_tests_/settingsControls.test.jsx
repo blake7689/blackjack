@@ -245,6 +245,7 @@ describe("Row, Radio, Switch and Slider", () => {
     expect(input.getAttribute("aria-describedby")).toBe("hd-d");
     expect(input.style.getPropertyValue("--pct")).toBe("25%");
     expect(screen.getByText("2.5 s").tagName).toBe("OUTPUT");
+    expect(input.getAttribute("aria-valuetext")).toBe("2.5 s"); // what a screen reader says, not the 2500 it holds (#238)
     expect(document.querySelector(".stops")).toBeNull();
     fireEvent.change(input, { target: { value: "5000" } });
     expect(onChange).toHaveBeenCalledWith(5000);
