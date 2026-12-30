@@ -195,6 +195,19 @@ describe("session accuracy", () => {
     expect(broken.session).toMatchObject({ decisions, misses, rounds: rounds + 1, net: 2 * net, losses: losses + 1 });
     expect(broken.creditEvents.at(-1)).toMatchObject({ kind: "settle" });
   });
+
+  // The session's marks and the betting step are extras too (#238 N4): the money is paid whatever they do.
+  it.each([
+    ["the marks", { answers: null }, { streak: 0 }],
+    ["the betting step", { betting: {} }, { streak: -2 }],
+  ])("a round whose %s cannot be worked out still pays, once, and counts", (_, patch, session) => {
+    const s = miss();
+    const before = { ...s, phase: GamePhases.RESULTS, betStep: 3 };
+    const done = gameReducer({ ...before, ...patch }, { type: "FINISH_RESULTS" });
+    expect(done.creditEvents.slice(before.creditEvents.length)).toEqual([expect.objectContaining({ kind: "settle", amount: s.creditEvents.at(-1).amount })]);
+    expect(done).toMatchObject({ phase: GamePhases.POST_ROUND, session: { ...session, rounds: 2, net: 2 * s.session.net, losses: 2 } });
+    if ("betting" in patch) expect(done.betStep).toBe(3);
+  });
 });
 
 describe("round summary on the settle event", () => {

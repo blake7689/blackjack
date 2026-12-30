@@ -454,6 +454,22 @@ function addToSession(session, { decisions, strategy, settings }) {
   }
 }
 
+// The same guard for the session's marks (a run it can't work out is over) and the betting step (it stays): tips' figures, never worth a payout.
+function marksOf(state, net) {
+  try {
+    return sessionMarks(state.session, state, state.answers, net);
+  } catch {
+    return { streak: 0 };
+  }
+}
+function stepAfter(plan, step, net) {
+  try {
+    return nextStep(plan, step, net);
+  } catch {
+    return step;
+  }
+}
+
 // The automatic step for a split-off hand that waits for its second card (splitDeal "one"): deal it, then carry on as after any action. //
 function dealSplitCard(state, action) {
   const idx = state.selectedHandIndex;
@@ -641,7 +657,7 @@ export function gameReducer(state, action) {
           notice: state.autoDealBroke ? refusedAndBroke(action.payout, state.brokeRebet) : null, // the newest message wins the line, but never loses why auto deal paused
           ...(unpaid && { session: { ...tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), streak: 0 }, lastRound: null }), // no run spans a refused payout
           // The round netted -staked, so the plan's step moves as for that.
-          ...(unpaid && state.stepBefore !== null && { betStep: nextStep(state.betting, state.stepBefore, -last.staked) }) };
+          ...(unpaid && state.stepBefore !== null && { betStep: stepAfter(state.betting, state.stepBefore, -last.staked) }) };
       }
       const bet = state.pendingBets.find((b) => b.seq === action.seq);
       if (!bet) return state; // answered already, or the table was reset
@@ -686,9 +702,9 @@ export function gameReducer(state, action) {
       const n = state.session.rounds + 1;
       const staked = stakedOn(hands);
       const net = roundNet(hands);
-      const { beat, ...marks } = sessionMarks(state.session, state, state.answers, net);
+      const { beat, ...marks } = marksOf(state, net);
       const session = { ...tallied(addToSession(state.session, state), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
-      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: nextStep(state.betting, state.betStep, net), stepBefore: state.betStep,
+      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: stepAfter(state.betting, state.betStep, net), stepBefore: state.betStep,
         lastRound: { n, decisions, hands, dealer, strategy, settings, marks: { beat, ...marks } } },
         { kind: "settle", amount: payout, ...(round && { round }) });
     }
