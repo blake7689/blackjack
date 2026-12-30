@@ -17,6 +17,8 @@ import "./Simulator.css";
 const DEFAULT_BET = 10;
 const BAD_INPUT = "Check the numbers: a bankroll up to 1,000,000,000, a bet up to 1,000,000 and a whole number from 0 to 4294967295 for the seed.";
 
+// A typed number, with or without the thousands commas and spaces BAD_INPUT is written with (#238). "1,5" is not 15. Empty is not 0.
+const numberOf = (text) => Number(text.replace(/\s|,(?=\d{3}\b)/g, "") || NaN);
 const randomSeed = () => String(crypto.getRandomValues(new Uint32Array(1))[0]); // never Math.random: the e2e seeds count its draws
 
 // Saves the run on show: once saved, the button says so. A failure is said under Saved runs, which outlives this form: a new run takes the form away.
@@ -71,8 +73,8 @@ export default function Simulator({ scope }) {
     e.preventDefault();
     if (off) return;
     const params = cleanParams({
-      v: 1, rules: { ...rules, deckCount: Number(decks) }, spots: Number(form.spots), rounds: Number(form.rounds), bankroll: Number(form.bankroll),
-      bet: betting || strategy.betRamp ? DEFAULT_BET : Number(form.bet), seed: form.seed.trim() ? Number(form.seed) : NaN, strategy, betting,
+      v: 1, rules: { ...rules, deckCount: Number(decks) }, spots: Number(form.spots), rounds: Number(form.rounds), bankroll: numberOf(form.bankroll),
+      bet: betting || strategy.betRamp ? DEFAULT_BET : numberOf(form.bet), seed: numberOf(form.seed), strategy, betting,
     });
     setInvalid(!params);
     if (params) start(params);

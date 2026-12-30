@@ -233,8 +233,19 @@ describe("the form", () => {
     expect(worker().sent).toEqual([{ id: 1, type: "simulate", params: params({ rules: { ...RULE_PRESETS.Europe, deckCount: 2 }, spots: 3, rounds: 10000, bankroll: 2500.5, bet: 7, seed: 99, strategy: MINE }) }]);
   });
 
+  // #238 N3: the message above the form writes its own limits this way.
+  it("reads numbers written with thousands commas or spaces", async () => {
+    await view();
+    set("Bankroll", "1,000,000.50");
+    set("Bet", " 1 000 ");
+    set("Seed", "4,294,967,295");
+    await click("Run");
+    expect(alerts()).toEqual([]);
+    expect(worker().sent[0].params).toMatchObject({ bankroll: 1000000.5, bet: 1000, seed: 4294967295 });
+  });
+
   it.each([
-    ["Bankroll", ""], ["Bankroll", "lots"], ["Bankroll", "1000000001"], ["Bet", "0"], ["Bet", "1000001"], ["Seed", ""], ["Seed", "  "], ["Seed", "-1"], ["Seed", "1.5"], ["Seed", "4294967296"],
+    ["Bankroll", ""], ["Bankroll", "lots"], ["Bankroll", "1000000001"], ["Bet", "0"], ["Bet", "1000001"], ["Seed", ""], ["Seed", "  "], ["Seed", "-1"], ["Seed", "1.5"], ["Seed", "4294967296"], ["Bankroll", "1,5"], ["Bankroll", " "],
   ])("refuses %s %j with a message and starts nothing", async (label, value) => {
     await view();
     const good = field(label).value;
