@@ -489,3 +489,37 @@ test('Analytics on a phone: no keyboard stop of the Strategy section is hidden b
   expect(up.stops).toBeGreaterThan(10);
   expect(up.found).toEqual([]);
 });
+
+// Q6 (#238): the bar goes with its buttons.
+for (const name of ['Save changes', 'Discard']) {
+  test(`${name} by keyboard puts the focus on the open section's header, on screen; by mouse the page does not move (Q6, #238)`, async ({ page }) => {
+    await stubApi(page);
+    await openSettings(page);
+    const header = section(page, 'Table rules');
+    const scroller = page.locator('.settings-screen');
+    const button = unsaved(page).getByRole('button', { name });
+    await option(page, 'Surrender', 'None').click();
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(header).toBeFocused();
+    await expect(header).toBeInViewport({ ratio: 1 });
+    if (name === 'Save changes') await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible(); // it makes the page head taller
+    const clearOfHead = async (el) => { const [bar, box] = [await page.locator('.s-head').boundingBox(), await el.boundingBox()]; return box.y >= bar.y + bar.height; };
+    expect(await clearOfHead(header)).toBe(true);
+
+    await option(page, 'Surrender', name === 'Discard' ? 'None' : 'Late').click();
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
+    // where a control is on screen, not scrollTop: "Saved" makes the head 30 px taller, and Chrome scrolls by as much to keep the page still
+    const place = async () => (await group(page, 'Surrender').boundingBox()).y;
+    const was = await place();
+    await button.click();
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(header).toBeFocused();
+    expect(await header.evaluate((el) => el.matches(':focus-visible'))).toBe(false); // no ring for a mouse
+    if (name === 'Save changes') await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+    await expect.poll(async () => Math.abs(await place() - was)).toBeLessThan(2);
+    await section(page, 'Gameplay').click(); // Q3 with the taller head
+    expect(await clearOfHead(section(page, 'Gameplay'))).toBe(true);
+  });
+}

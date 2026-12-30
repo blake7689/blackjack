@@ -417,6 +417,66 @@ describe("Settings: the Table rules section is part of the draft", () => {
   });
 });
 
+describe("Settings: the focus when the save bar goes (Q6, #238)", () => {
+  const change = () => { show("Gameplay"); fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ })); };
+  const press = (button) => { button.focus(); fireEvent.click(button); };
+
+  it("Discard and Save hand it to the open section's header", async () => {
+    openLive();
+    change();
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Gameplay"));
+    change();
+    press(saveButton());
+    await flush();
+    expect(note().textContent).toBe("Saved");
+    expect(document.activeElement).toBe(sectionButton("Gameplay"));
+  });
+
+  it("with every section closed the first header takes it; in Account never a field (a phone would open its keyboard)", () => {
+    open();
+    change();
+    fireEvent.click(sectionButton("Gameplay"));
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Table rules"));
+    show("Account");
+    type("First name", "Ada");
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Account"));
+  });
+
+  it("'Save and reset' in the new shoe dialog does too", async () => {
+    openLive({ phase: GamePhases.PLAYER_TURN });
+    show("Table rules");
+    fireEvent.click(radio("Deck size", "8"));
+    press(saveButton());
+    press(screen.getByRole("button", { name: "Save and reset" }));
+    await flush();
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(sectionButton("Table rules"));
+  });
+
+  it("a sign-out that ends the draft too has no header to give it to, and nothing breaks", () => {
+    const view = open();
+    change();
+    view.playerCtx.player = null;
+    view.gameState.settings = { ...view.gameState.settings, showCardCount: false }; // what the draft said
+    view.rerender(<Settings />);
+    expect(screen.getByText("Please log in to manage settings.")).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+    expect(scrolls).toHaveLength(0);
+  });
+
+  it("undoing the change on its own control leaves the focus there", () => {
+    open();
+    change();
+    const control = screen.getByRole("switch", { name: /^Show the count/ });
+    press(control);
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(control);
+  });
+});
+
 describe("Settings: the Save and Discard bar", () => {
   it("shows only while something is changed, with the count, Discard and Save changes", () => {
     open();

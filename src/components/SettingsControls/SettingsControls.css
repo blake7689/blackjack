@@ -3,6 +3,7 @@
 
 .settings-screen { --s-head-h: calc(51px + var(--safe-t)); /* the sticky .s-head: 6 + 44 px + its border + the top safe area; Editor.css sticks under it */ height: var(--app-vh); overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; background: var(--bg); color: var(--tx); padding-bottom: 120px;
   scroll-padding-top: calc(var(--s-head-h) + 8px); } /* a focused control and an opened section stop clear of the sticky head (Q5, #238), and of the save bar while it shows (up to 104 px with its margin) */
+.settings-screen:has(.s-note) { scroll-padding-top: calc(var(--s-head-h) + 38px); } /* "Saved" makes the head 30 px taller */
 .settings-screen:has(> .dirty) { scroll-padding-bottom: calc(108px + var(--safe-b)); }
 .s-head { position: sticky; top: 0; z-index: var(--z-head); background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid var(--line); display: grid; grid-template-columns: auto auto minmax(0, 1fr) auto; align-items: center; padding: calc(6px + var(--safe-t)) max(12px, var(--safe-l)) 0; column-gap: 8px; } /* the sticky head is the page's only bar (the global Header is gone, L1-12): it clears the top safe area */
 .s-head :is(.icon-btn, .menu button) { font: inherit; color: var(--tx); } /* as .top-in button does on the table */
@@ -21,7 +22,7 @@
 .sec { margin-top: 12px; border: 1px solid var(--line-2); border-radius: var(--r3); background: var(--surf); }
 .s-body > .sec:first-child { margin-top: 16px; }
 .sec-t { margin: 0; }
-.sec-h { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n c" "s c"; align-items: center; column-gap: 12px; min-height: 68px; padding: 14px 16px; border: 0; border-radius: calc(var(--r3) - 1px); background: var(--surf); color: var(--tx); text-align: left; font: inherit; }
+.sec-h { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "n c" "s c"; align-items: center; column-gap: 12px; min-height: 68px; padding: 14px 16px; border: 0; border-radius: calc(var(--r3) - 1px); background: var(--surf); color: var(--tx); text-align: left; font: inherit; scroll-margin-top: 30px; } /* the margin: room for "Saved", which comes after a Save gave this header the focus (Q6, #238) */
 .sec-n { grid-area: n; font-family: var(--font-display); font-weight: 600; font-size: 19px; letter-spacing: .01em; display: flex; align-items: center; gap: 8px; }
 .sec-s { grid-area: s; font-size: 13px; color: var(--tx-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
 .chev { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }

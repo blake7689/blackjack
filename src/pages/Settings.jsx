@@ -131,6 +131,18 @@ export default function Settings() {
   const canSave = count > invalid.length; // only invalid profile fields left: nothing to save
   const midRound = phase !== GamePhases.NONE && phase !== GamePhases.PRE_DEAL;
 
+  // The save bar goes with the button just pressed and the focus would fall to the page: the open section's header takes it (never a field: a phone would open its
+  // keyboard). Only a keyboard's focus moves the page there (Q6, #238).
+  const hadBar = useRef(false);
+  useEffect(() => {
+    if (hadBar.current && count === 0 && document.activeElement === document.body) {
+      const header = document.getElementById(`sec-${open ?? SECTIONS[0]}-h`);
+      header?.focus({ preventScroll: true });
+      if (header?.matches(":focus-visible")) header.scrollIntoView({ block: "nearest" });
+    }
+    hadBar.current = count > 0;
+  });
+
   // The appearance previews as it is picked; leaving puts the saved look back.
   useTheme(draft);
   const saved = useRef(settings);
