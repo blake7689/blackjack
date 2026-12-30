@@ -2,7 +2,7 @@
 // cards, the dealer's up card, the odds answer made from those (state.answers) and the shown true count (never the shoe's order, the hole card or a hidden card).
 import { handActions, insuranceStake, spotHands } from "../blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "../cards";
-import { visibleChips } from "../chips";
+import { mostOf, visibleChips } from "../chips";
 import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
@@ -35,14 +35,9 @@ export function suggestedBet(ramp, tc) {
   return Number(unit) * Number(units.split(",")[countBand(tc)]);
 }
 
-// The suggestion as shown: never more per spot than the balance covers over the spots in play, then in a chip the rack showed with the
-// circles empty, so it holds still while chips are placed. `balance` counts those chips. null = no chip fits; 0 = the ramp sits out.
-function affordable(bet, balance, { handSpots, chipValues }) {
-  const each = balance / handSpots;
-  if (bet <= each) return bet;
-  const [chip] = visibleChips(chipValues, balance);
-  return chip <= each ? Math.floor(each / chip) * chip : null;
-}
+// The suggestion as shown: never more per spot than the balance covers over the spots in play, and an amount the chips the rack showed with the
+// circles empty can make (#238), so it holds still while chips are placed. `balance` counts those chips. null = no chip fits; 0 = the ramp sits out.
+const affordable = (bet, balance, { handSpots, chipValues }) => (bet && (mostOf(visibleChips(chipValues, balance), Math.min(bet, balance / handSpots)) || null));
 
 const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is "Nearly even odds"
 
