@@ -307,6 +307,10 @@ async function noSideways(page, size, step) {
   const spilling = await page.evaluate(() => [...document.querySelectorAll('.tile dd')]
     .filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth + 1).map((e) => `${e.textContent} needs ${e.scrollWidth} px of ${e.clientWidth}`));
   expect.soft(spilling, `${size}, ${step}: figures spilling out of their tile`).toEqual([]);
+  // nor does an amount break inside its number (#238); a net may, after a comma
+  const broken = await page.evaluate(() => [...document.querySelectorAll('.tile dd')].map((e) => e.firstChild).filter((n) => n?.nodeType === Node.TEXT_NODE && /^\D?[\d,.]+$/.test(n.textContent))
+    .filter((n) => { const range = document.createRange(); range.selectNodeContents(n); return new Set([...range.getClientRects()].map((r) => r.top)).size > 1; }).map((n) => n.textContent));
+  expect.soft(broken, `${size}, ${step}: amounts broken over two lines`).toEqual([]);
 }
 
 // Analytics (#15), with stored rounds that stress it: seven figure amounts, a twelve hand round, 14 rounds (Load more). Every size, rounds tip line off.

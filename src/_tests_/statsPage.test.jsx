@@ -287,6 +287,13 @@ describe("Overview", () => {
     expect(section.getByText("Outcome rates (share of hands)")).toBeTruthy();
   });
 
+  it("writes the outcome rates' counts with commas, like the tile above them (#238)", async () => {
+    server.stats = stats({ hands: 1290, wins: 454 });
+    await show();
+    expect(tile("Hands")).toBe("1,290");
+    expect(body("overview").querySelector(".bars .viz-tip").textContent).toBe("454 of 1,290 hands");
+  });
+
   it("says how long history is kept and which round is not recorded, once (#238, #252)", async () => {
     const section = await show();
     expect(section.getAllByText("History is kept for 365 days. A single round split into more than 12 hands is not recorded.")).toHaveLength(1);
