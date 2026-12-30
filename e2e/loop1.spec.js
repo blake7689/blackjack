@@ -203,6 +203,76 @@ test('the top bar of Settings and Analytics stays on every way in, and nothing i
   }
 });
 
+// L3 (#238). The bar lies inside the scroller's scroll-padding, so a plain focus() on a button in it scrolled the page.
+test('closing a dialog or the menu of the top bar leaves the page where it was, with the focus back on the bar (L3, #238)', async ({ page }) => {
+  await stubApi(page);
+  await page.addInitScript(() => sessionStorage.setItem('bj.token', 'e2e-token'));
+  const scroller = page.locator('.settings-screen');
+  const menu = key(page, 'Menu');
+  // a raw click: locator.click() scrolls first, and for a button on the bar that moves the page by itself
+  const tap = async (locator) => { const box = await locator.boundingBox(); await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2); };
+  const pick = async (item) => { await tap(menu); await tap(page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: item, exact: true })); };
+  const down = async () => { await scroller.evaluate((el) => { el.scrollTop = 700; }); await expect.poll(() => scroller.evaluate((el) => el.scrollTop)).toBe(700); };
+  const stayed = async (opener, where) => {
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    expect(await scroller.evaluate((el) => el.scrollTop), where).toBe(700);
+  };
+  for (const path of ['/settings#rules', '/stats#strategy']) {
+    await page.goto('about:blank');
+    await page.goto(path);
+    await expect(page.locator('.sec-b:not([hidden]) [role="radiogroup"]').first()).toBeVisible();
+    await down();
+    await pick('Table rules');
+    await page.getByRole('dialog', { name: 'Table rules' }).getByRole('button', { name: 'Close' }).click();
+    await stayed(menu, `${path}: the rules sheet`);
+    await down();
+    await pick('Log out');
+    await key(page, 'Stay logged in').click();
+    await stayed(menu, `${path}: Stay logged in`);
+    await down();
+    await tap(menu);
+    await expect(menu).toHaveAttribute('aria-expanded', 'true');
+    await page.keyboard.press('Escape');
+    await stayed(menu, `${path}: Escape from the menu`);
+  }
+  await page.goto('/settings#rules');
+  await page.locator('[data-rule]:not([aria-checked="true"]):not([aria-disabled="true"])').first().click();
+  await down();
+  await tap(key(page, 'Table'));
+  await key(page, 'Keep editing').click();
+  await stayed(key(page, 'Table'), 'Table > Keep editing');
+});
+
+test('closing a dialog opened by keyboard from a control in the page gives the focus back to it, on screen and not covered (L3, #238)', async ({ page }) => {
+  await stubApi(page, { settings: { ...VEGAS, playTimeout: 250 } });
+  await page.addInitScript(() => sessionStorage.setItem('bj.token', 'e2e-token'));
+  const back = async (opener, close, away) => {
+    await opener.focus();
+    if (away) { await page.locator('.settings-screen').evaluate((el) => { el.scrollTop = 0; }); await expect(opener).not.toBeInViewport(); } // focused, then scrolled off with the wheel
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('dialog')).toBeVisible();
+    if (close) await key(page, close).click(); else await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(opener).toBeFocused();
+    await expect(opener).toBeInViewport({ ratio: 1 });
+    expect(await opener.evaluate((el) => { const r = el.getBoundingClientRect(); return el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); })).toBe(true);
+  };
+  await page.goto('/settings#account');
+  await back(key(page, 'Log out'), 'Stay logged in');
+  await back(key(page, 'Delete profile'), 'Keep my profile');
+  await back(key(page, 'Delete profile'));
+  await page.goto('/stats#strategy');
+  await key(page, 'New strategy').click();
+  await back(page.locator('[data-cell="h16v10"]'));
+  await page.keyboard.press('Enter'); // a change, so that Reset chart asks
+  await page.getByRole('dialog').getByRole('radio', { name: 'Stand', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.locator('[data-cell="h16v10"]')).toBeInViewport({ ratio: 1 });
+  await back(key(page, 'Reset chart'), 'Keep my changes');
+  await back(key(page, 'Reset chart'), 'Keep my changes', true);
+});
+
 test('the table has no room to move either: betting, the rules sheet, a hand with tips and odds, the results (L1, #238)', async ({ page }) => {
   await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, strategyHelp: 'coach', showOdds: true, handSpots: 3 } });
   await seedRandom(page, 183);
