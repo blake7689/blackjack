@@ -108,12 +108,17 @@ describe("timeouts (#75)", () => {
     expect(await timeouts(() => registerPlayer({ userName: "n", email: "n@example.com", password: "secret1", firstName: "F", lastName: "L" }))).toEqual([90000, 90000]);
   });
 
-  it("ledger, settings and account calls keep the 10 s default", async () => {
+  it("ledger calls and the settings load keep the 10 s default", async () => {
     expect(await timeouts(() => placeBet(10, true, "id-1"))).toEqual([10000]);
     expect(await timeouts(() => settleRound(25, "id-2"))).toEqual([10000]);
     expect(await timeouts(getSettings)).toEqual([10000]);
-    expect(await timeouts(() => saveSettings({ v: 1 }))).toEqual([10000]);
-    expect(await timeouts(() => updateProfile({ userName: "r", email: "r@example.com", firstName: "R", lastName: "" }))).toEqual([10000]);
+  });
+
+  // Given up at 10 s, the page said "failed" for a change the waking API went on to make (#238).
+  it("saving settings, the profile or a password and deleting the account wait out a cold API", async () => {
+    expect(await timeouts(() => saveSettings({ v: 1 }))).toEqual([90000]);
+    expect(await timeouts(() => updateProfile({ userName: "r", email: "r@example.com", firstName: "R", lastName: "" }))).toEqual([90000]);
+    expect(await timeouts(() => deleteMe("secret1"))).toEqual([90000]);
   });
 });
 
@@ -168,12 +173,12 @@ describe("changePassword signs in again (#171)", () => {
     expect(getToken()).toBe("tok-new");
   });
 
-  it("the login waits as long as a cold start, and the PUT keeps the 10 s default", async () => {
+  it("the PUT and the login each wait as long as a cold start", async () => {
     setToken("tok-old");
     const spy = vi.spyOn(AbortSignal, "timeout");
     fetchMock.mockResolvedValueOnce(respond(null, 204)).mockResolvedValueOnce(respond({ accessToken: "tok-new" }));
     await changePassword("old-pass", "new-pass1", "tester");
-    expect(spy.mock.calls.map(([t]) => t)).toEqual([10000, 90000]);
+    expect(spy.mock.calls.map(([t]) => t)).toEqual([90000, 90000]);
     spy.mockRestore();
   });
 

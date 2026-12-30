@@ -171,7 +171,9 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 - Request timeouts (#75): `api.js` aborts a request after 10 s by default, which is right for the ledger (an unknown
   outcome retries with the same `requestId`). Sign-in, sign-up and the session-restore `getMe` pass `COLD_START_TIMEOUT_MS`
   (90 s) so a cold Azure API start (~30 s) is waited out; never give them the 10 s default, or Login's "waking up"
-  messages are never reached and a restore silently logs the player out. Any new call made before the API is warm needs it too.
+  messages are never reached and a restore silently logs the player out. Any new call made before the API is warm needs it too,
+  and so does every write to the account, the settings or a list (#238): the API makes the change even after the page gave up on it.
+  No answer at all, or a 200 cut off half way, is one error with no `status` and the words `NO_ANSWER` (the outcome is unknown, never "refused").
 - Ledger retries (BlackJackAPI#23): every `bet`/`settle` call carries a `requestId` made once per credit event in
   `applyCreditEvent` and reused on every retry (`utils/ledgerCall.js`). An unknown outcome (network, 10 s timeout, 5xx) is
   never treated as refused: it retries with the same id and shows "Reconnecting...". Only 400/422/other 4xx or a 409 still
