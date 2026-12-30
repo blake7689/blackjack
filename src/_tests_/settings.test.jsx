@@ -555,7 +555,7 @@ describe("Settings: profile fields are part of the draft too", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("the profile PUT runs first, and the settings follow only once it is answered", async () => {
+  it("the settings do not wait for the profile's answer (#238); 'Saved' does", async () => {
     let answer;
     const updatePlayer = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
     const { gameActions } = open({}, { player: { updatePlayer } });
@@ -564,12 +564,27 @@ describe("Settings: profile fields are part of the draft too", () => {
     show("Gameplay");
     fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
     fireEvent.click(saveButton());
+    await flush();
     expect(updatePlayer).toHaveBeenCalledTimes(1);
-    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ showCardCount: false }]]);
+    expect(document.querySelector(".s-note")).toBeNull();
     await act(async () => { answer(); });
     await flush();
-    expect(gameActions.changeSettings).toHaveBeenCalledWith({ showCardCount: false });
-    expect(updatePlayer.mock.invocationCallOrder[0]).toBeLessThan(gameActions.changeSettings.mock.invocationCallOrder[0]);
+    expect(note().textContent).toBe("Saved");
+    expect(gameActions.changeSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Incorrect password.", "Name taken"])("when the profile is refused (%s) and the settings fail too, the note says both", async (message) => {
+    open({}, { player: { updatePlayer: vi.fn().mockRejectedValue(new Error(message)) }, actions: { changeSettings: vi.fn().mockRejectedValue(new Error("no")) } });
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    show("Account");
+    type("Username", "taken");
+    typePassword();
+    fireEvent.click(saveButton());
+    await flush();
+    expect(note().textContent).toBe("Your profile isn't saved yet. Couldn't save your settings to your account. They apply here until you reload.");
+    expect(screen.getByRole("alert").textContent).toBe(message);
   });
 
   it("a refused profile does not block the settings: they save, the profile stays dirty with its error, and Account opens", async () => {
@@ -713,7 +728,7 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 8 }]]);
   });
 
-  it("is shown before the profile PUT: nothing is sent while it is open, and the profile goes first once confirmed", async () => {
+  it("is shown before the profile PUT: nothing is sent while it is open, and both go once confirmed", async () => {
     const updatePlayer = vi.fn().mockResolvedValue(true);
     const { gameActions } = open({ phase: GamePhases.PLAYER_TURN }, { player: { updatePlayer } });
     show("Account");
@@ -726,8 +741,7 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     fireEvent.click(screen.getByRole("button", { name: "Save and reset" }));
     await flush();
     expect(updatePlayer).toHaveBeenCalledTimes(1);
-    expect(gameActions.changeSettings).toHaveBeenCalledWith({ deckCount: 8 });
-    expect(updatePlayer.mock.invocationCallOrder[0]).toBeLessThan(gameActions.changeSettings.mock.invocationCallOrder[0]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 8 }]]);
   });
 
   it("Include cut card counts as a table rule that resets the shoe", () => {

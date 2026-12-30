@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act, screen, fireEvent } from "@testing-library/react";
+import { render, act, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import Settings from "../pages/Settings";
 import { PlayerProvider } from "../providers/PlayerProvider";
@@ -374,7 +374,7 @@ describe("a late account answer does not act on the next account (#212)", () => 
   it.each([
     ["succeeds", () => reply(200, aliceProfile)],
     ["is refused", () => reply(400, { message: "refused" })],
-  ])("1c Settings save: when A's late profile PUT %s, A's setting reaches neither B's table nor B's account", async (_, answer) => {
+  ])("1c Settings save: when A's late profile PUT %s, A's setting is saved to A's account and reaches neither B's table nor B's account", async (_, answer) => {
     const net = heldServer();
     const ctx = await setup({ at: "/settings" });
     const release = net.hold("PUT /player/me alice");
@@ -395,7 +395,32 @@ describe("a late account answer does not act on the next account (#212)", () => 
     await ctx.signIn("bob");
     await release(answer());
     expect({ showCardCount: ctx.state.settings.showCardCount, settingsPuts: net.sent.filter((key) => key.startsWith("PUT /player/me/settings")) })
-      .toEqual({ showCardCount, settingsPuts: [] });
+      .toEqual({ showCardCount, settingsPuts: ["PUT /player/me/settings alice"] });
+  });
+
+  // The server may be asleep for half a minute: long enough to leave the page and bet (#238).
+  it.each([
+    ["succeeds", () => reply(200, aliceProfile)],
+    ["is refused", () => reply(400, { message: "refused" })],
+  ])("1c Settings save: a table rule saved beside a name never resets the hand dealt before the profile PUT %s", async (_, answer) => {
+    const net = heldServer();
+    const ctx = await setup({ at: "/settings" });
+    const release = net.hold("PUT /player/me alice");
+    await click(/^Table rules/);
+    fireEvent.click(within(screen.getByRole("radiogroup", { name: "Deck size" })).getByRole("radio", { name: /^8/ }));
+    await click(/^Account/);
+    fireEvent.change(screen.getByRole("textbox", { name: "First name" }), { target: { value: "Late" } });
+    await click("Save changes");
+    await click("Table");
+    await click("Discard and leave");
+    act(() => ctx.actions.addBet(100));
+    act(() => ctx.actions.deal());
+    await flush();
+    const table = () => ({ phase: ctx.state.phase, bets: ctx.state.hands.map((hand) => hand.bet), decks: ctx.state.settings.deckCount, credits: ctx.player.player.credits });
+    const dealt = table();
+    expect(dealt).toMatchObject({ bets: [100], decks: 8, credits: 900 });
+    await release(answer());
+    expect(table()).toMatchObject({ phase: dealt.phase, bets: [100], decks: 8 });
   });
 
   it("1d Settings delete: A's late answer neither resets B's table nor navigates B", async () => {

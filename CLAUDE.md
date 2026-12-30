@@ -144,7 +144,7 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
 - Rules section (#91, #84): the Settings Table rules section is `components/RulesSection` (preset dropdown with each preset's house edge, flat groups Shoe, Dealer, Payouts,
   Doubling, Splitting, Surrender, House variations, Advanced). It is part of Settings' one draft: `onApply(patch)` writes the draft, and Save sends only the keys that changed
   (a key GameProvider sees in a patch with a `RESET_SETTINGS` name deals a new shoe even when unchanged, so an unchanged draft saves nothing); a changed `RESET_SETTINGS` key asks
-  "Start a new shoe?" at Save only mid-round, before the profile PUT. The profile PUT runs first and never blocks the settings (an invalid name stays dirty with its error).
+  "Start a new shoe?" at Save only mid-round, before anything is sent. The settings go at once and never wait for the profile PUT, whose late answer could reset a hand dealt meanwhile (#238; an invalid name stays dirty with its error).
   A dirty draft is guarded without `useBlocker` (it cannot work with `<BrowserRouter>`): Settings sets `leaveGuard.ask` (`utils/leaveGuard.js`), `useNavActions` (Home, Settings,
   Log out) and the Table button ask "Discard your changes?" first, and `beforeunload` covers a page unload. All rule wording (labels, short hints, groups, summaries, the app
   toggles' labels, `APP_SETTINGS` for the rest) lives in `ruleCatalog.js` only. Its `showWhen` is the ONE hidden-in-this-mode list (EU-only toggles in the US modes, "Blackjack pays
