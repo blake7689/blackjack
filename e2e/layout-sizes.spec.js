@@ -36,7 +36,6 @@ const WAIVERS = [
   { name: 'neighbour-pill-scrolled-568x320', kind: 'clipped', sizes: ['568x320'], match: /span\.pill\.num "\d+" .* cut by section\.seats\.scroll/, reason: 'four or more hands scroll the seats row, and the total pill of a neighbouring hand is cut by its masked edge: a hand scrolled partly out by design' },
   // The single-spot split results (step 10) at 568x320: a LOSE tag (y 237.6) ends 2.4 px past the felt over the dock; it is the same at 426a58c, not caused by multi-hand.
   { name: 'split-lose-tag-clipped-568x320', kind: 'clipped', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,.* cut by div\.felt/, reason: 'split results at 568x320: the LOSE tag ends 2.4 px below the felt (pre-existing)' },
-  { name: 'split-lose-tag-text-568x320', kind: 'text', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,/, reason: 'split results at 568x320: the LOSE tag text is 52 px in a 44 px box (pre-existing)' },
   { name: 'split-lose-tag-dock-568x320', kind: 'overlap', sizes: ['568x320'], match: /span\.tag\.lose "LOSE" \[[\d.]+,237\.6,.* x footer\.dock/, reason: 'split results at 568x320: the LOSE tag overlaps the dock by 2.4 px (pre-existing)' },
 ];
 const helpOf = new WeakMap(); // page -> the Strategy help its test signed in with
@@ -706,6 +705,28 @@ test('the audit still sees an overlap inside a box that scrolls on a settings pa
   expect(overlaps[0]).toMatch(/"one".* x .*"two"/);
 });
 
+// One spot split into three on a phone held sideways (#238): the result tags have only the circle's width. Seed 11892: 8,8 vs 4, then a third 8.
+for (const [w, h] of [[640, 360], [844, 390], [956, 440]]) {
+  test.describe(`one spot, three hands at ${w}x${h} (#238)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+
+    test('the results are whole', async ({ page }) => {
+      await start(page, 11892, 'off');
+      await placeBet(page, 25);
+      await btn(page, 'Deal').click();
+      for (const hands of [2, 3]) {
+        await expect(btn(page, 'Split')).toBeEnabled({ timeout: 20_000 });
+        await btn(page, 'Split').click();
+        await expect(page.locator('.player-hand')).toHaveCount(hands);
+      }
+      for (let i = 0; i < 3; i++) { await hitReady(page); await btn(page, 'Stand').click(); }
+      await nextReady(page);
+      await audit(page, `${w}x${h}`, 'three hands, results');
+    });
+  });
+}
+
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.
 for (const [help, sizes, odds] of [...RUNS, ['off', [[360, 740], [740, 360], [915, 412]]], ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
@@ -758,8 +779,8 @@ for (const [help, sizes, odds] of [...RUNS, ['off', [[360, 740], [740, 360], [91
       }
       await nextReady(page);
       await audit(page, size, 'M6 results');
-      for (const [kind, word] of odds ? [] : [['bj', 'BLACKJACK'], ['surrender', 'SURRENDER']]) { // the longest results, whole at every hand (#238)
-        await page.locator('.seat .amt > .tag:first-child').evaluateAll((tags, [k, t]) => { for (const tag of tags) { tag.className = `tag ${k}`; tag.textContent = t; } }, [kind, word]);
+      for (const [kind, word] of odds ? [] : [['bj', 'BLACKJACK'], ['surrender', 'SURRENDER'], ['even', 'EVEN MONEY']]) { // the longest results, whole at every hand (#238); even money is never beside an insurance tag
+        await page.locator('.seat .amt > .tag:first-child').evaluateAll((tags, [k, t]) => { for (const tag of tags) if (k !== 'even' || !tag.nextSibling) { tag.className = `tag ${k}`; tag.textContent = t; } }, [kind, word]);
         await audit(page, size, `M6 results, ${word}`);
       }
       if (help !== 'off') { // the round's own line, then the longest there is

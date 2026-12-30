@@ -56,6 +56,9 @@
 .tag.bj { background: var(--accent); color: var(--accent-ink); }
 /* several spots (#59): the seats are narrow, so a result tag wraps instead of being cut */
 .stage-in.spots .tag { white-space: normal; text-align: center; line-height: 1.15; padding: 2px 4px; letter-spacing: .01em; }
+/* one spot split into several is as narrow (#238) */
+.stage-in.multi:not(.spots) .tag { padding: 2px 4px; letter-spacing: .01em; }
+.stage-in.spots .tag.even { padding: 0; letter-spacing: -.04em; } /* EVEN MONEY, on two lines */
 /* the two long words are never cut (#238): they spill evenly past the seat, or past the circle in landscape (its rules are below) */
 .stage-in.spots .tag:is(.bj, .surrender) { max-width: none; flex: none; }
 @media (max-width: 359px), (max-width: 666px) and (max-height: 520px) { .stage-in.spots .tag:is(.bj, .surrender) { padding: 2px; letter-spacing: -.04em; } } /* the narrowest seats */
