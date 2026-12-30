@@ -1,5 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act } from "@testing-library/react";
+import { render, act, screen, fireEvent } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { NavButtons } from "./testUtils";
+import { GameStateContext, GameActionsContext } from "../context/GameContext";
+import { GamePhases } from "../utils/constants/gamePhases";
 import { PlayerProvider } from "../providers/PlayerProvider";
 import { usePlayer } from "../hooks/usePlayer";
 import * as engine from "../utils/playerEngine";
@@ -100,10 +104,15 @@ describe("session", () => {
     expect(ctx.player).toBeNull();
 
     api.getToken.mockReturnValue("expired");
-    engine.getMe.mockRejectedValueOnce(new Error("401"));
+    engine.getMe.mockImplementationOnce(async () => {
+      await null; // the answer comes after the first render
+      api.setUnauthorizedHandler.mock.lastCall[0](); // as request() does with a 401
+      throw new Error("401");
+    });
     const second = setup();
     await settleQueue();
     expect(second.ctx.player).toBeNull();
+    expect(second.ctx.notice).toBeNull(); // nobody was signed in, so nobody was signed out (#238)
   });
 
   it("ignores a late restore after logging out meanwhile", async () => {
@@ -206,7 +215,7 @@ describe("credits", () => {
     expect(ctx.getCredits()).toBe(990);
     await settleQueue();
 
-    expect(engine.placeBet).toHaveBeenCalledWith(10, true, expect.stringMatching(UUID));
+    expect(engine.placeBet).toHaveBeenCalledWith(10, true, expect.stringMatching(UUID), expect.stringMatching(UUID));
     expect(ctx.player.credits).toBe(990);
     expect(report).toHaveBeenCalledOnce();
     expect(report).toHaveBeenCalledWith(2, "confirmed");
@@ -222,7 +231,7 @@ describe("credits", () => {
     expect(ctx.creditChange.delta).toBe(-10);
     await settleQueue();
 
-    expect(engine.placeBet).toHaveBeenCalledWith(10, false, expect.stringMatching(UUID));
+    expect(engine.placeBet).toHaveBeenCalledWith(10, false, expect.stringMatching(UUID), undefined);
     expect(ctx.player.credits).toBe(980);
     expect(report).toHaveBeenCalledWith(4, "confirmed");
   });
@@ -244,7 +253,7 @@ describe("credits", () => {
     await act(async () => { bet.resolve({ credits: 990, openStake: 10 }); });
     await settleQueue();
 
-    expect(engine.settleRound).toHaveBeenCalledWith(25, expect.stringMatching(UUID));
+    expect(engine.settleRound).toHaveBeenCalledWith(25, expect.stringMatching(UUID), undefined, expect.stringMatching(UUID)); // no summary on the event, none sent
     expect(ctx.player.credits).toBe(1010); // server 1015 - 5 still on the table
   });
 
@@ -400,6 +409,122 @@ describe("credits", () => {
     expect(ctx.creditChange.delta).toBe(-20);
     act(() => ctx.applyCreditEvent({ seq: 2, kind: "settle", amount: 0 }, vi.fn()));
     expect(ctx.creditChange).toBeNull();
+  });
+});
+
+// A payout sent and not yet answered (#252 round 2): a reload, a closed tab or a log out can still lose it, so the page warns until then.
+describe("a payout still being sent", () => {
+  const guarded = () => { const event = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(event); return event.defaultPrevented; };
+  const settle = (ctx, seq, amount = 25) => act(() => ctx.applyCreditEvent({ seq, kind: "settle", amount }, vi.fn()));
+
+  it.each([
+    ["is answered", (gate) => gate.resolve({ credits: 1025, openStake: 0 })],
+    ["is refused", (gate) => gate.reject(refusal(422))],
+  ])("guards the page until it %s", async (_, end) => {
+    const { ctx } = await signedIn();
+    const gate = deferred();
+    engine.settleRound.mockReturnValue(gate.promise);
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+    settle(ctx, 1);
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { end(gate); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  // Auto deal can send and be paid for a round behind an open Log out dialog: its words follow (#252).
+  it.each([
+    ["answered", (gate) => gate.resolve({ credits: 1025, openStake: 0 })],
+    ["refused", (gate) => gate.reject(refusal(422))],
+  ])("changes an open Log out dialog's words when a payout is sent, and back when it is %s", async (_, end) => {
+    const ctx = {};
+    const Probe = () => { Object.assign(ctx, usePlayer()); return null; };
+    render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <GameActionsContext.Provider value={{ getPhase: () => "", resetGame: vi.fn() }}>
+            <GameStateContext.Provider value={{ phase: GamePhases.NONE }}><Probe /><NavButtons /></GameStateContext.Provider>
+          </GameActionsContext.Provider>
+        </PlayerProvider>
+      </MemoryRouter>,
+    );
+    await act(async () => { await ctx.login({}); });
+    const gate = deferred();
+    engine.settleRound.mockReturnValue(gate.promise);
+    fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
+    const words = () => { const dialog = screen.getByRole("dialog", { name: "Log out?" }); return document.getElementById(dialog.getAttribute("aria-describedby")).textContent; };
+    const stays = "Your balance stays on your account.";
+    expect(words()).toBe(stays);
+    // Outside act, so React renders when it would in the browser: after the answer's microtasks, the unpaid count among them.
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 25 }, vi.fn());
+      await vi.waitFor(() => expect(words()).toBe("A payout is still being sent. Logging out now can lose it."));
+      end(gate);
+      await vi.waitFor(() => expect(words()).toBe(stays));
+    } finally {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+  });
+
+  it("stays guarded while an unknown outcome is retried", async () => {
+    vi.useFakeTimers();
+    const { ctx } = await signedIn();
+    engine.settleRound.mockRejectedValueOnce(refusal(500)).mockResolvedValue({ credits: 1025, openStake: 0 });
+    settle(ctx, 1);
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+    expect(engine.settleRound).toHaveBeenCalledTimes(2);
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  it("guards until the last of two is answered, and not for a lost round's nothing", async () => {
+    const { ctx } = await signedIn();
+    const [first, second, nothing] = [deferred(), deferred(), deferred()];
+    engine.settleRound.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise).mockReturnValueOnce(nothing.promise);
+    settle(ctx, 1);
+    settle(ctx, 2);
+    await act(async () => { first.resolve({ credits: 1000, openStake: 0 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { second.resolve({ credits: 1000, openStake: 0 }); });
+    await settleQueue();
+    expect(guarded()).toBe(false);
+    settle(ctx, 3, 0);
+    await settleQueue();
+    expect(engine.settleRound).toHaveBeenCalledTimes(3); // sent, and still unanswered
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  it("drops the guard at sign-out, and a late answer leaves the next sign-in's count right", async () => {
+    const { ctx } = await signedIn();
+    const late = deferred();
+    const next = deferred();
+    engine.settleRound.mockReturnValueOnce(late.promise).mockReturnValueOnce(next.promise);
+    settle(ctx, 1);
+    await settleQueue();
+    act(() => { ctx.logout(); });
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+    await act(async () => { await ctx.login({}); });
+    settle(ctx, 2);
+    await act(async () => { late.resolve({ credits: 1, openStake: 0 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await act(async () => { next.resolve({ credits: 1025, openStake: 0 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
+  });
+
+  it("takes its guard with it when the provider goes", async () => {
+    const { ctx, unmount } = await signedIn();
+    engine.settleRound.mockReturnValue(new Promise(() => {}));
+    settle(ctx, 1);
+    await settleQueue();
+    expect(guarded()).toBe(true);
+    unmount();
+    expect(guarded()).toBe(false);
   });
 });
 
@@ -1318,7 +1443,7 @@ describe("insurance bets in the ledger (#91)", () => {
   });
   afterEach(() => error.mockRestore());
 
-  it("is sent as an ordinary bet: the amount, newRound false and a requestId, and nothing else (the API has no side field)", async () => {
+  it("is sent as an ordinary bet: the amount, newRound false, a requestId and the roundId, and nothing else (the API has no side field)", async () => {
     const { ctx } = await signedIn();
     engine.placeBet.mockResolvedValueOnce({ credits: 990 }).mockResolvedValueOnce({ credits: 985 });
     const report = vi.fn();
@@ -1328,8 +1453,8 @@ describe("insurance bets in the ledger (#91)", () => {
     expect(ctx.getCredits()).toBe(985); // taken at once, before the server has answered
     await tick(0);
 
-    expect(engine.placeBet.mock.calls.map((call) => call.length)).toEqual([3, 3]);
-    expect(engine.placeBet.mock.calls[1]).toEqual([5, false, expect.stringMatching(UUID)]);
+    expect(engine.placeBet.mock.calls.map((call) => call.length)).toEqual([4, 4]);
+    expect(engine.placeBet.mock.calls[1]).toEqual([5, false, expect.stringMatching(UUID), engine.placeBet.mock.calls[0][3]]);
     expect(engine.placeBet.mock.calls[1][2]).not.toBe(engine.placeBet.mock.calls[0][2]);
     expect(report.mock.calls).toEqual([[2, "confirmed"]]);
     expect(ctx.player.credits).toBe(985);
@@ -1861,5 +1986,95 @@ describe("multi-hand (#59): several alreadyDeducted bets from one deal", () => {
     act(() => ctx.applyCreditEvent(spotBet(8, true), vi.fn()));
     await settleQueue();
     expect(ctx.getCredits()).toBe(490);
+  });
+});
+
+describe("the round summary on a settle event (#3)", () => {
+  it("is sent with the settle, its shoe named by this sign-in's id and the shoe number (#15)", async () => {
+    const { ctx } = await signedIn();
+    engine.settleRound.mockResolvedValue({ credits: 1020 });
+    act(() => ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 20, round: { v: 1, shoeSeq: 3 } }, vi.fn()));
+    await settleQueue();
+    expect(engine.settleRound.mock.calls).toEqual([[20, expect.stringMatching(UUID), { v: 1, shoeId: expect.stringMatching(/^[0-9a-f-]{36}:3$/) }, undefined]]);
+  });
+});
+
+describe("the notice after a 401 (#238)", () => {
+  const OUT = "You were signed out.";
+  const UNPAID = `${OUT} A round in play may not have been paid.`;
+  const revoke = () => act(() => api.setUnauthorizedHandler.mock.calls[0][0]()); // what api.js does on a 401 to a signed-in request
+  const unauthorized = async () => { revoke(); throw refusal(401); };
+  const apply = async (ctx, event) => { act(() => ctx.applyCreditEvent(event, vi.fn())); await settleQueue(); };
+  const bet = (seq, newRound = true) => ({ seq, kind: "bet", amount: 10, newRound, alreadyDeducted: newRound, handTag: newRound ? null : 1 });
+  const settle = (seq, amount) => ({ seq, kind: "settle", amount });
+  beforeEach(() => {
+    engine.placeBet.mockResolvedValue({ credits: 990 });
+    engine.settleRound.mockResolvedValue({ credits: 1010 });
+  });
+
+  it("says so between rounds, and the next sign-in takes it away", async () => {
+    const { ctx } = await signedIn();
+    revoke();
+    expect([ctx.player, ctx.notice]).toEqual([null, OUT]);
+    await act(async () => { await ctx.login({}); });
+    expect(ctx.notice).toBeNull();
+  });
+
+  it("mentions the round while one the server took a bet on is not over", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    revoke();
+    expect(ctx.notice).toBe(UNPAID);
+  });
+
+  it("mentions it when the payout itself is refused with the 401", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    engine.settleRound.mockImplementation(unauthorized);
+    await apply(ctx, settle(2, 20));
+    expect([ctx.player, ctx.notice]).toEqual([null, UNPAID]);
+  });
+
+  it("does not once the round is paid", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    await apply(ctx, settle(2, 20));
+    revoke();
+    expect(ctx.notice).toBe(OUT);
+  });
+
+  it("does not for a lost round: nothing was owed", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    engine.settleRound.mockImplementation(unauthorized);
+    await apply(ctx, settle(2, 0));
+    expect(ctx.notice).toBe(OUT);
+  });
+
+  it("does not when the 401 is the opening bet's: that bet was never taken", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    await apply(ctx, settle(2, 20));
+    engine.placeBet.mockImplementation(unauthorized);
+    await apply(ctx, bet(3));
+    expect([ctx.player, ctx.notice]).toEqual([null, OUT]);
+  });
+
+  it("an earlier session's open round is not the next one's", async () => {
+    const { ctx } = await signedIn();
+    await apply(ctx, bet(1));
+    act(() => ctx.logout());
+    expect(ctx.notice).toBeNull();
+    await act(async () => { await ctx.login({}); });
+    revoke();
+    expect(ctx.notice).toBe(OUT);
+  });
+
+  it("is not there when nobody was signed in: a reload with an expired token, or a sign-in that fails", async () => {
+    api.getToken.mockReturnValue("expired");
+    engine.getMe.mockImplementation(unauthorized);
+    const { ctx } = setup();
+    await settleQueue();
+    expect([ctx.player, ctx.notice]).toEqual([null, null]);
   });
 });

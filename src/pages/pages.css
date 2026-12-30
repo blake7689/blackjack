@@ -34,7 +34,7 @@
 .page.home .btn-col { margin-top: 8px; }
 .page .loading { display: flex; flex-direction: column; align-items: center; gap: 18px; }
 .signed { font-size: 13px; color: var(--tx-3); }
-.signed :is(a, button) { display: inline-block; padding: 12px 8px; margin: -12px -8px; border: 0; background: none; font: inherit; color: var(--tx-2); text-decoration: underline; cursor: pointer; } /* a 44 px tap area; the negative margin keeps the line and the look unchanged */
+.signed :is(a, button) { display: inline-block; padding: 13px 4.5px; margin: -13px -4.5px; border: 0; background: none; font: inherit; color: var(--tx-2); text-decoration: underline; cursor: pointer; } /* a 44 px tap area; the negative margin keeps the line and the look unchanged; 4.5 px at the sides, under half the gap between "Log in" and "Home" */
 .form { width: 100%; display: grid; gap: 14px; text-align: left; }
 .form > div { display: grid; gap: 6px; }
 .form label { display: grid; gap: 6px; font-size: 14px; font-weight: 600; color: var(--tx-2); }

@@ -7,6 +7,8 @@ import {
 } from "../utils/playerEngine";
 import { newRequestId, sendLedgerCall } from "../utils/ledgerCall";
 
+const warnUnpaid = (e) => { e.preventDefault(); e.returnValue = ""; };
+
 export function PlayerProvider({ children }) {
   const [player, setPlayer] = useState(null);
   const [creditChange, setCreditChange] = useState(null);
@@ -20,6 +22,9 @@ export function PlayerProvider({ children }) {
   const queueRef = useRef(Promise.resolve());
   // Set when a round's opening bet is refused: the rest of that round's bets are then dropped unsent.
   const roundRefusedRef = useRef(false);
+  // The API keeps a stake per round (#238). A round's opening bet makes its id; each bet and settle reads it when applied, so queued and retried calls keep their own.
+  const roundIdRef = useRef();
+  const stakedRef = useRef(); // the last round the server took a bet on: still `roundIdRef`'s = a round it has not settled
   const [reconnecting, setReconnecting] = useState(false);
   // A saved session is being restored (up to a cold API start): the table shows Loading, not Home, until it is answered.
   const [restoring, setRestoring] = useState(() => !!getToken());
@@ -30,17 +35,35 @@ export function PlayerProvider({ children }) {
   // Counts sign-ins and sign-outs: "same player" for queued work means the same count, not the same token,
   // because a password change swaps the token without changing the player (#171).
   const sessionRef = useRef(0);
+  // Tells this sign-in's shoes apart in the round history (#15): a ref with a random id, so the reducer stays pure and Math.random is not drawn.
+  const shoeKeyRef = useRef("");
+  const getShoeKey = useCallback(() => shoeKeyRef.current, []); // the Analytics page finds this sign-in's rounds by it
+
+  // Payouts sent or queued and not answered yet. A reload, a closed tab or a log out (the queue drops them) can lose one, so both warn.
+  const unpaidRef = useRef(0);
+  const countUnpaid = useCallback((n) => {
+    unpaidRef.current = n;
+    if (n > 0) window.addEventListener("beforeunload", warnUnpaid);
+    else window.removeEventListener("beforeunload", warnUnpaid);
+  }, []);
+  useEffect(() => () => window.removeEventListener("beforeunload", warnUnpaid), []);
+  const hasUnpaidPayout = useCallback(() => unpaidRef.current > 0, []);
 
   const signIn = useCallback((p) => {
     sessionRef.current += 1;
-    if (p) setNotice(null);
+    countUnpaid(0);
+    if (p) {
+      setNotice(null);
+      shoeKeyRef.current = newRequestId();
+    }
     playerRef.current = p;
     unsentRef.current = 0;
     pendingRef.current = 0;
     roundRefusedRef.current = false;
+    roundIdRef.current = undefined;
     setPlayer(p);
     return p;
-  }, []);
+  }, [countUnpaid]);
 
   const setCredits = useCallback((credits) => {
     playerRef.current = { ...playerRef.current, credits };
@@ -63,9 +86,14 @@ export function PlayerProvider({ children }) {
   useEffect(restore, [restore]);
   const skipRestore = useCallback(() => setRestoreFailed(false), []);
 
-  // Any signed-in request that gets 401 signs you out here.
+  // Any signed-in request that gets 401 signs you out here, and says so (#238); not on a load with an expired token, when nobody was signed in yet.
+  // shortcut: a round the player left unfinished counts as in play until the next deal; clear roundIdRef on a forfeit if that is ever seen.
   useEffect(() => {
-    setUnauthorizedHandler(() => signIn(null));
+    setUnauthorizedHandler(() => {
+      const unpaid = unpaidRef.current > 0 || (roundIdRef.current && stakedRef.current === roundIdRef.current);
+      if (playerRef.current) setNotice(`You were signed out.${unpaid ? " A round in play may not have been paid." : ""}`);
+      signIn(null);
+    });
     return () => setUnauthorizedHandler(() => {});
   }, [signIn]);
 
@@ -142,8 +170,9 @@ export function PlayerProvider({ children }) {
   // Sends one ledger call after the ones before it (the queue stays serial, so a retrying call blocks the rest),
   // then shows the server's balance plus local changes. It stops quietly if the player signed out or changed
   // since it was queued, so one player's retry is never charged to another. report(seq, outcome) tells the game.
-  const enqueue = useCallback(({ seq, quiet, newRound, optimistic, call }, report) => {
+  const enqueue = useCallback(({ seq, quiet, newRound, optimistic, call, payout }, report) => {
     const session = sessionRef.current;
+    if (payout) countUnpaid(unpaidRef.current + 1);
     const stop = () => !playerRef.current || sessionRef.current !== session;
     pendingRef.current += optimistic;
     queueRef.current = queueRef.current.then(async () => {
@@ -196,8 +225,10 @@ export function PlayerProvider({ children }) {
         dropBadge(seq);
         report(seq, "rejected");
       }
+    }).finally(() => {
+      if (payout && sessionRef.current === session) countUnpaid(unpaidRef.current - 1); // a sign-out already reset the count
     });
-  }, [setCredits, dropBadge]);
+  }, [setCredits, dropBadge, countUnpaid]);
 
   // Applies one credit event from the game reducer: local chip moves, ledger bets, and the round's settlement. //
   const applyCreditEvent = useCallback((event, report) => {
@@ -208,7 +239,9 @@ export function PlayerProvider({ children }) {
       showChange(event.amount);
     } else if (event.kind === "bet") {
       const requestId = newRequestId(); // once per event; every retry reuses it
-      const call = () => placeBet(event.amount, event.newRound, requestId);
+      if (event.newRound) roundIdRef.current = newRequestId();
+      const roundId = roundIdRef.current;
+      const call = () => placeBet(event.amount, event.newRound, requestId, roundId).then((res) => { stakedRef.current = roundId; return res; });
       if (event.alreadyDeducted) {
         // The chips already left the shown balance as local moves; they are now held as pending until the server answers. A deal can queue
         // several (#59): each stays held until its own answer, so an earlier answer or a reload never shows a later one as unspent.
@@ -222,7 +255,15 @@ export function PlayerProvider({ children }) {
       setCredits(playerRef.current.credits + event.amount);
       showChange(event.amount, event.seq);
       const requestId = newRequestId();
-      enqueue({ seq: event.seq, optimistic: event.amount, call: () => settleRound(event.amount, requestId) }, report);
+      // The history's summary (#15) is optional and built once, so every retry sends the same body. Nothing here may stop or change the settle.
+      let round;
+      if (event.round) {
+        const { shoeSeq, ...summary } = event.round;
+        round = { ...summary, shoeId: `${shoeKeyRef.current}:${shoeSeq}` };
+      }
+      const roundId = roundIdRef.current;
+      roundIdRef.current = undefined; // over: from here unpaidRef tells whether it is still owed
+      enqueue({ seq: event.seq, optimistic: event.amount, payout: event.amount > 0, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
     }
   }, [enqueue, setCredits, showChange]);
 
@@ -258,8 +299,8 @@ export function PlayerProvider({ children }) {
   }, [creditChange]);
 
   const value = useMemo(
-    () => ({ player, creditChange, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp }),
-    [player, creditChange, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp]
+    () => ({ player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout }),
+    [player, getShoeKey, creditChange, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

@@ -2,41 +2,48 @@ import { useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { usePlayer } from "./usePlayer";
 import { useGameActions } from "./useGame";
+import { useBetting, useStrategies } from "./useStrategies";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
+import LeaveWords from "../components/SettingsControls/LeaveWords";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { leaveGuard } from "../utils/leaveGuard";
 
-// The three moves Home, Settings' Table / Log out buttons and the table's top bar menu share: Home (asks first once cards are out), Settings (`goSettings("rules")`
-// opens that section: /settings#rules) and Log out (asks first). Each first asks Settings to confirm discarding unsaved changes. The asks are
+// The moves Home, Settings' Table / Log out buttons and the table's top bar menu share: Home (asks first once cards are out), Analytics, Settings (`goSettings("rules")`
+// opens that section: /settings#rules; `goStats("strategy")` likewise) and Log out (asks first). Each first asks Settings to confirm discarding unsaved changes. The asks are
 // styled confirms (#87: the safe button first, the danger outline): `confirm` is the dialog to render (null when none is open). //
 export function useNavActions() {
-  const { logout } = usePlayer();
+  const { logout, hasUnpaidPayout } = usePlayer();
   const { getPhase, resetGame } = useGameActions();
   const loc = useLocation();
   const nav = useNavigate();
   const [asking, setAsking] = useState(null);
+  const strategies = useStrategies();
+  const betting = useBetting();
+  const drafts = [strategies.dirty && "strategy", betting.dirty && "betting"].filter(Boolean).join(" and ");
 
   const goHome = () => {
     if (loc.pathname === "/") return;
     const leave = () => { resetGame(); nav("/"); };
     const phase = getPhase();
-    // A bet still in the circle is refunded by the reset; one already dealt is lost.
+    // Nothing is dealt before the deal, and the reset refunds the circle: no need to ask.
     if (phase !== GamePhases.NONE && phase !== GamePhases.PRE_DEAL) {
-      setAsking({ title: "Leave game and return Home?", body: "Any bet in the circle will be lost.", safe: "Keep playing", danger: "Leave", go: leave });
+      setAsking({ title: "Leave game and return Home?", body: () => <LeaveWords />, safe: "Keep playing", danger: "Leave", go: leave });
     } else leave();
   };
 
   const goSettings = (section) => nav(section ? `/settings#${section}` : "/settings");
 
+  const goStats = (section) => nav(section ? `/stats#${section}` : "/stats");
+
   const logOut = () => setAsking({
-    title: "Log out?", body: "Your balance stays on your account.", safe: "Stay logged in", danger: "Log out",
+    title: "Log out?", body: () => <>{hasUnpaidPayout() ? "A payout is still being sent. Logging out now can lose it." : "Your balance stays on your account."}<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
     go: () => { resetGame(); logout(); nav("/"); },
   });
 
   const guarded = (go) => (...args) => (leaveGuard.ask ? leaveGuard.ask(() => go(...args)) : go(...args));
   const confirm = asking && (
-    <ConfirmDialog title={asking.title} body={asking.body} safe={asking.safe} danger={asking.danger}
+    <ConfirmDialog title={asking.title} body={asking.body()} safe={asking.safe} danger={asking.danger}
       onSafe={() => setAsking(null)} onDanger={() => { setAsking(null); asking.go(); }} />
   );
-  return { goHome: guarded(goHome), goSettings: guarded(goSettings), logOut: guarded(logOut), confirm };
+  return { goHome: guarded(goHome), goSettings: guarded(goSettings), goStats: guarded(goStats), logOut: guarded(logOut), confirm };
 }

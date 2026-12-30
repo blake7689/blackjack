@@ -76,6 +76,48 @@ describe("hands", () => {
   });
 });
 
+describe("the results are held before the cards go (#252)", () => {
+  const done = (count) => table(Array.from({ length: count }, () => ({ ...hand(["10", "9"]), status: HandStatus.DONE, payout: 0 })), { phase: GamePhases.POST_ROUND });
+  const next = () => screen.getByRole("button", { name: "Next hand" });
+  const felt = (container) => fireEvent.click(container.querySelector(".stage"));
+  afterEach(() => { vi.useRealTimers(); });
+
+  it("with two or more hands, neither the key, Space nor the felt moves on for 2 s; then all do", () => {
+    vi.useFakeTimers();
+    const { container, gameActions } = renderUI(<GameBoard />, { game: done(2) });
+    act(() => { vi.advanceTimersByTime(1999); });
+    expect(next().getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(next());
+    fireEvent.keyDown(document.body, { key: " " });
+    felt(container);
+    expect(gameActions.continueRound).not.toHaveBeenCalled();
+    act(() => { vi.advanceTimersByTime(1); });
+    expect(next().getAttribute("aria-disabled")).toBeNull();
+    fireEvent.click(next());
+    fireEvent.keyDown(document.body, { key: " " });
+    felt(container);
+    expect(gameActions.continueRound).toHaveBeenCalledTimes(3);
+  });
+
+  it("one hand is not held", () => {
+    const { container, gameActions } = renderUI(<GameBoard />, { game: done(1) });
+    expect(next().getAttribute("aria-disabled")).toBeNull();
+    felt(container);
+    expect(gameActions.continueRound).toHaveBeenCalledTimes(1);
+  });
+
+  it("a click in a row that scrolls never moves on", () => {
+    vi.useFakeTimers();
+    const { container, gameActions } = renderUI(<GameBoard />, { game: done(5) });
+    act(() => { vi.advanceTimersByTime(2000); });
+    fireEvent.click(seatsEl(container));
+    fireEvent.click(screen.getByRole("group", { name: /^Hand 3/ }));
+    expect(gameActions.continueRound).not.toHaveBeenCalled();
+    felt(container);
+    expect(gameActions.continueRound).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("the row scrolls one hand at a time (useSeatsScroll)", () => {
   const five = () => [hand(), hand(), hand(), hand(), hand()];
 
@@ -120,6 +162,24 @@ describe("the row scrolls one hand at a time (useSeatsScroll)", () => {
     expect(seatsEl(container).classList.contains("scroll")).toBe(true);
     const plain = renderUI(<GameBoard />, { game: table(five(), { selectedHandIndex: 1 }) }); // no scrollTo in jsdom
     expect(seatsEl(plain.container).classList.contains("scroll")).toBe(true);
+  });
+
+  it("a mouse wheel moves a scrolling row one hand; a sideways or zoom wheel, or a row that does not scroll, is left to the browser", () => {
+    vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(100);
+    const wheel = (container, init) => {
+      const row = seatsEl(container);
+      row.scrollBy = vi.fn();
+      const passed = fireEvent.wheel(row, init); // false: the page's own scroll was stopped
+      return [passed, row.scrollBy.mock.calls];
+    };
+    const { container } = renderUI(<GameBoard />, { game: table(five()) });
+    expect(wheel(container, { deltaY: 3 })).toEqual([false, [[{ left: 100, behavior: "smooth" }]]]);
+    expect(wheel(container, { deltaY: -120 })).toEqual([false, [[{ left: -100, behavior: "smooth" }]]]);
+    vi.stubGlobal("matchMedia", () => ({ matches: true }));
+    expect(wheel(container, { deltaY: 3 })[1]).toEqual([[{ left: 100, behavior: "auto" }]]);
+    for (const init of [{ deltaX: 9 }, { deltaY: 9, deltaX: 9 }, { deltaY: 9, shiftKey: true }, { deltaY: 9, ctrlKey: true }]) expect(wheel(container, init)).toEqual([true, []]);
+    const two = renderUI(<GameBoard />, { game: table([hand(), hand()]) });
+    expect(wheel(two.container, { deltaY: 3 })).toEqual([true, []]);
   });
 
   it("not up to four hands, which share one centred row", () => {

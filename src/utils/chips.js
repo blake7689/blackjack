@@ -22,6 +22,18 @@ export function visibleChips(chipValues, credits) {
   return [ALLOWED_CHIPS.filter((chip) => chip <= credits).at(-1)];
 }
 
+// The largest amount up to `amount` that `chips` (smallest first, any number of each) can make; 0 = none. The biggest chip first is not always
+// best (30 from 25s and 10s is three 10s), so unless that is exact each chip is also tried once fewer: enough for the allowed chips. //
+export function mostOf(chips, amount) {
+  const chip = chips.at(-1);
+  if (!chip) return 0;
+  const rest = chips.slice(0, -1);
+  const count = Math.floor(amount / chip);
+  const using = (n) => n * chip + mostOf(rest, amount - n * chip);
+  const most = using(count);
+  return count && most <= amount - 1 ? Math.max(most, using(count - 1)) : most;
+}
+
 export const DEFAULT_CHIP = 25; // selected on arrival (DESIGN section 8)
 export const MAX_STACK = 10; // chips drawn in one stack; the exact amount is on its label
 

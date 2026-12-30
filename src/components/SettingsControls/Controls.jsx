@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import TableMenu from "../TopBar/TableMenu";
+import { selectArrows } from "./radioArrows";
 import "./SettingsControls.css";
 
 // The Settings page's building blocks (#84, DESIGN section 5): an accordion section, a row with a radio group, a switch, a slider, and the
@@ -6,6 +8,11 @@ import "./SettingsControls.css";
 // (`HintText`, `aria-describedby`). The words live in ruleCatalog.js. //
 
 const hintId = (key) => `hd-${key}`;
+const noteId = (key) => `nt-${key}`;
+// The hint comes first: HintLayer finds the "i" by it.
+const describedBy = (id, hint, note) => [hint && hintId(id), note && noteId(id)].filter(Boolean).join(" ") || undefined;
+// The visible line under a control saying what the chosen option does (#252).
+const Note = ({ id, text }) => text && <p className="note" id={noteId(id)}>{text}</p>;
 
 export const HintI = ({ id, text }) => text && <span className="hint-i" data-for={id} data-hint={text} aria-hidden="true">i</span>;
 export const HintText = ({ id, text }) => text && <span className="sr-only" id={id}>{text}</span>;
@@ -27,7 +34,7 @@ export function HintLayer({ className, children }) {
     shownFor.current = el;
     const r = el.getBoundingClientRect();
     const half = Math.min(320, window.innerWidth - 16) / 2; // the bubble is at most 320 px wide: keep it on screen
-    const below = r.top < 44; // no room above: show it under the "i"
+    const below = r.top < 64; // no room above for two lines: show it under the "i"
     setTip({ text: el.dataset.hint, below, left: Math.max(8 + half, Math.min(window.innerWidth - 8 - half, r.left + r.width / 2)), top: below ? r.bottom + 6 : r.top - 6 });
   };
 
@@ -55,7 +62,7 @@ export function HintLayer({ className, children }) {
   };
   const onPointerOut = (e) => { if (e.pointerType !== "touch" && e.target.closest(".hint-i")) hide(); };
   const onFocus = (e) => {
-    const id = e.target.getAttribute("aria-describedby");
+    const id = e.target.getAttribute("aria-describedby")?.split(" ")[0];
     const el = id && e.currentTarget.querySelector(`.hint-i[data-for="${id}"]`);
     if (el && e.target.matches(":focus-visible")) show(el); else hide();
   };
@@ -65,6 +72,19 @@ export function HintLayer({ className, children }) {
       {children}
       {tip && <div className={`hint-tip${tip.below ? " below" : ""}`} aria-hidden="true" style={{ left: tip.left, top: tip.top }}>{tip.text}</div>}
     </div>
+  );
+}
+
+// The sticky head of Settings and Analytics: the table's menu (`felt` / `onFelt`: TableMenu), back to the table, the page's name, then whatever
+// the page adds. //
+export function PageHead({ title, onBack, felt, onFelt, children }) {
+  return (
+    <header className="s-head">
+      <TableMenu felt={felt} onFelt={onFelt} />
+      <button type="button" className="back" onClick={onBack}><svg aria-hidden="true" focusable="false"><use href="#i-back" /></svg><span>Table</span></button>
+      <h1 className="s-title">{title}</h1>
+      {children}
+    </header>
   );
 }
 
@@ -92,13 +112,15 @@ export function Group({ title, children }) {
 }
 
 // A row: the setting's name and "i", and a group of controls: a radiogroup of options (`Radio`) unless `role` says otherwise. `className` is the
-// group's ("seg", "felts", "accents", "chip-pick"); `layout` "look" keeps the name and the group on one line at every width, "block" stacks them. //
-export function Row({ id, label, hint, className = "seg", role = "radiogroup", layout, children }) {
+// group's ("seg", "felts", "accents", "chip-pick"); `layout` "look" keeps the name and the group on one line at every width, "block" stacks them.
+// `note` is a line shown under the group and part of its description. //
+export function Row({ id, label, hint, note, className = "seg", role = "radiogroup", layout, children }) {
   return (
     <div className={`rrow${layout ? ` ${layout}` : ""}`}>
       <span className="rl" id={`fl-${id}`}>{label}<HintI id={hintId(id)} text={hint} /></span>
       <HintText id={hintId(id)} text={hint} />
-      <div role={role} aria-labelledby={`fl-${id}`} aria-describedby={hint ? hintId(id) : undefined} className={className}>{children}</div>
+      <div role={role} aria-labelledby={`fl-${id}`} aria-describedby={describedBy(id, hint, note)} className={className} onKeyDown={role === "radiogroup" ? selectArrows : undefined}>{children}</div>
+      <Note id={id} text={note} />
     </div>
   );
 }
@@ -106,32 +128,34 @@ export function Row({ id, label, hint, className = "seg", role = "radiogroup", l
 export const Radio = ({ checked, ...rest }) => <button type="button" role="radio" aria-checked={checked} {...rest} />;
 
 // A real label around a native checkbox with the switch role. A switch that cannot change is `aria-disabled` (still focusable and described). //
-export function Switch({ id, label, sub, hint, checked, disabled, onChange }) {
+export function Switch({ id, label, sub, hint, note, checked, disabled, onChange }) {
   return (
     <div className="swr">
       <label className={`sw${disabled ? " off" : ""}`}>
-        <input type="checkbox" role="switch" checked={checked} aria-disabled={disabled || undefined} aria-describedby={hint ? hintId(id) : undefined}
+        <input type="checkbox" role="switch" checked={checked} aria-disabled={disabled || undefined} aria-describedby={describedBy(id, hint, note)}
           onChange={(e) => !disabled && onChange(e.target.checked)} />
         <span className="tx"><span>{label}<HintI id={hintId(id)} text={hint} /></span>{sub && <small>{sub}</small>}</span>
         <span className="tr" aria-hidden="true" />
       </label>
       <HintText id={hintId(id)} text={hint} />
+      <Note id={id} text={note} />
     </div>
   );
 }
 
 // A range with its label, a live value and, optionally, named stops under the track (`stops`: [[value, name, position out of 1000]], `tail` the
-// last name, `current` the name of the stop that is on). `disabled` greys it out (grey, never the accent). //
-export function Slider({ id, label, hint, min, max, step, value, text, onChange, stops, tail, current, disabled }) {
+// last name, `current` the name of the stop that is on). `disabled` greys it out (grey, never the accent): `aria-disabled`, so it stays focusable and
+// described like a disabled switch, and a change is ignored. //
+export function Slider({ id, label, sub, hint, min, max, step, value, text, onChange, stops, tail, current, disabled }) {
   return (
     <div className={`slider${disabled ? " off" : ""}`}>
       <div className="top-l">
-        <label htmlFor={`in-${id}`}>{label}<HintI id={hintId(id)} text={hint} /></label>
+        <span><label htmlFor={`in-${id}`}>{label}<HintI id={hintId(id)} text={hint} /></label>{sub && <small>{sub}</small>}</span>
         <output htmlFor={`in-${id}`}>{text}</output>
       </div>
       <HintText id={hintId(id)} text={hint} />
-      <input id={`in-${id}`} type="range" min={min} max={max} step={step} value={value} disabled={disabled} aria-describedby={hint ? hintId(id) : undefined}
-        style={{ "--pct": `${((value - min) / (max - min)) * 100}%` }} onChange={(e) => onChange(Number(e.target.value))} />
+      <input id={`in-${id}`} type="range" min={min} max={max} step={step} value={value} aria-valuetext={text} aria-disabled={disabled || undefined} aria-describedby={hint ? hintId(id) : undefined}
+        style={{ "--pct": `${((value - min) / (max - min)) * 100}%` }} onChange={(e) => !disabled && onChange(Number(e.target.value))} />
       {stops && (
         <div className="stops" aria-hidden="true">
           {stops.map(([v, name, at]) => <span key={v} className={`${at === 0 ? "first " : ""}${name === current ? "on" : ""}`} style={{ left: `${at / 10}%` }}>{name}</span>)}

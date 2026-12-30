@@ -64,6 +64,35 @@ afterEach(() => {
   document.documentElement.classList.remove("no-totals");
 });
 
+// Every radio group on the page, the pickers included (#252 round 2): an arrow moves to the next option and picks it; a dimmed one is only moved to.
+describe("Settings: arrow keys in the radio groups", () => {
+  const groups = () => SECTION_NAMES.flatMap((name) => {
+    show(name);
+    return within(document.getElementById(sectionButton(name).getAttribute("aria-controls"))).queryAllByRole("radiogroup").map((group) => [name, group.getAttribute("aria-labelledby")]);
+  });
+  const radiosOf = (id) => [...document.querySelector(`[role="radiogroup"][aria-labelledby="${id}"]`).querySelectorAll('[role="radio"]')];
+
+  it("moves and picks in every one, right and back left", () => {
+    open(withSettings({ strategyHelp: "coach" }));
+    const all = groups();
+    expect(all.length).toBeGreaterThan(10);
+    for (const [section, id] of all) {
+      show(section);
+      let radios = radiosOf(id);
+      const from = Math.max(0, radios.findIndex((r) => r.getAttribute("aria-checked") === "true"));
+      for (const [key, step] of [["ArrowRight", 1], ["ArrowLeft", 0]]) {
+        act(() => (radios[(from + (key === "ArrowLeft" ? 1 : 0)) % radios.length]).focus());
+        fireEvent.keyDown(document.activeElement, { key });
+        radios = radiosOf(id);
+        const to = radios[(from + step) % radios.length];
+        expect(document.activeElement, `${id} ${key}`).toBe(to);
+        expect(to.getAttribute("aria-checked"), `${id} ${key}`).toBe("true");
+      }
+    }
+  }, 20_000); // walks every group on the page: about 2 s alone, over the default 5 s under coverage on a busy machine
+
+});
+
 describe("Settings: the page", () => {
   it("asks a visitor to log in", () => {
     renderUI(<Settings />, { player: { player: null } });
@@ -126,7 +155,23 @@ describe("Settings: the page", () => {
       expect(last().options).toEqual({ block: "start", behavior: "auto" });
     });
 
-    it("a tap on a header (opening or closing) never scrolls the page", () => {
+    it("a tap that leaves the opened section above the page's head scrolls it back; closing one never scrolls (Q3, #238)", () => {
+      open();
+      show("Table rules");
+      document.querySelector(".s-head").getBoundingClientRect = () => ({ bottom: 51 });
+      let top = 50;
+      document.getElementById("sec-play").getBoundingClientRect = () => ({ top });
+      fireEvent.click(sectionButton("Gameplay"));
+      expect(scrolls).toHaveLength(1);
+      expect(last().el.id).toBe("sec-play");
+      expect(last().options).toEqual({ block: "start", behavior: "auto" });
+      fireEvent.click(sectionButton("Gameplay"));
+      top = 51; // just clear of it
+      fireEvent.click(sectionButton("Gameplay"));
+      expect(scrolls).toHaveLength(1);
+    });
+
+    it("a tap on a header (opening or closing) never scrolls the page while the section is on screen", () => {
       open();
       fireEvent.click(sectionButton("Account"));
       expect(expanded()).toEqual(["Account"]);
@@ -372,6 +417,66 @@ describe("Settings: the Table rules section is part of the draft", () => {
   });
 });
 
+describe("Settings: the focus when the save bar goes (Q6, #238)", () => {
+  const change = () => { show("Gameplay"); fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ })); };
+  const press = (button) => { button.focus(); fireEvent.click(button); };
+
+  it("Discard and Save hand it to the open section's header", async () => {
+    openLive();
+    change();
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Gameplay"));
+    change();
+    press(saveButton());
+    await flush();
+    expect(note().textContent).toBe("Saved");
+    expect(document.activeElement).toBe(sectionButton("Gameplay"));
+  });
+
+  it("with every section closed the first header takes it; in Account never a field (a phone would open its keyboard)", () => {
+    open();
+    change();
+    fireEvent.click(sectionButton("Gameplay"));
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Table rules"));
+    show("Account");
+    type("First name", "Ada");
+    press(discardButton());
+    expect(document.activeElement).toBe(sectionButton("Account"));
+  });
+
+  it("'Save and reset' in the new shoe dialog does too", async () => {
+    openLive({ phase: GamePhases.PLAYER_TURN });
+    show("Table rules");
+    fireEvent.click(radio("Deck size", "8"));
+    press(saveButton());
+    press(screen.getByRole("button", { name: "Save and reset" }));
+    await flush();
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(sectionButton("Table rules"));
+  });
+
+  it("a sign-out that ends the draft too has no header to give it to, and nothing breaks", () => {
+    const view = open();
+    change();
+    view.playerCtx.player = null;
+    view.gameState.settings = { ...view.gameState.settings, showCardCount: false }; // what the draft said
+    view.rerender(<Settings />);
+    expect(screen.getByText("Please log in to manage settings.")).toBeTruthy();
+    expect(document.activeElement).toBe(document.body);
+    expect(scrolls).toHaveLength(0);
+  });
+
+  it("undoing the change on its own control leaves the focus there", () => {
+    open();
+    change();
+    const control = screen.getByRole("switch", { name: /^Show the count/ });
+    press(control);
+    expect(bar()).toBeNull();
+    expect(document.activeElement).toBe(control);
+  });
+});
+
 describe("Settings: the Save and Discard bar", () => {
   it("shows only while something is changed, with the count, Discard and Save changes", () => {
     open();
@@ -442,6 +547,15 @@ describe("Settings: the Save and Discard bar", () => {
     await flush();
     expect(note().textContent).toBe("Saved");
     expect(note().className).not.toContain("error");
+  });
+
+  it("a save dropped by a sign-out never says 'Saved' (#238)", async () => {
+    open({}, { actions: { changeSettings: vi.fn().mockResolvedValue(false) } });
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    fireEvent.click(saveButton());
+    await flush();
+    expect(document.querySelector(".s-note")).toBeNull();
   });
 
   it("an unchanged draft saves nothing: Rebet on then off, a preset and back, the same chips", () => {
@@ -517,7 +631,7 @@ describe("Settings: profile fields are part of the draft too", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("the profile PUT runs first, and the settings follow only once it is answered", async () => {
+  it("the settings do not wait for the profile's answer (#238); 'Saved' does", async () => {
     let answer;
     const updatePlayer = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
     const { gameActions } = open({}, { player: { updatePlayer } });
@@ -526,12 +640,27 @@ describe("Settings: profile fields are part of the draft too", () => {
     show("Gameplay");
     fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
     fireEvent.click(saveButton());
+    await flush();
     expect(updatePlayer).toHaveBeenCalledTimes(1);
-    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ showCardCount: false }]]);
+    expect(document.querySelector(".s-note")).toBeNull();
     await act(async () => { answer(); });
     await flush();
-    expect(gameActions.changeSettings).toHaveBeenCalledWith({ showCardCount: false });
-    expect(updatePlayer.mock.invocationCallOrder[0]).toBeLessThan(gameActions.changeSettings.mock.invocationCallOrder[0]);
+    expect(note().textContent).toBe("Saved");
+    expect(gameActions.changeSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["Incorrect password.", "Name taken"])("when the profile is refused (%s) and the settings fail too, the note says both", async (message) => {
+    open({}, { player: { updatePlayer: vi.fn().mockRejectedValue(new Error(message)) }, actions: { changeSettings: vi.fn().mockRejectedValue(new Error("no")) } });
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    show("Account");
+    type("Username", "taken");
+    typePassword();
+    fireEvent.click(saveButton());
+    await flush();
+    expect(note().textContent).toBe("Your profile isn't saved yet. Couldn't save your settings to your account. They apply here until you reload.");
+    expect(screen.getByRole("alert").textContent).toBe(message);
   });
 
   it("a refused profile does not block the settings: they save, the profile stays dirty with its error, and Account opens", async () => {
@@ -629,8 +758,15 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     expect(screen.queryByRole("dialog")).toBeNull(); // not at the click: at Save
     fireEvent.click(saveButton());
     const dialog = screen.getByRole("dialog", { name: "Start a new shoe?" });
-    expect(dialog.textContent).toMatch(/The hand in play ends and any bets on it are lost/);
+    expect(dialog.textContent).toMatch(/This hand ends and any bets on it are lost/);
     expect(gameActions.changeSettings).not.toHaveBeenCalled();
+  });
+
+  it("on a settled round says nothing is lost", () => {
+    open({ phase: GamePhases.POST_ROUND });
+    changeDeck();
+    fireEvent.click(saveButton());
+    expect(screen.getByRole("dialog").textContent).toContain("New table rules start with a fresh shoe. This round is already settled.");
   });
 
   it("Cancel saves nothing and keeps the draft; the safe button comes first and has the focus", () => {
@@ -668,7 +804,7 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 8 }]]);
   });
 
-  it("is shown before the profile PUT: nothing is sent while it is open, and the profile goes first once confirmed", async () => {
+  it("is shown before the profile PUT: nothing is sent while it is open, and both go once confirmed", async () => {
     const updatePlayer = vi.fn().mockResolvedValue(true);
     const { gameActions } = open({ phase: GamePhases.PLAYER_TURN }, { player: { updatePlayer } });
     show("Account");
@@ -681,8 +817,7 @@ describe("Settings: saving a table rule mid-round asks 'Start a new shoe?'", () 
     fireEvent.click(screen.getByRole("button", { name: "Save and reset" }));
     await flush();
     expect(updatePlayer).toHaveBeenCalledTimes(1);
-    expect(gameActions.changeSettings).toHaveBeenCalledWith({ deckCount: 8 });
-    expect(updatePlayer.mock.invocationCallOrder[0]).toBeLessThan(gameActions.changeSettings.mock.invocationCallOrder[0]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 8 }]]);
   });
 
   it("Include cut card counts as a table rule that resets the shoe", () => {
@@ -873,17 +1008,17 @@ describe("Settings: the unsaved-changes guard", () => {
 });
 
 describe("Settings: Gameplay", () => {
-  it("has Game speed, Rebet automatically, Show hand totals and Show the count, with their subtitles", () => {
+  it("has Game speed, Rebet automatically, Show hand totals and Show the count, the last two with no subtitle that only repeats the hint", () => {
     open();
     show("Gameplay");
     expect(screen.getByRole("slider", { name: "Game speed" })).toBeTruthy();
     expect(screen.getByRole("switch", { name: /^Rebet automatically/ }).checked).toBe(false);
     const totals = screen.getByRole("switch", { name: /^Show hand totals/ });
     expect(totals.checked).toBe(true);
-    expect(totals.closest("label").textContent).toContain("Yours and the dealer's");
+    expect(totals.closest("label").querySelector("small")).toBeNull();
     const count = screen.getByRole("switch", { name: /^Show the count/ });
     expect(count.checked).toBe(true);
-    expect(count.closest("label").textContent).toContain("Running and true count");
+    expect(count.closest("label").querySelector("small")).toBeNull();
     expect(screen.queryByRole("switch", { name: /^Auto deal/ })).toBeNull();
   });
 
@@ -934,7 +1069,7 @@ describe("Settings: Gameplay", () => {
     expect(screen.queryByRole("switch", { name: /^Auto deal/ })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: /^Rebet automatically/ }));
     expect(screen.getByRole("switch", { name: /^Auto deal/ }).checked).toBe(false);
-    expect(screen.getByRole("switch", { name: /^Auto deal/ }).closest("label").textContent).toContain("Needs Rebet");
+    expect(screen.getByRole("switch", { name: /^Auto deal/ }).closest("label").textContent).toContain("Needs Rebet automatically");
     expect(screen.queryByRole("slider", { name: "Auto deal delay" })).toBeNull();
     fireEvent.click(screen.getByRole("switch", { name: /^Auto deal/ }));
     expect(screen.getByRole("slider", { name: "Auto deal delay" })).toBeTruthy();
@@ -1547,25 +1682,24 @@ describe("Settings: Sound & haptics (#86)", () => {
   const soundSwitch = () => screen.getByRole("switch", { name: /^Sound/ });
   const hapticsSwitch = () => screen.getByRole("switch", { name: /^Vibration/ });
 
-  it("the header sums it up in both states: Sound and Vibration off, then Sound on with its volume and Vibration on", () => {
+  // Sound is "coming soon" (#252): the switch and the volume are off and cannot be changed; Vibration works.
+  const summary = () => sectionButton("Sound & haptics").textContent;
+
+  it("the header says Sound off whatever is saved, and Vibration on or off", () => {
     open();
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound off · vibration off");
+    expect(summary()).toBe("Sound & hapticsSound off · vibration off");
     cleanup();
     open(withSettings({ soundOn: true, soundVolume: 80, hapticsOn: true }));
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 80% · vibration on");
-    cleanup();
-    open(withSettings({ soundOn: true, soundVolume: 0, hapticsOn: false }));
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 0% · vibration off"); // a volume of 0 is shown, not hidden
+    expect(summary()).toBe("Sound & hapticsSound off · vibration on");
   });
 
-  it("the summary follows the draft", () => {
+  it("the summary follows the draft's Vibration", () => {
     open();
     show("Sound & haptics");
-    fireEvent.click(soundSwitch());
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 50% · vibration off");
-    fireEvent.change(volume(), { target: { value: "75" } });
     fireEvent.click(hapticsSwitch());
-    expect(sectionButton("Sound & haptics").textContent).toContain("Sound on 75% · vibration on");
+    expect(summary()).toContain("Sound off · vibration on");
+    fireEvent.click(hapticsSwitch());
+    expect(summary()).toContain("Sound off · vibration off");
   });
 
   it("holds Sound, Volume and Vibration, all off by default, with the volume at 50%", () => {
@@ -1578,34 +1712,51 @@ describe("Settings: Sound & haptics (#86)", () => {
     expect(screen.getByText("50%").tagName).toBe("OUTPUT");
   });
 
-  it("Volume is disabled and greyed while Sound is off, and works once Sound is on (and greys again when it is turned off)", () => {
-    open();
+  it("Sound says Coming soon and cannot be switched on, not even with a saved true: aria-disabled, still focusable, and nothing to save", () => {
+    const { gameActions } = open(withSettings({ soundOn: true }));
     show("Sound & haptics");
-    expect(volume().disabled).toBe(true);
-    expect(volume().closest(".slider").classList.contains("off")).toBe(true);
+    expect(soundSwitch().checked).toBe(false);
+    expect(soundSwitch().getAttribute("aria-disabled")).toBe("true");
+    expect(soundSwitch().disabled).toBe(false); // focusable, so the description is reachable
+    expect(soundSwitch().closest("label").className).toBe("sw off");
+    expect(within(soundSwitch().closest("label")).getByText("Coming soon").tagName).toBe("SMALL");
+    soundSwitch().focus();
+    expect(document.activeElement).toBe(soundSwitch());
     fireEvent.click(soundSwitch());
-    expect(volume().disabled).toBe(false);
-    expect(volume().closest(".slider").classList.contains("off")).toBe(false);
-    fireEvent.change(volume(), { target: { value: "20" } });
-    expect(volume().value).toBe("20");
-    expect(screen.getByText("20%")).toBeTruthy();
-    fireEvent.click(soundSwitch());
-    expect(volume().disabled).toBe(true);
-    expect(volume().value).toBe("20"); // kept, only greyed
+    expect(soundSwitch().checked).toBe(false);
+    expect(bar()).toBeNull();
+    expect(gameActions.changeSettings).not.toHaveBeenCalled();
   });
 
-  it("Vibration does not depend on Sound", () => {
+  it("Volume is greyed and cannot be changed: aria-disabled, still focusable, the saved level kept on show", () => {
+    const { gameActions } = open(withSettings({ soundOn: true, soundVolume: 80 }));
+    show("Sound & haptics");
+    expect(volume().getAttribute("aria-disabled")).toBe("true");
+    expect(volume().disabled).toBe(false);
+    expect(volume().closest(".slider").classList.contains("off")).toBe(true);
+    expect(volume().closest(".slider").querySelector(".top-l small").textContent).toBe("Coming soon");
+    volume().focus();
+    expect(document.activeElement).toBe(volume());
+    fireEvent.change(volume(), { target: { value: "20" } });
+    expect(volume().value).toBe("80");
+    expect(screen.getByText("80%").tagName).toBe("OUTPUT");
+    expect(bar()).toBeNull();
+    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+  });
+
+  it("Vibration works while Sound is coming soon", () => {
     open();
     show("Sound & haptics");
+    expect(hapticsSwitch().getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(hapticsSwitch());
     expect(hapticsSwitch().checked).toBe(true);
-    expect(volume().disabled).toBe(true);
+    expect(volume().getAttribute("aria-disabled")).toBe("true");
   });
 
   it("each control has its label, its hint as the accessible description, and an aria-hidden 'i'", () => {
     open();
     show("Sound & haptics");
-    for (const [control, id, hint] of [[soundSwitch(), "soundOn", "Table sounds"], [volume(), "soundVolume", "Sound level"], [hapticsSwitch(), "hapticsOn", "Buzz on key moments"]]) {
+    for (const [control, id, hint] of [[soundSwitch(), "soundOn", "Table sounds are coming soon"], [volume(), "soundVolume", "Table sounds are coming soon"], [hapticsSwitch(), "hapticsOn", "Buzz when a round is won or lost"]]) {
       expect(control.getAttribute("aria-describedby")).toBe(`hd-${id}`);
       expect(document.getElementById(`hd-${id}`).textContent).toBe(hint);
       const mark = document.querySelector(`.hint-i[data-for="hd-${id}"]`);
@@ -1614,43 +1765,41 @@ describe("Settings: Sound & haptics (#86)", () => {
     }
   });
 
-  it("a header shows its dot, spoken as 'unsaved changes', for a sound change only; Discard clears it and the controls", () => {
+  it("a header shows its dot, spoken as 'unsaved changes', for a vibration change only; Discard clears it and the controls", () => {
     open();
     show("Sound & haptics");
-    fireEvent.click(soundSwitch());
+    fireEvent.click(hapticsSwitch());
     expect(screen.getByRole("button", { name: /^Sound & haptics, unsaved changes/ })).toBeTruthy();
     for (const name of ["Table rules", "Gameplay", "Chips", "Appearance", "Account"]) expect(sectionButton(name).textContent, name).not.toMatch(/unsaved/);
     expect(document.querySelectorAll(".sec-dot")).toHaveLength(1);
     fireEvent.click(discardButton());
     expect(document.querySelectorAll(".sec-dot")).toHaveLength(0);
-    expect(soundSwitch().checked).toBe(false);
+    expect(hapticsSwitch().checked).toBe(false);
   });
 
-  it("Save sends only the sound keys that changed, in one changeSettings, and the controls keep the saved values", async () => {
+  it("Save sends only the vibration key, in one changeSettings, also after trying Sound and Volume", async () => {
     const { gameActions } = openLive();
     show("Sound & haptics");
     fireEvent.click(soundSwitch());
     fireEvent.change(volume(), { target: { value: "70" } });
+    fireEvent.click(hapticsSwitch());
+    expect(countText()).toBe("1 unsaved change");
     fireEvent.click(saveButton());
     await flush();
-    expect(gameActions.changeSettings.mock.calls).toEqual([[{ soundOn: true, soundVolume: 70 }]]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ hapticsOn: true }]]);
     expect(note().textContent).toBe("Saved");
-    expect(soundSwitch().checked).toBe(true);
-    expect(volume().value).toBe("70");
+    expect(hapticsSwitch().checked).toBe(true);
+    expect([soundSwitch().checked, volume().value]).toEqual([false, "50"]);
+  });
+
+  it("a vibration change is a display setting: saved mid-round it never asks 'Start a new shoe?'", async () => {
+    const { gameActions } = openLive({ phase: GamePhases.PLAYER_TURN });
+    show("Sound & haptics");
     fireEvent.click(hapticsSwitch());
     fireEvent.click(saveButton());
     await flush();
-    expect(gameActions.changeSettings.mock.calls[1]).toEqual([{ hapticsOn: true }]);
-  });
-
-  it("a sound change is a display setting: saved mid-round it never asks 'Start a new shoe?'", async () => {
-    const { gameActions } = openLive({ phase: GamePhases.PLAYER_TURN });
-    show("Sound & haptics");
-    fireEvent.click(soundSwitch());
-    fireEvent.click(saveButton());
-    await flush();
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(gameActions.changeSettings.mock.calls).toEqual([[{ soundOn: true }]]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ hapticsOn: true }]]);
   });
 });
 
@@ -1663,7 +1812,9 @@ describe("Settings: hints", () => {
     const found = controls().filter((c) => c.getAttribute("aria-describedby")?.startsWith("hd-"));
     expect(found.length).toBeGreaterThan(0);
     for (const control of found) {
-      const id = control.getAttribute("aria-describedby");
+      // the "i" text comes first; a note (#252) may follow it and must be on the page
+      const [id, ...notes] = control.getAttribute("aria-describedby").split(" ");
+      for (const noteId of notes) expect(document.getElementById(noteId)?.textContent.length ?? 0, noteId).toBeGreaterThan(3);
       const text = document.getElementById(id).textContent;
       expect(text.length).toBeGreaterThan(3);
       expect(document.querySelector(`.hint-i[data-for="${id}"]`).dataset.hint).toBe(text);
@@ -1680,9 +1831,86 @@ describe("Settings: hints", () => {
     const mark = document.querySelector('.hint-i[data-for="hd-showTotals"]');
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ left: 100, width: 18, top: 300, bottom: 318, right: 118, height: 18 });
     fireEvent.click(mark);
-    expect(document.querySelector(".hint-tip").textContent).toBe("Hand totals on the table");
+    expect(document.querySelector(".hint-tip").textContent).toBe("Your and the dealer's hand totals");
     expect(screen.getByRole("switch", { name: /^Show hand totals/ }).checked).toBe(true);
     expect(bar()).toBeNull();
+  });
+});
+
+// #252: the chosen option of Table messages has a line under it (the strategy settings: strategyHelp.test.jsx).
+describe("Settings: what the chosen option does", () => {
+  it.each([
+    ["All", "Every message, as it happens"],
+    ["Hints", "Prompts after a few idle seconds, plus results and notices"],
+    ["Celebrations only", "Only results and notices"],
+  ])("under Table messages, %s reads '%s', and describes the group after the 'i' text", (option, words) => {
+    open();
+    show("Gameplay");
+    fireEvent.click(radio("Table messages", option));
+    const group = screen.getByRole("radiogroup", { name: "Table messages" });
+    expect(described(group)).toEqual(["What the message line on the table shows", words]);
+    const line = document.getElementById("nt-tableMessages");
+    expect([line.tagName, line.className, line.textContent]).toEqual(["P", "note", words]);
+    expect(line.closest(".sr-only")).toBeNull(); // on the page for everyone
+  });
+
+});
+
+// #252: the way from Settings to the three parts of /stats; unsaved changes ask first.
+describe("Settings: the links to Analytics, Strategy and the Simulator", () => {
+  const links = () => within(screen.getByRole("navigation", { name: "Analytics, Strategy and Simulator" })).getAllByRole("link");
+  const link = (name) => screen.getByRole("link", { name });
+
+  it("has the three, each pointing at its section", () => {
+    open();
+    expect(links().map((l) => [l.textContent, l.getAttribute("href")])).toEqual([["Analytics", "/stats#overview"], ["Strategy", "/stats#strategy"], ["Simulator", "/stats#simulator"]]);
+  });
+
+  it.each([["Analytics", "/stats#overview"], ["Strategy", "/stats#strategy"], ["Simulator", "/stats#simulator"]])("%s goes to %s at once when nothing is changed", (name, path) => {
+    open();
+    fireEvent.click(link(name));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(location()).toBe(path);
+  });
+
+  it.each([["Analytics", "/stats#overview"], ["Strategy", "/stats#strategy"], ["Simulator", "/stats#simulator"]])("%s asks 'Discard your changes?' first: Keep editing stays, Discard and leave goes to %s", (name, path) => {
+    const { gameActions } = open();
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    fireEvent.click(link(name));
+    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
+    expect(location()).toBe("/settings");
+    fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(location()).toBe("/settings");
+    expect(countText()).toBe("1 unsaved change");
+    fireEvent.click(link(name));
+    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(location()).toBe(path);
+    expect(gameActions.changeSettings).not.toHaveBeenCalled();
+  });
+
+  // A modified or middle click is the browser's (a new tab or window): the page neither prevents it, moves, nor asks.
+  it.each(["Analytics", "Strategy", "Simulator"])("%s behaves as a normal link on a Ctrl, Cmd, Shift, Alt or middle click, dirty or not", (name) => {
+    open();
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    let prevented;
+    const watch = (e) => { prevented = e.defaultPrevented; e.preventDefault(); }; // after React's handlers; stops jsdom trying to navigate
+    const types = ["click", "auxclick"];
+    for (const type of types) document.addEventListener(type, watch);
+    const clicks = [["click", { ctrlKey: true }], ["click", { metaKey: true }], ["click", { shiftKey: true }], ["click", { altKey: true }], ["auxclick", { button: 1 }]];
+    for (const [type, how] of clicks) {
+      prevented = undefined;
+      fireEvent(link(name), new MouseEvent(type, { bubbles: true, cancelable: true, ...how }));
+      expect(prevented, JSON.stringify(how)).toBe(false);
+      expect(screen.queryByRole("dialog"), JSON.stringify(how)).toBeNull();
+      expect(location()).toBe("/settings");
+    }
+    for (const type of types) document.removeEventListener(type, watch);
+    expect(countText()).toBe("1 unsaved change");
+    fireEvent.click(link(name)); // a plain click still asks
+    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
   });
 });
 
@@ -1777,3 +2005,4 @@ describe("Settings: a save while the saved settings have not loaded (#196)", () 
     expect(note().className).toContain("error");
   });
 });
+

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { screen, fireEvent, act, within } from "@testing-library/react";
 import { renderUI, testPlayer } from "./testUtils";
+import { NO_ANSWER } from "../utils/api";
 import "../components/RulesSheet/RulesSheet"; // loads the lazy sheet (#169) now: a cold first import can outlast findByRole's 1 s on a busy run (#224)
 import Home from "../pages/Home";
 import Game from "../pages/Game";
@@ -29,14 +30,20 @@ describe("Home", () => {
       expect(screen.getByText("Please log in to start playing.")).toBeTruthy();
       expect(screen.getByRole("link", { name: "Log in" }).getAttribute("href")).toBe("/login");
       expect(screen.getByRole("link", { name: "Create an account" }).getAttribute("href")).toBe("/signup");
-      expect(screen.getByRole("button", { name: "Rules" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Table rules" })).toBeTruthy();
       expect(screen.queryByRole("link", { name: "Play" })).toBeNull();
       expect(screen.queryByText(/Signed in as/)).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("says why the player was signed out: a 401 at the table ends here (#238)", () => {
+      renderUI(<Home />, { player: { player: null, notice: "You were signed out." } });
+      expect(screen.getByRole("alert").textContent).toBe("You were signed out.");
     });
 
     it("Rules opens the Table rules sheet without a Change rules link, and Close puts focus back on Rules", async () => {
       visitor();
-      const rules = screen.getByRole("button", { name: "Rules" });
+      const rules = screen.getByRole("button", { name: "Table rules" });
       rules.focus();
       fireEvent.click(rules);
       const sheet = await screen.findByRole("dialog", { name: "Table rules" });
@@ -51,7 +58,7 @@ describe("Home", () => {
     it("has Play, Rules, Settings and 'Signed in as ... Log out'", () => {
       renderUI(<Home />);
       expect(screen.getByRole("link", { name: "Play" }).getAttribute("href")).toBe("/game");
-      expect(screen.getByRole("button", { name: "Rules" })).toBeTruthy();
+      expect(screen.getByRole("button", { name: "Table rules" })).toBeTruthy();
       expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
       expect(screen.getByText(/Signed in as tester/)).toBeTruthy();
       expect(screen.getByRole("button", { name: "Log out" })).toBeTruthy();
@@ -68,7 +75,7 @@ describe("Home", () => {
 
     it("Rules opens the sheet with a Change rules link to Settings", async () => {
       renderUI(<Home />);
-      fireEvent.click(screen.getByRole("button", { name: "Rules" }));
+      fireEvent.click(screen.getByRole("button", { name: "Table rules" }));
       expect(within(await screen.findByRole("dialog", { name: "Table rules" })).getByRole("link", { name: "Change rules" }).getAttribute("href")).toBe("/settings#rules");
     });
 
@@ -202,7 +209,7 @@ describe("Log in (/login)", () => {
     const alert = vi.spyOn(window, "alert").mockImplementation(() => {});
     const shown = [];
     const login = vi.fn()
-      .mockRejectedValueOnce(new Error("Failed to fetch"))
+      .mockRejectedValueOnce(new Error(NO_ANSWER)) // api.js words it, for every page (#238)
       .mockRejectedValueOnce(new Error("Invalid username/email or password."))
       .mockRejectedValueOnce(new Error(""));
     renderUI(<Login />, { path: "/login", player: { player: null, login } });
@@ -438,6 +445,12 @@ describe("App", () => {
     view.unmount();
     renderUI(<App />, { path: "/signup", player: { player: null } });
     expect(screen.getByRole("heading", { level: 1, name: "Create an account" })).toBeTruthy();
+  });
+
+  it("sends an unknown address Home instead of a blank page", () => {
+    renderUI(<App />, { path: "/nothing/here" });
+    expect(location()).toBe("/");
+    expect(screen.getByRole("heading", { level: 1, name: "Blakejack" })).toBeTruthy();
   });
 
   it("swapping /login for /signup shows a fresh form, not the typed login", () => {

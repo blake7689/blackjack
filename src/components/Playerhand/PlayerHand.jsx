@@ -7,7 +7,7 @@ import { useLanded } from "../../hooks/useLanded";
 import { useSmoothRow } from "../../hooks/useSmoothRow";
 import { reducedMotion, reserve } from "../../utils/cardAnimation";
 import { PAYOUT_MS, chipsToSpot, payoutFx, payoutKind, stackBack, stackToSide } from "../../utils/chipFlight";
-import { handLabel } from "../../utils/handDisplay";
+import { handLabel, handName } from "../../utils/handDisplay";
 import { cents } from "../../utils/blackjackLogic";
 import { money } from "../../utils/money";
 import { tagOf } from "../../utils/verdict";
@@ -23,15 +23,19 @@ const SEAT_GAP = 90; // ms between one seat's chips setting off and the next
 function useArrival(amount, fromNothing, launch) {
   const [shown, setShown] = useState(fromNothing ? 0 : amount);
   const was = useRef(fromNothing ? 0 : amount);
+  const lands = useRef(0); // when the chips in the air land
   useLayoutEffect(() => {
     const before = was.current;
     was.current = amount;
     if (amount !== before) {
       const ms = launch(amount - before);
-      if (ms > 0) {
-        const timer = setTimeout(() => setShown(amount), ms);
-        return () => clearTimeout(timer);
-      }
+      lands.current = ms > 0 ? performance.now() + ms : 0;
+    }
+    // A re-run (StrictMode, on a seat that mounts with its rebet) goes on waiting for the flight it already set off.
+    const wait = lands.current - performance.now();
+    if (wait > 0) {
+      const timer = setTimeout(() => setShown(amount), wait);
+      return () => clearTimeout(timer);
     }
     setShown(amount);
     // `launch` reads the DOM at the moment of the change; the amount alone says when.
@@ -48,9 +52,9 @@ function useArrival(amount, fromNothing, launch) {
 // Motion (#83): chips glide in from the rack (or the dock) and a stack that comes off the table glides back; at the results the stacks lift into moving
 // copies that are paid or swept (payoutFx), after the verdict has been on show for a moment, reserving the board's time so the next step waits.
 // `multi`: several hands, so each carries its own result tag under its circle (one hand has the verdict line instead).
-// Several spots (#59): `spotNo` (1-based, 0 with one spot) starts the hand's accessible name; `first` (the spot's first dealt hand) shows it above the cards.
+// Several spots (#59): `spotNo` (1-based, 0 with one spot) starts the hand's accessible name; it is never shown (#252).
 // `pressed`: before the deal with several circles, whether this one is selected (undefined = a plain button). A tap calls `onBet(chip, index)`. //
-function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chip = null, canBet = false, onBet, multi = false, spotNo = 0, first = false, pressed }) {
+function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chip = null, canBet = false, onBet, multi = false, spotNo = 0, pressed }) {
   const { enabled } = useContext(FlightContext);
   const seatRef = useRef(null);
   const rowRef = useRef(null);
@@ -66,7 +70,7 @@ function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chi
   // hand (baseStake 0: its whole stake was an added one) have no such split: one stack of the whole bet, its exact amount on the label.
   const dbl = hand.isDouble && hand.baseStake > 0 && hand.bet === hand.baseStake * 2 ? hand.baseStake : 0;
   const ins = hand.insurance > 0 ? hand.insurance : 0;
-  const handName = spotNo ? `Spot ${spotNo}, hand ${index + 1}` : `Hand ${index + 1}`;
+  const name = handName(index, spotNo);
   const spotName = betting ? `Bet spot ${index + 1}, ${money(hand.bet)}${canBet && chip ? `. Adds a ${money(chip)} chip` : ""}` : `Bet ${money(hand.bet)}`;
 
   // Chips arriving and leaving. The flights are state-driven: whoever changed the bet (a tap, a key, Rebet, 2x, the automatic rebet, a double, insurance) gets the
@@ -119,8 +123,7 @@ function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chi
 
   return (
     <div ref={seatRef} className={`seat${active ? " active" : ""}${empty ? " nocards" : ""}${dbl || ins ? " sides" : ""}${paid ? " paid" : ""}`}>
-      <div className="hand player-hand" role="group" aria-label={empty ? `${handName}: no cards` : handLabel(handName, hand.cards, hand.hiddenCards.length, shown, shown.totals, { showTotals, natural })}>
-        {spotNo > 0 && first && !empty && <span className="spot-name" aria-hidden="true">Spot {spotNo}</span>}
+      <div className="hand player-hand" role="group" aria-label={empty ? `${name}: no cards` : handLabel(name, hand.cards, hand.hiddenCards.length, shown, shown.totals, { showTotals, natural })}>
         <div className="fan-row cards" ref={rowRef}>
           {/* One list, so a double's card keeps its element from face down to face up (no second flight).
               Face down: the hidden card itself (and its id) never reaches the DOM. */}

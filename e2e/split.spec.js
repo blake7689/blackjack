@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login, VEGAS, placeBet } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, VEGAS, placeBet, settleBody } from './fixtures';
 
 // Split deal (#133). Seed 262 (mulberry32), found by the same script as seed 183 and the offers seeds (see smoke.spec.js: 4 router keys, the settings-load shoe,
 // then the game-start shoe, Vegas 6 decks), keeping a round with a pair, a 7 up (no peek, no offers) and the next two cards different and not finishing a hand:
@@ -23,18 +23,18 @@ test('split, one at a time: the second hand holds one card until the first is fi
   const hands = page.getByRole('group', { name: /^Hand \d/ });
   await expect(hands).toHaveCount(2);
   await expect(page.getByRole('img', { name: 'king of hearts' })).toBeVisible(); // the first hand's card
-  await expect(page.getByRole('button', { name: 'Stay' })).toBeEnabled({ timeout: 15_000 }); // the first hand to play (dimmed while its card flies)
+  await expect(page.getByRole('button', { name: 'Stand' })).toBeEnabled({ timeout: 15_000 }); // the first hand to play (dimmed while its card flies)
   await expect(hands.nth(0).locator('.fly-card')).toHaveCount(2);
   await expect(hands.nth(1).locator('.fly-card')).toHaveCount(1); // only the card that moved
   await expect(page.getByRole('img', { name: '8 of spades' })).toHaveCount(0); // the second hand's card is still in the shoe: it must not be on the page
   expect(await page.content()).not.toContain('8 of spades');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'two split hands must not scroll the board sideways').toBe(true); // matters at phone size
 
-  await page.getByRole('button', { name: 'Stay' }).click();
+  await page.getByRole('button', { name: 'Stand' }).click();
   await expect(page.getByRole('img', { name: '8 of spades' })).toBeVisible(); // dealt to the second hand as play reaches it
   await expect(hands.nth(1).locator('.fly-card')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Stay' })).toBeEnabled({ timeout: 15_000 }); // the second hand is now in play
-  await page.getByRole('button', { name: 'Stay' }).click();
+  await expect(page.getByRole('button', { name: 'Stand' })).toBeEnabled({ timeout: 15_000 }); // the second hand is now in play
+  await page.getByRole('button', { name: 'Stand' }).click();
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('img', { name: 'king of spades' })).toBeVisible(); // the dealer played: 17 beats 14 and 12
   await expect(page.getByText('LOSE', { exact: true })).toHaveCount(3); // two hands: the verdict and a tag under each circle (#83)
@@ -42,10 +42,10 @@ test('split, one at a time: the second hand holds one card until the first is fi
 
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toEqual([
-    { amount: 10, newRound: true, requestId: expect.any(String) },
-    { amount: 10, newRound: false, requestId: expect.any(String) }, // the split stake, taken at the split
+    { amount: 10, newRound: true, requestId: expect.any(String), roundId: expect.any(String) },
+    { amount: 10, newRound: false, requestId: expect.any(String), roundId: expect.any(String) }, // the split stake, taken at the split
   ]);
-  expect(api.settles).toEqual([{ payout: 0, requestId: expect.any(String) }]);
+  expect(api.settles).toEqual([settleBody(0)]);
 });
 
 test('split, both at once: the second hand has its card straight away (#133)', async ({ page }) => {
@@ -53,10 +53,10 @@ test('split, both at once: the second hand has its card straight away (#133)', a
   await expect(page.getByRole('group', { name: /^Hand \d/ })).toHaveCount(2);
   await expect(page.getByRole('img', { name: 'king of hearts' })).toBeVisible();
   await expect(page.getByRole('img', { name: '8 of spades' })).toBeVisible(); // no waiting
-  await expect(page.getByRole('button', { name: 'Stay' })).toBeEnabled({ timeout: 15_000 });
+  await expect(page.getByRole('button', { name: 'Stand' })).toBeEnabled({ timeout: 15_000 });
   await expect(page.getByRole('group', { name: /^Hand \d/ }).nth(1).locator('.fly-card')).toHaveCount(2);
-  await page.getByRole('button', { name: 'Stay' }).click();
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click();
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toHaveLength(2);
@@ -64,9 +64,9 @@ test('split, both at once: the second hand has its card straight away (#133)', a
 
 // Multi-split deal (#193): no card already on the table may jump while the hands are split, resplit and then given their second cards.
 // Seed 1807 with ONE deck (so every card is unique), found by script like seed 183 (4 router keys, the settings-load shoe, then the game-start shoe), keeping a
-// round with a 3 of clubs up (no offers, no peek), no hand reaching 21 (it would finish by itself), where "Split whenever allowed, else Stay" gives the actions below (ten-value cards pair with each other):
+// round with a 3 of clubs up (no offers, no peek), no hand reaching 21 (it would finish by itself), where "Split whenever allowed, else Stand" gives the actions below (ten-value cards pair with each other):
 // two splits of the first hand in a row, then splits of a LATER hand with a finished hand to its left. The player is dealt the jack of clubs + queen of spades.
-// P = Split, S = Stay; every action but the last deals exactly one card. If the app's use of Math.random changes, the card assertions fail first.
+// P = Split, S = Stand; every action but the last deals exactly one card. If the app's use of Math.random changes, the card assertions fail first.
 const SIX = [['jack of clubs', '7 of spades'], ['queen of clubs', '9 of clubs'], ['king of clubs', '9 of diamonds'], ['king of hearts', '4 of spades'], ['king of spades', '9 of spades'], ['queen of spades', '5 of spades']];
 const FOUR = [['jack of clubs', '7 of spades'], ['queen of clubs', 'king of clubs'], ['king of spades', '9 of clubs'], ['queen of spades', 'king of hearts']];
 const MULTI_SPLIT = [
@@ -147,7 +147,7 @@ function findJumps({ frames, starts, flights }, actions) {
       const was = prev?.cards[key];
       const moved = was ? Math.hypot(now.x - was.x, now.y - was.y) : 0;
       if (moved > FAR && !now.glides && !was.glides) jumps.push(`${at(f.step)}: ${key} moved ${Math.round(moved)} px at once, with no glide`);
-      // 3. A Stay splits nothing: while the next hand is dealt its card, no card leaves its place in its own seat (the hand only re-centres, a few px),
+      // 3. A Stand splits nothing: while the next hand is dealt its card, no card leaves its place in its own seat (the hand only re-centres, a few px),
       // however the row scrolls.
       const rest = actions[f.step] === 'S' && now.rx !== undefined ? home.get(key) : undefined;
       if (rest && Math.hypot(now.rx - rest.rx, now.ry - rest.ry) > now.w / 2) jumps.push(`${at(f.step)}: ${key} strayed more than half a card from its place in its seat`);
@@ -185,7 +185,7 @@ for (const size of MULTI_SPLIT) {
       // Nothing in the air, and every glide over (one still running is finished by the next measurement, which would read as a jump).
       const still = () => page.waitForFunction(() => !document.querySelector('.board.busy') && !document.querySelector('.flight-layer .fly-copy')
         && !document.getAnimations().some((a) => a.playState === 'running' && a.effect?.target?.closest('.fan-slot')));
-      const key = (action) => page.getByRole('button', { name: action === 'P' ? 'Split' : 'Stay' });
+      const key = (action) => page.getByRole('button', { name: action === 'P' ? 'Split' : 'Stand' });
       await expect(key(size.actions[0])).toBeEnabled({ timeout: 15_000 });
       await still();
       await page.evaluate(recordFrames);

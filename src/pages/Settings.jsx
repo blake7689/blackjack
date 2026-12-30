@@ -1,12 +1,15 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
 import { useNavActions } from "../hooks/useNavActions";
+import LeaveWords from "../components/SettingsControls/LeaveWords";
 import { useTheme } from "../hooks/useTheme";
+import { useSections } from "../hooks/useSections";
+import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
-import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, CURRENCIES, resetsTable } from "../utils/ruleCatalog";
+import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, CURRENCIES, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { rulePresetOf } from "../utils/rulePresets";
 import { houseEdge, formatEdge } from "../utils/houseEdge";
 import { SPEED_STOPS, posToMs, msToPos, speedName, speedText } from "../utils/gameSpeed";
@@ -19,12 +22,12 @@ import { money, symbolOf } from "../utils/money";
 import { Chip } from "../components/Chip/Chip";
 import RulesSection from "../components/RulesSection/RulesSection";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
-import { HintLayer, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
+import { HintLayer, PageHead, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
 import "./pages.css";
 
 // Settings (#84): one page, no tabs. Every section is an accordion card (closed on arrival, one open at a time; a deep link such as
 // /settings#rules opens its section). Every setting and profile field is a draft in `edits`, the rules included; a sticky bar shows the
-// change count and Save / Discard. Save sends only the keys that changed, the profile first (its failure never blocks the settings), and
+// change count and Save / Discard. Save sends only the keys that changed, the settings without waiting for the profile (a late answer must not change the table, #238), and
 // a changed RESET_SETTINGS key asks "Start a new shoe?" first during a round. A dirty draft asks "Discard your changes?" before leaving.
 // Changing the username or email, and deleting the profile, need the current password (BlackJackAPI#71). It is never part of the draft.
 
@@ -38,7 +41,8 @@ const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
 const FAILED_SAVE = "Couldn't save your settings to your account. They apply here until you reload.";
-const UNLOADED_SAVE = "Your saved settings haven't loaded, so this wasn't saved. It applies here until they load."; // the retry will replace it (#196)
+const STATS_LINKS = [["overview", "Analytics"], ["strategy", "Strategy"], ["simulator", "Simulator"]];
+const hintOf = (choices, value) => choices.find((c) => c.value === value).hint;
 
 // The section a key belongs to: every key that is not listed is a table rule (or a House variation).
 const sectionOf = (key) => (PROFILE.includes(key) ? "account" : key === "chipValues" ? "chips" : LOOK_KEYS.includes(key) ? "look" : SOUND_KEYS.includes(key) ? "sound" : PLAY_KEYS.includes(key) ? "play" : "rules");
@@ -90,21 +94,10 @@ export default function Settings() {
   const { player, notice: signInNotice, updatePlayer, changePassword, changingPassword, deletePlayer } = usePlayer();
   const { settings, phase, settingsUnloaded } = useGameState();
   const { changeSettings, resetGame } = useGameActions();
-  const { logOut, confirm } = useNavActions();
+  const { goStats, logOut, confirm } = useNavActions();
   const nav = useNavigate();
-  const { hash } = useLocation();
   const [edits, setEdits] = useState({}); // only unsaved edits, so settings that load after the page opens (#36) still show
-  const [open, setOpen] = useState(() => (SECTIONS.includes(hash.slice(1)) ? hash.slice(1) : null));
-  // A deep link or a #section change while here, and a Save that sends the player back to Account, scroll that section to the top of the page (the mockup's deep link does;
-  // here the page is the scroll container, L1-22). A tap on a header does not. Always at once: a smooth scroll runs on for ~300 ms and the hint bubble hides on any scroll
-  // (HintLayer, L1-38). `toScroll` waits until the section is open: the body must be there, or the page is too short to scroll that far.
-  const toScroll = useRef(null);
-  useEffect(() => { if (SECTIONS.includes(hash.slice(1))) { toScroll.current = hash.slice(1); setOpen(hash.slice(1)); } }, [hash]);
-  useEffect(() => {
-    if (!toScroll.current || toScroll.current !== open) return;
-    document.getElementById(`sec-${open}`)?.scrollIntoView({ block: "start", behavior: "auto" });
-    toScroll.current = null;
-  });
+  const { open, toggle: toggleSection, reveal } = useSections(SECTIONS); // a Save that sends the player back to Account reveals it
   const [asking, setAsking] = useState(null); // the confirm on screen: { kind: "leave" | "reset" | "delete", go? }
   const [notice, setNotice] = useState(null); // one status line for the page's results
   const [profileError, setProfileError] = useState("");
@@ -114,7 +107,7 @@ export default function Settings() {
   const [identityPassword, setIdentityPassword] = useState("");
   const [needPassword, setNeedPassword] = useState(false); // Save was pressed without it
   const passwordField = useRef(null);
-  const toFocus = useRef(false); // like toScroll: the field can be focused only once Account is open
+  const toFocus = useRef(false); // like the reveal: the field can be focused only once Account is open
   useEffect(() => {
     if (!toFocus.current || open !== "account") return;
     // Centred by hand: focus() counts a field under the fixed save bar as visible and leaves it there (a phone).
@@ -138,6 +131,18 @@ export default function Settings() {
   const canSave = count > invalid.length; // only invalid profile fields left: nothing to save
   const midRound = phase !== GamePhases.NONE && phase !== GamePhases.PRE_DEAL;
 
+  // The save bar goes with the button just pressed and the focus would fall to the page: the open section's header takes it (never a field: a phone would open its
+  // keyboard). Only a keyboard's focus moves the page there (Q6, #238).
+  const hadBar = useRef(false);
+  useEffect(() => {
+    if (hadBar.current && count === 0 && document.activeElement === document.body) {
+      const header = document.getElementById(`sec-${open ?? SECTIONS[0]}-h`);
+      header?.focus({ preventScroll: true });
+      if (header?.matches(":focus-visible")) header.scrollIntoView({ block: "nearest" });
+    }
+    hadBar.current = count > 0;
+  });
+
   // The appearance previews as it is picked; leaving puts the saved look back.
   useTheme(draft);
   const saved = useRef(settings);
@@ -154,12 +159,11 @@ export default function Settings() {
     return () => { leaveGuard.ask = null; window.removeEventListener("beforeunload", warn); };
   }, [dirty]);
 
-  if (!player) return <div className="page-bg"><div className="page-message">{signInNotice && <p className="alert" role="alert">{signInNotice}</p>}<p>Please log in to manage settings.</p><p className="signed"><Link to="/login">Log in</Link> · <Link to="/">Home</Link></p></div></div>; // no header any more: a visitor still needs a way out
+  if (!player) return <SignedOut notice={signInNotice} to="manage settings" />;
 
   const edit = (patch) => { setNotice(null); setEdits((e) => ({ ...e, ...patch })); };
   const editProfile = (name) => (e) => { setProfileError(""); edit({ [name]: e.target.value }); };
   const discard = () => { setNotice(null); setProfileError(""); setEdits({}); };
-  const toggleSection = (id) => () => setOpen((o) => (o === id ? null : id));
   // What was saved stops being an edit (an edit made while it saved stays).
   const forget = (sent) => setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k, v]) => !(k in sent) || v !== sent[k])));
   const pick = (keys) => Object.fromEntries(keys.map((k) => [k, draft[k]]));
@@ -173,6 +177,11 @@ export default function Settings() {
     setProfileError(""); // a refusal from the last try must not outlive a good save
     const problems = [];
     let failed = false;
+    // The settings apply here at once; the promise is the save to the account, awaited below. After the profile's answer they could reset a hand dealt meanwhile (#238).
+    const sent = pick(settingsChanged);
+    const request = settingsChanged.length ? changeSettings(sent) : null;
+    request?.catch(() => {}); // its failure is told below
+    forget(sent);
     if (profileChanged.length) {
       const password = identityPassword;
       // Without the password the username and email wait, like invalid fields: the rest still saves, with the old ones.
@@ -197,15 +206,13 @@ export default function Settings() {
       if (failed || missing || invalid.length) {
         problems.push("Your profile isn't saved yet.");
         toFocus.current = missing || wrong;
-        toScroll.current = "account";
-        setOpen("account");
+        reveal("account");
       }
     }
-    if (settingsChanged.length) {
-      const sent = pick(settingsChanged);
-      const request = changeSettings(sent); // applies here at once; the promise is the save to the account
-      forget(sent);
-      try { await request; } catch { problems.push(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE); }
+    if (request) {
+      try {
+        if (await request === false) return setSaving(false); // signed out meanwhile, as above
+      } catch { problems.push(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE); }
     }
     setNotice(problems.length ? { text: problems.join(" "), error: true } : { text: "Saved" });
     setSaving(false);
@@ -240,7 +247,7 @@ export default function Settings() {
     play: `${speedName(draft.playTimeout)} speed · totals ${on(draft.showTotals)} · count ${on(draft.showCardCount)}${draft.autoDeal ? " · auto deal" : ""}`,
     chips: `${chosenChips.length} of ${ALLOWED_CHIPS.length} chips`,
     look: `${FELTS.find(([k]) => k === draft.feltTheme)[1]} felt · ${ACCENTS.find(([k]) => k === draft.accent)[1]} · ${MODES.find(([k]) => k === draft.mode)[1]} · ${symbolOf(draft.currency)}`,
-    sound: `Sound ${on(draft.soundOn)}${draft.soundOn ? ` ${draft.soundVolume}%` : ""} · vibration ${on(draft.hapticsOn)}`,
+    sound: `Sound off · vibration ${on(draft.hapticsOn)}`,
     account: `${draft.firstName} ${draft.lastName}`.trim() || "No name",
   };
   const titles = { rules: RULES_TITLE, play: "Gameplay", chips: "Chips", look: "Appearance", sound: "Sound & haptics", account: "Account" };
@@ -249,15 +256,23 @@ export default function Settings() {
     <Section id={id} title={titles[id]} summary={summary[id]} dirty={dirtyIn.has(id)} open={open === id} onToggle={toggleSection(id)}>{children}</Section>
   );
   const text = (key) => APP_SETTINGS[key];
+  // through goStats, not the link itself: unsaved changes ask first
+  const statsLink = (id, name, className = "s-link") => (
+    <Link key={id} className={className} to={`/stats#${id}`} onClick={(e) => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return; // a modified click is the browser's: a new tab or window leaves this draft where it is
+      e.preventDefault();
+      goStats(id);
+    }}>
+      {name}<svg aria-hidden="true" focusable="false"><use href="#i-chevron" /></svg>
+    </Link>
+  );
   const flag = (key) => <Switch id={key} label={text(key).label} sub={text(key).sub} hint={text(key).hint} checked={draft[key]} onChange={(v) => edit({ [key]: v })} />;
 
   return (
     <HintLayer className="settings-screen">
-      <header className="s-head">
-        <button type="button" className="back" onClick={back}><svg aria-hidden="true" focusable="false"><use href="#i-back" /></svg><span>Table</span></button>
-        <h1 className="s-title">Settings</h1>
+      <PageHead title="Settings" onBack={back} felt={draft.feltTheme} onFelt={(feltTheme) => edit({ feltTheme })}>
         {notice && <div role="status" className={`s-note${notice.error ? " error" : ""}`}>{notice.text}</div>}
-      </header>
+      </PageHead>
       <div className="s-body">
         {section("rules", <RulesSection settings={draft} onApply={edit} />)}
 
@@ -277,9 +292,10 @@ export default function Settings() {
             <Slider id="autoDealDelay" label={text("autoDealDelay").label} hint={text("autoDealDelay").hint} min={SETTING_RANGES.autoDealDelay[0]} max={SETTING_RANGES.autoDealDelay[1]}
               step={500} value={draft.autoDealDelay} text={`${(draft.autoDealDelay / 1000).toFixed(1)} s`} onChange={(v) => edit({ autoDealDelay: v })} />
           )}
-          <Row id="tableMessages" label={text("tableMessages").label} hint={text("tableMessages").hint}>
+          <Row id="tableMessages" label={text("tableMessages").label} hint={text("tableMessages").hint} note={hintOf(TABLE_MESSAGES, draft.tableMessages)}>
             {TABLE_MESSAGES.map(({ value, label, hint }) => <Radio key={value} checked={draft.tableMessages === value} data-pick-messages={value} title={hint} onClick={() => edit({ tableMessages: value })}><span>{label}</span></Radio>)}
           </Row>
+          {statsLink("strategy", "Strategy settings", "s-link in-sec")}
           <div className="pc-only">{flag("showKeyHints")}</div>
         </>)}
 
@@ -322,9 +338,10 @@ export default function Settings() {
         </>)}
 
         {section("sound", <>
-          {flag("soundOn")}
-          <Slider id="soundVolume" label={text("soundVolume").label} hint={text("soundVolume").hint} min={SETTING_RANGES.soundVolume[0]} max={SETTING_RANGES.soundVolume[1]}
-            step={5} value={draft.soundVolume} text={`${draft.soundVolume}%`} disabled={!draft.soundOn} onChange={(v) => edit({ soundVolume: v })} />
+          {/* sound is coming soon (#252): both controls are off and cannot be changed; Vibration works */}
+          <Switch id="soundOn" label={text("soundOn").label} sub={text("soundOn").sub} hint={text("soundOn").hint} checked={false} disabled />
+          <Slider id="soundVolume" label={text("soundVolume").label} sub={text("soundVolume").sub} hint={text("soundVolume").hint} min={SETTING_RANGES.soundVolume[0]} max={SETTING_RANGES.soundVolume[1]}
+            step={5} value={draft.soundVolume} text={`${draft.soundVolume}%`} disabled />
           {flag("hapticsOn")}
         </>)}
 
@@ -373,6 +390,10 @@ export default function Settings() {
           </div>
         </>)}
 
+        <nav className="s-links" aria-label="Analytics, Strategy and Simulator">
+          {STATS_LINKS.map(([id, name]) => statsLink(id, name))}
+        </nav>
+
         <div className="danger-zone">
           <div className="row">
             <span className="rl"><b>Your profile</b><small>Balance and history, for good.</small></span>
@@ -395,7 +416,7 @@ export default function Settings() {
           onSafe={() => setAsking(null)} onDanger={() => { discard(); setAsking(null); asking.go(); }} />
       )}
       {asking?.kind === "reset" && (
-        <ConfirmDialog title="Start a new shoe?" body="New table rules start with a fresh shoe. The hand in play ends and any bets on it are lost." safe="Cancel" danger="Save and reset"
+        <ConfirmDialog title="Start a new shoe?" body={<>New table rules start with a fresh shoe. <LeaveWords /></>} safe="Cancel" danger="Save and reset"
           onSafe={() => setAsking(null)} onDanger={save} />
       )}
       {asking?.kind === "delete" && <DeleteDialog onKeep={() => setAsking(null)} onDelete={remove} />}

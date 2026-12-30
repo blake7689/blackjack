@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login, submitLogin, openTable, placeBet, VEGAS } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, submitLogin, openTable, placeBet, sampleRounds, VEGAS } from './fixtures';
 import { expectNoSeriousA11y, expectScreenContrastInEveryLook } from './a11y';
 
 // Automated accessibility scans (#120): axe on each screen; serious and critical violations fail (see e2e/a11y.js).
@@ -65,7 +65,7 @@ test('the Table rules sheet has no serious accessibility violations, over the ta
 
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Home' }).click();
-  await page.getByRole('button', { name: 'Rules' }).click();
+  await page.getByRole('button', { name: 'Table rules' }).click();
   await expect(sheet).toBeVisible();
   await expectNoSeriousA11y(page, 'rules sheet, over Home');
 });
@@ -92,13 +92,13 @@ test('game board mid-round has no serious accessibility violations (#120)', asyn
 
 test('game board at the results has no serious accessibility violations, and announces them (#85)', async ({ page }) => {
   await stubApi(page);
-  await seedRandom(page, 183); // the smoke test's deal: Hit makes 19, Stay, the dealer draws to 19 (a push)
+  await seedRandom(page, 183); // the smoke test's deal: Hit makes 19, Stand, the dealer draws to 19 (a push)
   await openTable(page);
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.board.busy')).toHaveCount(0);
   await expect(page.locator('.msg .verdict')).toBeVisible();
@@ -134,7 +134,7 @@ test('the top bar, its menu and the dock keys are at least 44 px, in every face 
   await offers.getByRole('button', { name: 'No thanks' }).click();
   await expect(page.getByRole('button', { name: 'Hit', exact: true })).toBeEnabled({ timeout: 15_000 });
   await small('your move');
-  await page.getByRole('button', { name: 'Stay', exact: true }).click();
+  await page.getByRole('button', { name: 'Stand', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await small('results');
 });
@@ -170,11 +170,14 @@ test.describe('settings', () => {
     });
   }
 
-  test('Settings with Sound & haptics open and Sound on (Volume enabled) has no serious accessibility violations (#86)', async ({ page }) => {
+  // Sound is "coming soon" (#252), so Volume can no longer be enabled: the scan has Vibration on and the save bar over the dimmed controls.
+  test('Settings with Sound & haptics open, Sound coming soon and Vibration on has no serious accessibility violations (#86, #252)', async ({ page }) => {
     await page.getByRole('button', { name: /^Sound & haptics/ }).click();
-    await page.locator('label.sw', { hasText: 'Sound' }).click(); // the checkbox sits under its track: tap the row
-    await expect(page.getByRole('slider', { name: 'Volume' })).toBeEnabled();
-    await expectNoSeriousA11y(page, 'settings, Sound & haptics open, Sound on');
+    await page.locator('label.sw', { hasText: 'Vibration' }).click(); // the checkbox sits under its track: tap the row
+    await expect(page.getByRole('switch', { name: /^Vibration/ })).toBeChecked();
+    await expect(page.getByText('Coming soon', { exact: true })).toHaveCount(2); // under Sound and under Volume
+    await expect(page.getByRole('slider', { name: 'Volume' })).toHaveAttribute('aria-disabled', 'true');
+    await expectNoSeriousA11y(page, 'settings, Sound & haptics open, coming soon');
   });
 
   test('Settings with unsaved changes and the save bar has no serious accessibility violations (#84)', async ({ page }) => {
@@ -199,6 +202,128 @@ test.describe('settings', () => {
     await expectNoSeriousA11y(page, 'settings, discard dialog');
   });
 });
+
+// Analytics (#15): every section with data, the chart tooltips and table views, in both modes and every felt; then its other states.
+const openAnalytics = async (page) => {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Analytics' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+};
+const statsSection = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
+const everyFelt = async (page, label) => {
+  for (const felt of ['green', 'blue', 'red']) {
+    await page.locator('html').evaluate((el, to) => { el.dataset.felt = to; }, felt);
+    await expectNoSeriousA11y(page, `${label}, ${felt}`);
+  }
+};
+
+for (const mode of ['dark', 'light']) {
+  test(`Analytics, its sections, tooltips and tables, has no serious accessibility violations in every felt, ${mode} (#15)`, async ({ page }) => {
+    test.slow(); // a dozen scans
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode }, rounds: sampleRounds(8) });
+    await login(page);
+    await openAnalytics(page);
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    await expectNoSeriousA11y(page, 'analytics, closed');
+
+    await statsSection(page, 'Overview').click();
+    const line = page.getByRole('slider', { name: 'Net by day' });
+    await line.focus();
+    await expect(page.locator('.ln-plot .viz-tip')).toBeVisible();
+    await expectNoSeriousA11y(page, 'analytics overview, line tooltip');
+    await page.locator('.bars li').first().focus();
+    await expect(page.locator('.bars li').first().locator('.viz-tip')).toBeVisible();
+    for (const summary of await page.locator('.viz-table summary').all()) await summary.click();
+    await expect(page.getByRole('region', { name: 'Net by day, as a table' })).toBeVisible();
+    await everyFelt(page, `analytics overview, tables open, ${mode}`);
+
+    await statsSection(page, 'History').click();
+    await page.locator('.rnd-h').nth(1).click();
+    await page.locator('.rnd-h').nth(2).click(); // a refused hand
+    await expect(page.locator('.tag.refused').first()).toBeVisible();
+    await everyFelt(page, `analytics history, rounds open, ${mode}`);
+
+    await statsSection(page, 'Strategy').click();
+    await page.getByRole('slider', { name: 'Accuracy by day' }).focus();
+    await page.locator('.viz-table summary').click();
+    await expect(page.locator('.misses li').first()).toBeVisible();
+    await everyFelt(page, `analytics strategy, ${mode}`);
+  });
+
+  test(`Analytics, empty, failed and signed out, has no serious accessibility violations, ${mode} (#15)`, async ({ page }) => {
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode }, roundsFailures: 1 });
+    await login(page);
+    await openAnalytics(page);
+    await statsSection(page, 'History').click();
+    await expect(page.getByRole('alert')).toHaveText("Couldn't load your stats.");
+    await expectNoSeriousA11y(page, 'analytics, error');
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect(page.getByText('Play a few rounds to see your stats')).toBeVisible();
+    await expectNoSeriousA11y(page, 'analytics, empty');
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await expect(page.getByText('Please log in to see your stats.')).toBeVisible();
+    await expectNoSeriousA11y(page, 'analytics, signed out');
+  });
+}
+
+// The simulator (#3): results beside basic strategy, a saved run open, an input error, a run under way and the delete dialog.
+for (const mode of ['dark', 'light']) {
+  test(`the simulator, its results and saved runs, has no serious accessibility violations in every felt, ${mode} (#3)`, async ({ page }) => {
+    test.slow();
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode }, rounds: sampleRounds(8) });
+    await login(page);
+    await openAnalytics(page);
+    await statsSection(page, 'Simulator').click();
+    await expect(page.getByText('No saved runs yet')).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
+    const run = page.getByRole('button', { name: 'Run', exact: true });
+    await page.getByLabel('Strategy', { exact: true }).selectOption('basic-dev');
+    await run.click();
+    await expect(page.locator('.sim-play')).toBeVisible();
+    await page.getByRole('button', { name: 'Save run' }).click();
+    await page.getByRole('button', { name: /^Open / }).click();
+    await expect(page.locator('.run-open .figs')).toBeVisible();
+    await everyFelt(page, `simulator, results and saved runs, ${mode}`);
+
+    await page.getByLabel('Seed').fill('');
+    await run.click();
+    await page.getByRole('button', { name: /^Rename / }).click();
+    await page.getByLabel('New name').fill('');
+    await expectNoSeriousA11y(page, `simulator, input error and empty rename, ${mode}`);
+
+    await page.getByLabel('Seed').fill('1');
+    await page.evaluate(() => { Worker.prototype.postMessage = () => {}; }); // held where it starts
+    await run.click();
+    await expect(page.locator('#sim-progress')).toBeVisible();
+    await expectNoSeriousA11y(page, `simulator, running, ${mode}`);
+    await page.getByRole('button', { name: 'Cancel rename' }).click();
+    await page.getByRole('button', { name: /^Delete / }).click();
+    await expect(page.getByRole('dialog', { name: 'Delete run?' })).toBeVisible();
+    await everyFelt(page, `simulator, delete dialog, ${mode}`);
+  });
+}
+
+// The strategy editor (#3): the list, the open editor with a changed cell, the ramp and both field errors, and the cell picker.
+for (const mode of ['dark', 'light']) {
+  test(`the strategy editor and its cell picker have no serious accessibility violations in every felt, ${mode} (#3)`, async ({ page }) => {
+    test.slow();
+    const mine = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'Mine', chart: 'H'.repeat(340), deviations: false, betRamp: '25:1,1,2,4,8' };
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, mode, strategyId: mine.id }, strategies: [mine] });
+    await login(page);
+    await openAnalytics(page);
+    await statsSection(page, 'Strategy').click();
+    await page.getByRole('button', { name: 'Edit Mine' }).click();
+    await expect(page.locator('.cc[data-differs]').first()).toBeVisible();
+    await everyFelt(page, `strategy editor, ${mode}`);
+    await page.getByLabel('Name', { exact: true }).fill('');
+    await page.getByLabel('Unit', { exact: true }).fill('0');
+    await expectNoSeriousA11y(page, `strategy editor with errors, ${mode}`);
+    await page.locator('[data-cell="h5v2"]').click();
+    await expect(page.getByRole('dialog', { name: 'Hard 5 vs 2' })).toBeVisible();
+    await everyFelt(page, `cell picker, ${mode}`);
+  });
+}
 
 // Re-auth for account changes (BlackJackAPI#71): the new Settings field and the Delete profile dialog, each with its errors showing, in both modes.
 for (const mode of ['dark', 'light']) {

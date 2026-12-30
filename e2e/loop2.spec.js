@@ -34,7 +34,7 @@ for (const messages of ['hints', 'results']) {
     await placeBet(page);
     await key(page, 'Deal').click();
     await key(page, 'Hit').click({ timeout: 15_000 });
-    await key(page, 'Stay').click({ timeout: 15_000 });
+    await key(page, 'Stand').click({ timeout: 15_000 });
     await expect(page.locator('.msg .verdict')).toBeVisible({ timeout: 30_000 }); // every result shows
     await expect(key(page, 'Next hand')).toBeVisible();
     const seen = await lines(page);
@@ -80,7 +80,7 @@ test('a GBP account sees pounds on every amount, and chips named for them (L2-2)
   await placeBetPounds(page);
   await key(page, 'Deal').click();
   await key(page, 'Hit').click({ timeout: 15_000 });
-  await key(page, 'Stay').click({ timeout: 15_000 });
+  await key(page, 'Stand').click({ timeout: 15_000 });
   await expect(key(page, 'Next hand')).toBeVisible({ timeout: 30_000 });
   const text = await page.locator('.board').innerText();
   expect(text).toContain('£');
@@ -177,7 +177,7 @@ test('auto deal: Deal and Next hand show a bar that fills over the real wait, an
   await placeBet(page, 10);
   await key(page, 'Deal').click();
   await key(page, 'Hit').click({ timeout: 15_000 });
-  await key(page, 'Stay').click({ timeout: 15_000 });
+  await key(page, 'Stand').click({ timeout: 15_000 });
   const deal = key(page, 'Deal').locator('.bar i');
   await expect(deal).toHaveCount(1, { timeout: 30_000 }); // the rebet is on the table and a deal is armed
   const progress = () => deal.evaluate((el) => { const a = el.getAnimations()[0]; return a.currentTime / a.effect.getTiming().duration; });
@@ -185,7 +185,7 @@ test('auto deal: Deal and Next hand show a bar that fills over the real wait, an
   await expect.poll(progress).toBeGreaterThan(first); // it is filling
   const bars = await page.evaluate(() => window.__bars);
   expect(bars.find((b) => b.label === 'Deal')?.ms, 'the Deal bar is the whole 8 s wait').toBeGreaterThanOrEqual(8000);
-  expect(bars.find((b) => b.label.startsWith('Next hand'))?.ms, 'Next hand had a bar for its own, shorter wait').toBeGreaterThan(0);
+  expect(bars.find((b) => b.label.startsWith('Next hand'))?.ms, 'Next hand had a bar for its own wait, the auto deal delay too (#252)').toBe(8000);
   await expect(key(page, 'Deal')).toHaveAccessibleName('Deal');
   await key(page, 'Pause auto deal').click(); // paused: no bar
   await expect(deal).toHaveCount(0);
@@ -200,11 +200,11 @@ test('reduced motion: the countdown bar is not shown, and the Pause key still sa
   await placeBet(page, 10);
   await key(page, 'Deal').click();
   await key(page, 'Hit').click({ timeout: 15_000 });
-  await key(page, 'Stay').click({ timeout: 15_000 });
+  await key(page, 'Stand').click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: /^Bet spot 1, .10/ })).toBeVisible({ timeout: 30_000 });
   await expect(key(page, 'Pause auto deal')).toBeVisible();
   const bar = key(page, 'Deal').locator('.bar');
-  await expect(bar).toHaveCount(1);
+  await expect(bar).toHaveCount(1, { timeout: 20_000 }); // the cards stay the auto deal delay first (#252)
   await expect(bar).toHaveCSS('display', 'none');
 });
 
@@ -218,22 +218,32 @@ test('Home has no felt hero: the wordmark, the actions and room (L2-5)', async (
   const viewport = page.viewportSize();
   expect(Math.abs(wordmark.x + wordmark.width / 2 - viewport.width / 2), 'centred').toBeLessThan(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
-  for (const name of ['Log in', 'Create an account', 'Rules']) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  for (const name of ['Log in', 'Create an account', 'Table rules']) await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
 });
 
-test('Settings: the "i" mark is 14 px with a 44 px tap area, and the explainer under the preset is Blake\'s wording (L2-6, L2-7)', async ({ page }) => {
+test('Settings: the "i" mark is 12 px with a 44 px tap area, and the explainer under the preset is Blake\'s wording (L2-6, L2-7)', async ({ page }) => {
   await stubApi(page);
   await login(page);
   await page.getByRole('button', { name: 'Settings', exact: true }).click();
   await page.getByRole('button', { name: /^Gameplay/ }).click();
   const mark = page.locator('.hint-i:visible').first();
   const box = await mark.boundingBox();
-  expect([box.width, box.height]).toEqual([14, 14]);
+  expect([box.width, box.height]).toEqual([12, 12]);
   const area = await mark.evaluate((el) => { const s = getComputedStyle(el, '::before'); return [parseFloat(s.width), parseFloat(s.height)]; });
   expect(area).toEqual([44, 44]);
   expect(await mark.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12); // the glyph stays readable
   await page.getByRole('button', { name: /^Table rules/ }).click();
-  await expect(page.getByText('House edge is an estimated house edge over the player who uses basic strategy and declines insurance. Figure is approximate. A plus sign means a worse deal for you, as the house would gain advantage. Insurance, House variations and Advanced options are not counted.', { exact: true })).toBeVisible();
+  await expect(page.getByText('House edge is an estimate for a player who uses basic strategy and declines insurance. A plus sign is worse for you. Insurance, House variations and Advanced options are not counted.', { exact: true })).toBeVisible();
+});
+
+// #252: Auto currency goes by the device's time zone before its language (the other specs run in UTC, a zone that says nothing).
+test.describe('a device in London, set to US English', () => {
+  test.use({ timezoneId: 'Europe/London', locale: 'en-US' });
+  test('shows pounds on Auto (#252)', async ({ page }) => {
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, currency: 'auto' } });
+    await login(page);
+    await expect(page.locator('#bal')).toHaveText('£1,000');
+  });
 });
 
 // L2-8: the dealer's hand and the first seat sit closer on a wide screen, the print and message block still centred between them; phones and tablets are as they were.
@@ -277,7 +287,7 @@ test('a phone keeps its layout: the table pads its top and bottom as before (L2-
 // Declines any offer and stays on every hand until the results show (the second round of a seed is not known).
 const playOut = (page) => expect.poll(async () => {
   if (await key(page, 'Next hand').isVisible()) return 'done';
-  for (const button of [page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks' }), key(page, 'Stay')]) {
+  for (const button of [page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks' }), key(page, 'Stand')]) {
     if (!(await button.isVisible())) continue;
     // a key can vanish between the check and the read (the play face gives way to the results), so nothing here waits for it: a short timeout and a catch
     const dimmed = await button.getAttribute('aria-disabled', { timeout: 1000 }).catch(() => 'true');
@@ -388,7 +398,8 @@ test('a reload asks "Leave site?" while a hand is in play, and not between round
   expect(await asks(), 'dealing').toBe(true);
   await key(page, 'Hit').click({ timeout: 15_000 });
   expect(await asks(), 'on the turn').toBe(true);
-  await key(page, 'Stay').click({ timeout: 15_000 });
+  await key(page, 'Stand').click({ timeout: 15_000 });
   await expect(key(page, 'Next hand')).toBeVisible({ timeout: 30_000 });
-  expect(await asks(), 'settled: between rounds').toBe(false);
+  // polled: React drops the listener in an effect, which can run just after the key shows
+  await expect.poll(asks, { message: 'settled: between rounds' }).toBe(false);
 });

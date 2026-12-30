@@ -1,5 +1,5 @@
 import { Suspense } from "react";
-import { Routes, Route } from "react-router-dom";
+import { Routes, Route, Navigate } from "react-router-dom";
 import { lazyReload } from "./utils/lazyReload";
 import Sprite from "./components/Sprite/Sprite";
 import { ErrorScreen, LoadingScreen } from "./components/PageScreens/PageScreens";
@@ -10,6 +10,7 @@ import { usePlayer } from "./hooks/usePlayer";
 import "./App.css";
 
 const Settings = lazyReload(() => import("./pages/Settings")); // #169: the biggest page, off the first-paint chunk
+const Stats = lazyReload(() => import("./pages/Stats/Stats"));
 
 export default function App() {
   const { restoring, restoreFailed, retryRestore, skipRestore } = usePlayer();
@@ -24,8 +25,10 @@ export default function App() {
             <Route path="/" element={<Home />} />
             <Route path="/game" element={<Game />} />
             <Route path="/settings" element={<Suspense fallback={<LoadingScreen />}><Settings /></Suspense>} />
+            <Route path="/stats" element={<Suspense fallback={<LoadingScreen />}><Stats /></Suspense>} />
             <Route path="/login" element={<Login key="login" />} />
             <Route path="/signup" element={<Login key="signup" signup />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </>
       )}

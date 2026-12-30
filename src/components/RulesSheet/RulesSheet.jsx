@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { usePlayer } from "../../hooks/usePlayer";
 import { houseEdge, formatEdge } from "../../utils/houseEdge";
-import { focusTarget } from "../../utils/opener";
+import { focusTarget, giveFocusBack } from "../../utils/opener";
 import { rulePresetOf } from "../../utils/rulePresets";
 import { RULES_TITLE, sheetGroups } from "../../utils/ruleCatalog";
 import "../SettingsControls/Dialog.css";
@@ -30,7 +30,7 @@ export default function RulesSheet({ settings, onClose }) {
       if (document.activeElement === (e.shiftKey ? first : last)) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
     };
     document.addEventListener("keydown", onKeyDown);
-    return () => { document.removeEventListener("keydown", onKeyDown); previous?.focus?.(); };
+    return () => { document.removeEventListener("keydown", onKeyDown); giveFocusBack(previous); };
   }, []);
 
   return createPortal(
@@ -51,7 +51,7 @@ export default function RulesSheet({ settings, onClose }) {
               <ul>{items.map((text) => <li key={text}>{text}</li>)}</ul>
             </div>
           ))}
-          {player && <div className="sheet-act"><Link className="btn primary" to="/settings#rules">Change rules</Link></div>}
+          {player && <div className="sheet-act"><Link className="btn primary" to="/settings#rules" onClick={onClose}>Change rules</Link></div>}
         </div>
       </div>
     </div>,

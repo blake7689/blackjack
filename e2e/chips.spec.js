@@ -33,7 +33,7 @@ test('a tap selects a chip, a tap on the circle bets it: nothing is bet until th
 
   await key(page, 'Deal').click();
   await expect.poll(() => api.bets.length).toBe(1);
-  expect(api.bets).toEqual([{ amount: 30, newRound: true, requestId: expect.stringMatching(V4) }]);
+  expect(api.bets).toEqual([{ amount: 30, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) }]);
 });
 
 test('a double tap (a double click) on a chip selects it and bets it once', async ({ page }) => {
@@ -92,7 +92,7 @@ test('2x never bets more than the balance', async ({ page }) => {
   await expect(balance(page)).toHaveText('$50');
 });
 
-// Seed 183 (see smoke.spec.js): a $10 round that Hit and Stay settle with a push.
+// Seed 183 (see smoke.spec.js): a $10 round that Hit and Stand settle with a push.
 test('Rebet puts the last round\'s bet back, only once and only with an empty circle', async ({ page }) => {
   const api = await stubApi(page);
   await seedRandom(page, 183);
@@ -102,7 +102,7 @@ test('Rebet puts the last round\'s bet back, only once and only with an empty ci
   await key(page, 'Deal').click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Next hand' }).click({ timeout: 30_000 });
   await expect(page.getByText('Place your bets', { exact: true })).toBeVisible();
   await expect.poll(() => api.settles.length).toBe(1);
@@ -228,9 +228,9 @@ test('Undo takes the armed auto deal back, and the round is not dealt (#88)', as
   await placeBet(page, 10);
   await key(page, 'Deal').click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: /^Bet spot 1, \$10/ })).toBeVisible({ timeout: 30_000 }); // the rebet is on the table, a deal armed
-  await expect(key(page, 'Deal').locator('.bar')).toHaveCount(1); // the countdown bar (L2-4): a deal is armed
+  await expect(key(page, 'Deal').locator('.bar')).toHaveCount(1, { timeout: 20_000 }); // the countdown bar (L2-4): a deal is armed, once the cards have had the auto deal delay too (#252)
   await expect(key(page, 'Deal')).not.toContainText('auto');
   await key(page, 'Undo').click();
   await expect(page.getByRole('button', { name: /^Bet spot 1, \$0/ })).toBeVisible();
@@ -282,7 +282,7 @@ test('at the results the circle says BET once the chips have gone, and the rack 
   await key(page, 'Deal').click();
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.locator('.seat.paid .spot.has .bet-lbl')).toBeVisible();
   await expect(page.locator('.seat.paid .spot.has .bet-lbl')).toHaveText('BET');

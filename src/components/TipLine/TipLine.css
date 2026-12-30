@@ -1,0 +1,75 @@
+/* The tip line with Strategy help or Show odds on (#3, #252): a quiet bar --tip-h (GameBoard.css) high whatever it says, one line where it fits,
+   else two of 12 px (#250). The slot itself is 0 px (GameBoard.css). */
+.tip-line.on {
+  box-sizing: border-box; height: var(--tip-h); margin: 0 4px; padding: 0 12px; overflow: visible; position: relative; z-index: var(--z-list); /* over the felt and the dock (the bubble and the button's hit area), under the top bar and its menu */
+  display: flex; align-items: center; justify-content: center; min-width: 0; border-radius: var(--r1); background: var(--surf);
+  font-size: 12px; line-height: 12px; font-weight: 600; color: var(--tx-2); font-variant-numeric: tabular-nums;
+}
+.tip-words { display: contents; }
+/* the words are one box that wraps inside itself, so the "i" and the label never sit in among its lines */
+.tip-tip { display: flex; align-items: center; justify-content: center; min-width: 0; text-align: center; }
+.tip-text { min-width: 0; }
+/* before play (#252): the session (or the last round's tip), then the next bet, a row each. Two rows are one line each (a figure that does not fit wraps whole, out of
+   sight: the last one, "correct moves", goes first); a session alone may wrap. */
+.tip-row { display: block; }
+.tip-row:not(:only-child) { height: 12px; overflow: hidden; }
+.tip-part { display: inline-block; white-space: pre; }
+/* a round's tip is a sentence: it wraps, and where it takes both lines the bet's row is out of sight below */
+.tip-row.tip-said { height: auto; }
+.tip-text:has(> .tip-said) { max-height: 24px; overflow: hidden; }
+@media (max-width: 359px) { .tip-long { display: none; } }
+/* during a hand (#252): the "b" and the "i" at the left, the words centred, and a column kept at the far right for the bust chance and the label, so
+   nothing moves when either arrives. Short words (every word on a wide window) sit in the middle of the whole bar, the icons' column as wide as
+   the far one; longer ones between the icons and that column. In em: a larger text size widens the column with it. */
+.tip-line.play { --side: 9.2em; padding-right: calc(var(--side) + 16px); }
+.tip-line.play .tip-tip { flex: 1; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 4px; }
+.tip-line.play .tip-tip[data-short] { grid-template-columns: minmax(auto, var(--side)) minmax(min-content, 1fr); }
+.tip-line.play .tip-text { grid-column: 2; }
+@media (min-width: 700px) { .tip-line.play .tip-tip { grid-template-columns: minmax(auto, var(--side)) minmax(min-content, 1fr); } }
+@media (max-width: 359px) { .tip-line.play { --side: 8.6em; } }
+.tip-icons { display: inline-flex; align-items: center; justify-self: start; vertical-align: top; }
+.tip-bust { position: absolute; right: 12px; white-space: nowrap; }
+/* the label sits mid-height; with the bust chance, under it, the pair meeting in the middle */
+.tip-line.play .tip-label { position: absolute; right: 12px; top: 50%; translate: 0 -50%; }
+.tip-line.play.odds .tip-label { translate: none; }
+.tip-line.play.odds .tip-tip:has(.tip-label) ~ .tip-bust { bottom: 50%; }
+/* the "b": a true serif italic, unlike the interface's face. Blue = what basic strategy says, grey = not (then a label says why) */
+.tip-b { flex: none; vertical-align: top; margin-right: 6px; font: italic 700 16px/12px Georgia, "Noto Serif", serif; }
+.tip-b.same { color: var(--hint-blue); }
+.tip-b.differs { color: var(--tx-3); }
+.why {
+  flex: none; display: inline-block; vertical-align: top; box-sizing: border-box; position: relative; width: 14px; height: 14px; margin: -1px 6px; padding: 0;
+  border: 1px solid currentColor; border-radius: 50%; background: none; color: var(--accent-tx); font: 700 12px/12px var(--font-ui); text-align: center; cursor: pointer;
+}
+.tip-icons .why { margin: -1px 2px -1px 0; } /* beside the "b", not apart from it */
+.why::before { content: ""; position: absolute; inset: -26px -16px -6px; } /* a 44 px hit area, mostly up over the felt: the dock's keys are just below */
+.why-pop {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; translate: -50% 0; box-sizing: border-box; width: max-content; max-width: min(320px, calc(100vw - 16px));
+  padding: 8px 12px; border-radius: var(--r1); background: var(--surf-3); color: var(--tx); font-size: 13px; line-height: 1.4; text-align: center;
+  box-shadow: 0 8px 24px rgb(0 0 0 / .35);
+}
+.tip-label { flex: none; display: inline-block; vertical-align: top; padding: 0 6px; border-radius: 6px; white-space: nowrap; background: var(--surf-3); color: var(--tx); pointer-events: none; }
+.tip-label.count { background: #fac775; color: #412402; }
+.tip-label.rule { background: #cecbf6; color: #26215c; }
+.tip-figs { display: none; }
+.tip-figs .best { font-weight: 800; color: var(--accent-tx); }
+/* short screens: the keys have no second line (Dock.css), so the bar carries the figures too, everything flowing as one paragraph of two lines */
+@media (max-height: 520px) {
+  .tip-line.play.odds { padding-right: 12px; }
+  .tip-line.odds.play .tip-words { display: block; flex: 1; min-width: 0; text-align: left; }
+  .tip-line.odds .tip-tip, .tip-line.odds .tip-figs { display: inline; }
+  .tip-line.odds .tip-bust { position: static; }
+  .tip-line.odds .tip-bust::before, .tip-line.odds .tip-bust::after { content: " · "; }
+  .tip-line.odds .tip-figs > span { white-space: nowrap; }
+  /* with words, they and the bust chance take the first line and the figures the second, kept for them: nothing moves as they arrive (#252) */
+  .tip-line.odds.play .tip-words:has(.tip-text:not(:empty)) { min-height: 24px; }
+  .tip-line.odds .tip-tip:has(.tip-text:not(:empty)) ~ .tip-figs { display: block; }
+  /* the first line is laid out as on a tall screen, the label beside the bust chance */
+  .tip-line.odds.play .tip-words:has(.tip-text:not(:empty)) { text-align: center; }
+  .tip-line.odds.play .tip-tip:has(.tip-text:not(:empty)) { --side: 18em; display: grid; margin-right: calc(var(--side) + 4px); }
+  .tip-line.odds.play .tip-tip:has(.tip-text:not(:empty)) ~ .tip-bust { position: absolute; top: 0; bottom: auto; width: 8.8em; text-align: right; }
+  .tip-line.odds .tip-tip:has(.tip-text:not(:empty)) ~ .tip-bust::before, .tip-line.odds .tip-tip:has(.tip-text:not(:empty)) ~ .tip-bust::after { content: none; }
+  .tip-line.odds.play .tip-label { top: 0; right: calc(18px + 8.8em); }
+  .tip-line.odds .why { width: 12px; height: 12px; margin: 0 6px 0 0; line-height: 10px; } /* two 12 px lines fill the bar: nothing may be taller */
+  .tip-line.odds .why::before { inset: -28px -18px -6px; } /* still 44 px from the smaller circle */
+}

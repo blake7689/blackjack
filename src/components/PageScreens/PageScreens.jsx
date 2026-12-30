@@ -12,6 +12,19 @@ export function Page({ className = "", children }) {
   );
 }
 
+// Settings and Analytics without a sign-in. There is no global header: a visitor still needs a way out. //
+export function SignedOut({ notice, to }) {
+  return (
+    <div className="page-bg">
+      <div className="page-message">
+        {notice && <p className="alert" role="alert">{notice}</p>}
+        <p>Please log in to {to}.</p>
+        <p className="signed"><Link to="/login">Log in</Link> · <Link to="/">Home</Link></p>
+      </div>
+    </div>
+  );
+}
+
 export function LoadingScreen() {
   return (
     <Page>

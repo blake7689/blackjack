@@ -79,7 +79,7 @@ test('the count is never blank and moves one card at a time, as each lands face 
   await expect(page.getByRole('group', { name: 'Card count' })).toContainText('Count+1'); // king, 6 and 4 are down; the hole card is not counted
   await page.getByRole('button', { name: 'Hit' }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
 
   const rec = await page.evaluate(() => window.__count);
@@ -94,7 +94,7 @@ test('the count is never blank and moves one card at a time, as each lands face 
 });
 
 // The top bar's menu from the keyboard
-test('the menu opens from the keyboard, lists its items, keeps Analytics inert (Soon), and Escape closes it and gives the focus back (#81)', async ({ page }) => {
+test('the menu opens from the keyboard, lists its items, Escape closes it and gives the focus back, and Analytics opens /stats (#81, #15)', async ({ page }) => {
   await stubApi(page);
   await login(page);
   const button = page.getByRole('button', { name: 'Menu', exact: true });
@@ -104,20 +104,15 @@ test('the menu opens from the keyboard, lists its items, keeps Analytics inert (
   await page.keyboard.press('Enter');
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   await expect(menu).toBeVisible();
-  await expect(menu.getByRole('button')).toHaveText(['Home', 'Table rules', 'Analytics Soon', 'Settings', 'Log out']);
+  await expect(menu.getByRole('button')).toHaveText(['Home', 'Table rules', 'Analytics', 'Strategy', 'Settings', 'Log out']);
   await expect(menu.getByRole('radio')).toHaveCount(3); // the felt swatches
 
   await page.keyboard.press('Tab');
   await expect(menu.getByRole('button', { name: 'Home' })).toBeFocused();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  const analytics = menu.getByRole('button', { name: /Analytics/ });
+  const analytics = menu.getByRole('button', { name: 'Analytics' });
   await expect(analytics).toBeFocused();
-  await expect(analytics).toContainText('Soon');
-  await expect(analytics).toHaveAttribute('aria-disabled', 'true');
-  await page.keyboard.press('Enter');
-  await expect(menu).toBeVisible(); // does nothing
-  await expect(page).toHaveURL(/\/game$/);
 
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
@@ -125,6 +120,11 @@ test('the menu opens from the keyboard, lists its items, keeps Analytics inert (
   await expect(button).toBeFocused();
   await page.keyboard.press('Tab'); // a closed menu is out of the tab order: the next stop is the top bar's Settings key
   await expect(page.getByRole('button', { name: 'Settings', exact: true })).toBeFocused();
+
+  await button.press('Enter');
+  await analytics.press('Enter');
+  await expect(page).toHaveURL(/\/stats$/);
+  await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
 });
 
 // The felt print, preset by preset (the words are ruleCatalog.js's: the same as Settings and the rules sheet)
@@ -191,7 +191,7 @@ for (const [name, viewport, slides] of [['a 320 px phone', { width: 320, height:
     await expect(page.getByRole('img', { name: '5 of spades' })).toBeVisible();
     await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
     await expect(page.getByRole('img', { name: 'ace of hearts' })).toBeVisible();
-    await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+    await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
     await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
     await expect(page.locator('.dealer-hand .fan-slot')).toHaveCount(8);
     await expect(page.locator('.player-hand .fan-slot')).toHaveCount(4);
@@ -244,6 +244,6 @@ test('five hands scroll one hand at a time, fading at the edges, with the hand i
   for (let i = 0; i < 5; i++) {
     await expect.poll(async () => { const t = await state(); return t.active === i && Math.abs(t.off) < 2; }, { message: `hand ${i + 1} is in play and centred` }).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'the page does not scroll sideways').toBe(true);
-    if (i < 4) await page.getByRole('button', { name: 'Stay', exact: true }).click({ timeout: 15_000 });
+    if (i < 4) await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   }
 });

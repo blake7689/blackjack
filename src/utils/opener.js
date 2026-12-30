@@ -9,3 +9,7 @@ export function focusTarget() {
   if (active && active !== document.body) return active;
   return pressed?.isConnected ? pressed : null;
 }
+
+// When the dialog closes. The sticky head of Settings and Analytics lies in the page's scroll-padding, so a plain focus() on a button in it
+// scrolls the page (L3, #238). Any other control keeps the scroll: it may have been scrolled off screen since it took the focus.
+export const giveFocusBack = (el) => el?.focus({ preventScroll: Boolean(el.closest(".s-head")) });

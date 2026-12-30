@@ -1,4 +1,5 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, VEGAS } from './fixtures';
+import { expectNoSeriousA11y } from './a11y';
 
 // The polished screens (#87): the Table rules sheet from its three doors, Home, the Error screen and the two styled confirms.
 // The sheet eases in over a moment (it fades up): every assertion on it is a web-first one, and the axe scans wait for opacity 1 first (a11y.spec.js).
@@ -95,7 +96,7 @@ test.describe('the Table rules sheet', () => {
     await stubApi(page);
     await page.goto('/');
     await expect(page.getByText('Please log in to start playing.')).toBeVisible();
-    const rules = page.getByRole('button', { name: 'Rules' });
+    const rules = page.getByRole('button', { name: 'Table rules' });
     await rules.click();
     await expect(sheet(page)).toBeVisible();
     await expect(sheet(page).getByRole('button', { name: 'Close' })).toBeFocused();
@@ -112,7 +113,7 @@ test.describe('the Table rules sheet', () => {
     await expect(page).toHaveURL(/\/game$/);
     await page.getByRole('button', { name: 'Menu' }).click();
     await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Home' }).click();
-    await page.getByRole('button', { name: 'Rules' }).click();
+    await page.getByRole('button', { name: 'Table rules' }).click();
     await sheet(page).getByRole('link', { name: 'Change rules' }).click();
     await expect(page).toHaveURL(/\/settings#rules$/);
     await expect(page.getByRole('button', { name: /^Table rules/ })).toHaveAttribute('aria-expanded', 'true');
@@ -233,7 +234,7 @@ test.describe('leaving the table and logging out ask in a dialog', () => {
     await home().click();
     const dialog = page.getByRole('dialog', { name: 'Leave game and return Home?' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText('Any bet in the circle will be lost.')).toBeVisible();
+    await expect(dialog.getByText('This hand ends and any bets on it are lost.')).toBeVisible();
     await expect(dialog.getByRole('button')).toHaveText(['Keep playing', 'Leave']);
     await expect(dialog.getByRole('button', { name: 'Keep playing' })).toBeFocused();
     expect(await tooSmall(dialog.getByRole('button')), 'the dialog\'s buttons').toEqual([]);
@@ -325,6 +326,18 @@ test.describe('Home and the sign-in screens', () => {
     expect((await signed.boundingBox()).height, 'the signed-in line is as tall as the signed-out line').toBe(signedOutHeight);
   });
 
+  test('signed out on Settings and Analytics: Log in and Home are at least 44 x 44 px and do not overlap (Q7, #238)', async ({ page }) => {
+    await stubApi(page);
+    for (const path of ['/settings', '/stats']) {
+      await page.goto(path);
+      const [logIn, home] = ['Log in', 'Home'].map((name) => page.getByRole('link', { name, exact: true }));
+      await expect(home).toBeVisible();
+      for (const link of [logIn, home]) expect(await tooSmall(link), path).toEqual([]);
+      const box = await logIn.boundingBox();
+      expect((await home.boundingBox()).x, `${path}: the two tap areas`).toBeGreaterThanOrEqual(box.x + box.width);
+    }
+  });
+
   test('Create account stays disabled until every field is valid, and each error is shown against its field', async ({ page }) => {
     await stubApi(page);
     await page.goto('/signup');
@@ -355,3 +368,57 @@ test.describe('Home and the sign-in screens', () => {
     await expect(page.getByLabel('Password')).toHaveAttribute('aria-invalid', 'true');
   });
 });
+
+// The table's menu on the Settings and Analytics heads (#252): every item whole, 44 px and tappable, over Settings' save bar too.
+for (const [width, height] of [[320, 568], [375, 667], [568, 320]]) {
+  test(`the menu on the Settings and Analytics heads fits ${width}x${height}, every item 44 px and tappable (#252)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await stubApi(page);
+    await login(page);
+    const button = page.getByRole('button', { name: 'Menu', exact: true });
+    const menu = page.getByRole('navigation', { name: 'Menu' });
+    const items = menu.getByRole('button').or(menu.getByRole('radio'));
+    const check = async (where) => {
+      expect(await noSidewaysScroll(page), `${where}: sideways scroll`).toBe(true);
+      expect(await tooSmall(page.locator('.s-head button')), `${where}: the head`).toEqual([]);
+      await button.click();
+      await expect(menu).toBeVisible();
+      await expect(items).toHaveCount(9);
+      expect(await tooSmall(menu.getByRole('button')), `${where}: the menu`).toEqual([]);
+      const unreachable = [];
+      for (const item of await items.all()) {
+        const hit = await item.evaluate((el) => {
+          el.scrollIntoView({ block: 'nearest' });
+          const r = el.getBoundingClientRect();
+          const on = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return el.contains(on) && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight
+            ? null : `${el.getAttribute('aria-label') || el.textContent} (under ${on?.closest('[class]')?.className})`;
+        });
+        if (hit) unreachable.push(hit);
+      }
+      expect.soft(unreachable, `${where}: items covered or off the screen`).toEqual([]);
+      await expectNoSeriousA11y(page, `${where}, menu open`);
+      await page.keyboard.press('Escape');
+      await expect(menu).toBeHidden();
+      await expect(button).toBeFocused();
+    };
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    await check('Settings');
+    await button.click();
+    await menu.getByRole('radio', { checked: false }).first().click(); // a felt into the draft: the save bar comes up
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('region', { name: 'Unsaved changes' })).toBeVisible();
+    await check('Settings with unsaved changes');
+    await button.click();
+    await menu.getByRole('button', { name: 'Analytics' }).click();
+    await page.getByRole('dialog', { name: 'Discard your changes?' }).getByRole('button', { name: 'Discard and leave' }).click();
+    await expect(page.getByRole('heading', { level: 1, name: 'Analytics' })).toBeVisible();
+    await check('Analytics');
+    await button.click();
+    await menu.getByRole('button', { name: 'Table rules' }).click();
+    await expect(sheet(page)).toBeVisible();
+    await sheet(page).getByRole('button', { name: 'Close' }).click();
+    await page.getByRole('button', { name: 'Settings', exact: true }).click(); // the head's own Settings button
+    await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+  });
+}

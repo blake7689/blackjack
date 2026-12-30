@@ -75,13 +75,16 @@ describe("before the deal (#59)", () => {
 
 describe("a dealt round with several spots (#59)", () => {
   it("offers go spot by spot: prompt, price, surrendered hand and focus", () => {
-    const { gameState, gameActions, rerender } = board(dealt());
-    expect(screen.getByText("Spot 1: insurance?")).toBeTruthy();
+    const { container, gameState, gameActions, rerender } = board(dealt());
+    // on screen only the question; the spot is for screen readers, and the asked seat alone is marked (the others are dimmed by .turns)
+    const asked = () => [container.querySelector(".msg").textContent, [...container.querySelectorAll(".seat")].map((s) => s.classList.contains("active")), container.querySelector(".seats").classList.contains("turns")];
+    expect(screen.getByText("Insurance?").querySelector(".sr-only").textContent).toBe("Spot 1: ");
+    expect(asked()).toEqual(["Spot 1: Insurance?", [true, false], true]);
     expect(document.activeElement === screen.getByRole("button", { name: /Insurance \$5/ })).toBe(true);
     screen.getByRole("button", { name: "No thanks" }).focus();
     gameState.selectedHandIndex = 1;
     rerender(<GameBoard />);
-    expect(screen.getByText("Spot 3: insurance?")).toBeTruthy();
+    expect(asked()).toEqual(["Spot 3: Insurance?", [false, true], true]);
     expect(document.activeElement === screen.getByRole("button", { name: /Insurance \$15/ })).toBe(true);
     key("r");
     expect(gameActions.surrender).toHaveBeenCalledWith(1);
@@ -92,9 +95,9 @@ describe("a dealt round with several spots (#59)", () => {
     expect(screen.getByRole("button", { name: /Insurance \$5/ }).getAttribute("aria-disabled")).toBe("true");
   });
 
-  it("each spot's first hand is labelled, split hands are not, and the names stay if the setting drops to 1", () => {
+  it("shows no spot label over the hands, and keeps the spot in their names if the setting drops to 1", () => {
     const { container } = board(dealt({ phase: GamePhases.PLAYER_TURN, offers: null, settings: initialGameState.settings, hands: [hand(1, 0), hand(2, 0), hand(3, 2)] }));
-    expect([...container.querySelectorAll(".spot-name")].map((e) => e.textContent)).toEqual(["Spot 1", "Spot 3"]);
+    expect([...container.querySelectorAll(".seat")].map((s) => s.textContent).join(" ")).not.toMatch(/spot \d/i);
     expect(screen.getByRole("group", { name: /^Spot 1, hand 2:/ })).toBeTruthy();
     expect(screen.getByRole("group", { name: /^Spot 3, hand 3:/ })).toBeTruthy();
   });

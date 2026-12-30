@@ -123,8 +123,15 @@
   .print { width: calc(100% - 32px); height: 44px; padding: 10px 0; box-sizing: border-box; margin: -6px 0 -10px; }
   .mid { height: 30px; margin: 0 0 4px; }
 }
-/* wide screens: the message line has 56 px */
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) { .mid { height: 56px; } }
+/* Strategy help (#3): on short screens (320 x 568, 568 x 320) the tip line would push the hands or their chips off the felt even at the
+   smallest card, so the felt print gives up its room there; the rules stay in the table menu. Under 900 px wide the insurance chip under
+   three tight seats is still cut at 622 px high; wide screens need it only up to about 540. */
+@media (max-height: 340px), (max-width: 899px) and (min-height: 521px) and (max-height: 623px), (min-width: 900px) and (min-height: 521px) and (max-height: 540px) {
+  .board.tips .print { display: none; }
+  .board.tips .mid { margin-top: auto; }
+}
+/* wide screens: the message line has 56 px. Not a large phone held sideways: up to 520 px high the landscape phone's rules stand alone, or the felt cuts the bets (#238) */
+@media (min-width: 900px) and (min-height: 521px) and (min-aspect-ratio: 5/4) { .mid { height: 56px; } }
 /* wide screens between rounds: the dealer's card place is printed faintly, so a big empty felt still has a centre */
 @media (min-width: 900px) and (min-aspect-ratio: 5/4) {
   .dealer-container:empty::before { content: ""; width: var(--cw); height: var(--ch); box-sizing: border-box; border: 1.5px solid var(--print); border-radius: calc(var(--cw) * .07); opacity: .16; }
@@ -148,13 +155,14 @@
    --gutter is the felt's side margin. */
 .table-screen {
   --top: 48px; --dock: 134px; --rail: 10px; --rc: 44px; --gutter: 0px; --rowA: 54px; --rowB: 50px;
+  --tip-h: 28px; /* the tip line with Strategy help on (TipLine.css) */
   --col: 1240px; /* the top bar, the felt and the dock share one column */
 }
 @media (max-height: 740px) { .table-screen { --top: 44px; --dock: 126px; --rail: 8px; --rowA: 52px; --rowB: 46px; } }
 @media (min-width: 600px) { .table-screen { --gutter: 14px; } }
 @media (min-width: 900px) { .table-screen { --top: 52px; --dock: 92px; --rail: 12px; --rc: 50px; --gutter: 22px; } }
 @media (min-width: 900px) and (max-height: 740px) { .table-screen { --top: 46px; --dock: 84px; --rc: 46px; } }
-@media (max-height: 520px) { .table-screen { --top: 40px; --dock: 64px; --rail: 8px; --rc: 44px; --gutter: 10px; } }
+@media (max-height: 520px) { .table-screen { --top: 40px; --dock: 64px; --rail: 8px; --rc: 44px; --gutter: 10px; --tip-h: 24px; } }
 
 /* .stage is the size container (cqi / cqb); .stage-in holds the card width. --cwr is the formula's result; useCardWidth
    floors it into whole-pixel --cw (at least 40) and --ch (cw x 1.452, ch - cw even). Until it has run --cw is --cwr itself.
@@ -164,37 +172,42 @@
 .stage-in {
   --step: calc(var(--cw) * .27); /* useCardWidth floors it to whole pixels */
   --fixed: 172px; --rows: 4.254; --cwi: 23cqi; --cmax: 118px;
-  --cwr: clamp(40px, min((100cqb - var(--fixed) - var(--lbl)) / var(--rows), var(--cwi), var(--cmax)), 160px);
+  --cwr: clamp(40px, min((100cqb - var(--fixed)) / var(--rows), var(--cwi), var(--cmax)), 160px);
   --cw: var(--cwr); --ch: calc(var(--cw) * 1.452);
   --ph: calc(var(--cw) * .2 + 52px); /* the print's height */
   --stage-pt: 20px; --stage-pb: 8px; /* room above the dealer and under the hands */
   --room: 9999px; /* how far the dealer's hand may reach to the right (useDealerRoom); unlimited until measured */
-  --lbl: 0px; /* the room each hand keeps for the "Spot n" label (several spots, #59) */
 }
-.stage-in.spots { --lbl: 16px; }
 .cw-probe { position: absolute; width: var(--cwr); height: 0; visibility: hidden; pointer-events: none; }
 .stage-in.multi { --fixed: 204px; --cwi: 17cqi; }
 .stage-in.multi:has(.seats.tight) { --fixed: 226px; --rows: 5.254; } /* the room kept under narrow seats for the side stacks (#82) */
 @media (max-height: 740px) and (min-height: 521px) { .stage-in { --stage-pt: 15px; } }
 /* L4-2: a phone under 900 px wide and up to 820 px high keeps more for the middle (print, message, two-line verdict) so the verdict is 8 px clear of the first card: --fixed + 12 px up to 740 px high, + 20 px from 741 to 820 (taller or wider-capped phones have the room already). The cards are 2 to 4 px narrower where the height limits them (51 -> 48 px at 320 x 568). */
-@media (max-height: 740px) and (min-height: 521px) and (max-width: 899px) { .stage-in { --fixed: 184px; } .stage-in.multi { --fixed: 216px; } .stage-in.multi:has(.seats.tight) { --fixed: 238px; } }
-@media (min-height: 741px) and (max-height: 820px) and (max-width: 899px) { .stage-in { --fixed: 192px; } .stage-in.multi { --fixed: 224px; } .stage-in.multi:has(.seats.tight) { --fixed: 246px; } }
+/* #238: the verdict's word grows with the width (28 px up to 378 px wide, 40 px from 540), so from 405 px wide the two-line verdict is up to 13 px taller than the 8 px clear of L4-2 allows for, and a window 821 to 899 px high has no room to spare either (cards up to 118 px, not 102): --fixed grows 2 px per px of it, and from 821 px high is 192 px like the band below. */
+@media (max-width: 899px) and (min-height: 521px) and (max-height: 899px) { .stage-in { --vx: calc(2 * max(0px, min(40px, 7.4cqi) - 30px)); } }
+@media (max-height: 740px) and (min-height: 521px) and (max-width: 899px) { .stage-in { --fixed: calc(184px + var(--vx)); } .stage-in.multi { --fixed: 216px; } .stage-in.multi:has(.seats.tight) { --fixed: 238px; } }
+@media (min-height: 741px) and (max-height: 899px) and (max-width: 899px) { .stage-in { --fixed: calc(192px + var(--vx)); } }
+@media (min-height: 741px) and (max-height: 820px) and (max-width: 899px) { .stage-in.multi { --fixed: 224px; } .stage-in.multi:has(.seats.tight) { --fixed: 246px; } }
 @media (min-width: 900px) { .stage-in { --cmax: 128px; --cwi: 15cqi; } .stage-in.multi { --cwi: 12cqi; } }
 /* landscape phone, and wide desktop (900 px and 5:4 or wider): up to four hands in one row */
 @media (max-height: 520px), (min-width: 900px) and (min-aspect-ratio: 5/4) {
-  .stage-in, .stage-in.multi { --fixed: 60px; --rows: 2.904; --cwr: clamp(40px, min((100cqb - var(--fixed) - var(--lbl)) / var(--rows), 13cqi, 100px), 104px); --stage-pt: 12px; --stage-pb: 6px; }
+  .stage-in, .stage-in.multi { --fixed: 60px; --rows: 2.904; --cwr: clamp(40px, min((100cqb - var(--fixed)) / var(--rows), 13cqi, 100px), 104px); --stage-pt: 12px; --stage-pb: 6px; }
 }
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
-  .stage-in, .stage-in.multi { --fixed: 168px; --rows: 3.104; --cwr: clamp(60px, min((100cqb - var(--fixed) - var(--lbl)) / var(--rows), 12cqi, 156px), 160px); --stage-pt: 26px; --stage-pb: 12px; }
-  .stage-in.multi { --cwr: clamp(48px, min((100cqb - var(--fixed) - var(--lbl)) / var(--rows), 9cqi, 124px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 124px); }
-  .stage-in.multi.many { --cwr: clamp(48px, min((100cqb - var(--fixed) - var(--lbl)) / var(--rows), 6.5cqi, 110px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 110px); }
+@media (min-width: 900px) and (min-height: 521px) and (min-aspect-ratio: 5/4) {
+  .stage-in, .stage-in.multi { --fixed: 168px; --rows: 3.104; --cwr: clamp(60px, min((100cqb - var(--fixed)) / var(--rows), 12cqi, 156px), 160px); --stage-pt: 26px; --stage-pb: 12px; }
+  .stage-in.multi { --cwr: clamp(48px, min((100cqb - var(--fixed)) / var(--rows), 9cqi, 124px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 124px); }
+  .stage-in.multi.many { --cwr: clamp(48px, min((100cqb - var(--fixed)) / var(--rows), 6.5cqi, 110px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 110px); }
   /* PC: hands closer together (L2-8). The card width is capped, so a tall window left a wide empty middle between the dealer's hand (top) and the seats (bottom).
      The middle may now keep only --mid-room of what --fixed and --rows (the room the rows need) leave; the rest goes above the dealer and under the seats, equally,
      so the group sits in the middle of the felt. The shoe and the pile stay in the felt's corners (they are positioned against the stage, not the padding). */
-  .stage-in { --mid-room: clamp(40px, 11cqb, 110px); --slack: max(0px, calc(100cqb - var(--fixed) - var(--lbl) - var(--rows) * var(--cw) - var(--mid-room))); padding-top: calc(var(--stage-pt) + var(--slack) / 2); padding-bottom: calc(var(--stage-pb) + var(--slack) / 2); }
+  .stage-in { --mid-room: clamp(40px, 11cqb, 110px); --slack: max(0px, calc(100cqb - var(--fixed) - var(--rows) * var(--cw) - var(--mid-room))); padding-top: calc(var(--stage-pt) + var(--slack) / 2); padding-bottom: calc(var(--stage-pb) + var(--slack) / 2); }
 }
 @media (max-height: 520px) {
+  /* #238: the shoe and pile boxes start 4 px lower, below the 44 px Menu / Settings hit areas in the 40 px bar; what is drawn in them moves back up 4 px, so nothing visible changes */
+  .shoe, .discard { top: calc(var(--rail) * -1 + 4px); }
+  .shoe { height: calc(var(--cw) * .8 - 4px); }
+  .discard { height: calc(var(--cw) * .9 - 4px); }
+  .shoe::before, .shoe > *, .discard > * { translate: 0 -4px; }
   .stage-in, .stage-in.multi { --fixed: 88px; }
-  .stage-in.spots { --lbl: 12px; } /* a 320 px high table has 12 px to give the "Spot n" label, not 16 */
-  .stage-in.multi { --cwr: clamp(40px, min((100cqb - var(--fixed) - var(--lbl)) / var(--rows), 13cqi, 100px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 104px); }
+  .stage-in.multi { --cwr: clamp(40px, min((100cqb - var(--fixed)) / var(--rows), 13cqi, 100px, ((100cqi - 24px - (min(var(--n), 4) - 1) * var(--sg)) / min(var(--n), 4) - 82px) / 3.664), 104px); }
 }

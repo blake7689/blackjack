@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { DEFAULT_CHIP_VALUES, parseChipValues, formatChipValues, visibleChips } from "../chips";
+import { DEFAULT_CHIP_VALUES, mostOf, parseChipValues, formatChipValues, visibleChips } from "../chips";
 import { ALLOWED_CHIPS } from "../constants/chips";
 import { sanitizeSettings, initialGameState } from "../gameReducer";
 
@@ -36,6 +36,27 @@ describe("chip values", () => {
     expect(visibleChips("1,5", 0.99)).toEqual([]);
     expect(visibleChips("1,5", 0.5)).toEqual([]);
     expect(visibleChips("1,5", 0)).toEqual([]);
+  });
+});
+
+describe("the most some chips can make (#238)", () => {
+  it("is right for every choice of chips, checked against every amount they can reach", () => {
+    // the big chips repeat the small ones' pattern (20,000 and 50,000 are 10 and 25 doubled), so they are scaled down
+    for (const all of [[1, 5, 10, 25, 50, 100], [10, 50, 100, 200, 500, 1000]]) {
+      for (let picked = 0; picked < 64; picked++) {
+        const chips = all.filter((_, i) => picked & (2 ** i));
+        const reachable = [0];
+        for (let amount = 1; amount <= 330; amount++) if (chips.some((chip) => reachable.includes(amount - chip))) reachable.push(amount);
+        const wrong = [];
+        for (let amount = 0; amount <= 330; amount += 7.5) if (mostOf(chips, amount) !== reachable.findLast((a) => a <= amount)) wrong.push(amount);
+        expect(wrong, chips.join()).toEqual([]);
+      }
+    }
+  });
+
+  it("covers the real chips too: 60,000 is three 20,000s", () => {
+    expect(mostOf([20000, 50000], 60000)).toBe(60000);
+    expect(mostOf(ALLOWED_CHIPS, 186794.5)).toBe(186794);
   });
 });
 

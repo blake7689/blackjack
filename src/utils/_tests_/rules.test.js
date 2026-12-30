@@ -502,7 +502,7 @@ describe("U6.8: face-down double (doubleFaceDown, #66)", () => {
   const rules = { doubleFaceDown: true };
   const faceDown = (opts) => playRound({ rules, actions: ["double"], ...opts });
   // The money the server sees: the deal's stake, each extra stake, and the final payout.
-  const ledger = (r) => r.state.creditEvents.filter((e) => e.kind !== "local").map((e) => ({ ...e, seq: undefined, handTag: undefined }));
+  const ledger = (r) => r.state.creditEvents.filter((e) => e.kind !== "local").map((e) => ({ ...e, seq: undefined, handTag: undefined, round: undefined }));
   const hiddenIds = (r) => r.beforeReveal.hands.flatMap((h) => h.hiddenCards.map((c) => c.id));
   const bet = (amount, newRound, alreadyDeducted) => ({ kind: "bet", amount, newRound, alreadyDeducted, seq: undefined });
   const settle = (amount) => ({ kind: "settle", amount, seq: undefined });
@@ -649,11 +649,10 @@ describe("U6.8: face-down double (doubleFaceDown, #66)", () => {
     let s = step(playRound({ cards: ["6", "10", "5", "7"], rules }).afterDeal, { type: "DOUBLE", handIdx: 0 });
     s = confirmBets(s);
     expect(s.hands[0].hiddenCards.map((c) => c.rank)).toEqual(["king"]);
-    expect(s.seenIds).toHaveLength(3); // the count restarted with the refill, and the king is not in it
-    expect(s.runningCount).toBe(1); // 6 +1, 10 -1, 5 +1
+    expect([s.runningCount, s.seenIds]).toEqual([0, []]); // the count restarted with the refill: not the old shoe's 6, 10 and 5 (#238), nor the king yet
     while (s.phase !== GamePhases.POST_ROUND) s = step(s, { type: nextAutoAction(s) });
     expect(s.hands[0]).toMatchObject({ total: 21, result: WIN, hiddenCards: [] });
-    expect(s.seenIds).toHaveLength(5);
+    expect([s.runningCount, s.seenIds]).toEqual([-1, [s.hands[0].cards[2].id]]); // the king alone: the dealer's hole 7 is the old shoe's
   });
 });
 

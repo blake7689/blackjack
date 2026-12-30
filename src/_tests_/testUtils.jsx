@@ -17,7 +17,7 @@ export function fakePlayer(overrides = {}) {
   return {
     player: testPlayer, creditChange: null, reconnecting: false,
     login: vi.fn(), addPlayer: vi.fn(), updatePlayer: vi.fn(), deletePlayer: vi.fn(), logout: vi.fn(),
-    getCredits: vi.fn(() => 100), applyCreditEvent: vi.fn(), changePassword: vi.fn(), topUp: vi.fn(),
+    getCredits: vi.fn(() => 100), applyCreditEvent: vi.fn(), changePassword: vi.fn(), topUp: vi.fn(), hasUnpaidPayout: vi.fn(() => false),
     ...overrides,
   };
 }
@@ -38,7 +38,7 @@ function Location() {
 
 // Renders ui with fake player and game contexts at `path`; returns the fakes for assertions. `messages` is the Table messages setting (L2-1): "all" here, so a test that
 // reads the message line sees every line as it happens; a test of the Hints or Celebrations only modes passes it.
-export function renderUI(ui, { player = {}, game = {}, actions = {}, path = "/", messages = "all" } = {}) {
+export function renderUI(ui, { player = {}, game = {}, actions = {}, path = "/", messages = "all", reactStrictMode = false } = {}) {
   const playerCtx = fakePlayer(player);
   const gameActions = fakeActions(actions);
   const gameState = { ...initialGameState, ...game };
@@ -56,7 +56,7 @@ export function renderUI(ui, { player = {}, game = {}, actions = {}, path = "/",
       </PlayerContext.Provider>
     </MemoryRouter>
   );
-  return { ...render(ui, { wrapper }), playerCtx, gameActions, gameState };
+  return { ...render(ui, { wrapper, reactStrictMode }), playerCtx, gameActions, gameState };
 }
 
 // A board's flight context, a shoe to fly from and the layer the copies fly in. `enabled` false is the board's first render.

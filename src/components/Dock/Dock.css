@@ -28,7 +28,29 @@
 .key.solid { background: var(--tx); color: var(--bg); border-color: transparent; }
 .key.solid:hover { background: var(--tx); filter: brightness(.94); }
 .key.offer { border-color: rgb(var(--accent-rgb) / .55); color: var(--accent-tx); background: rgb(var(--accent-rgb) / .08); font-size: 15px; }
+/* Coach's key (#3, #252): a 3 px line along its bottom: blue on a plain key, the key's own ink on the filled ones (3:1 or more on each).
+   A background strip, so nothing on the key moves; after every `background` above, which would wipe it. Told by the line, not its colour. */
+.key.rec, .key.rec:hover {
+  --line-ink: var(--hint-blue); border-radius: var(--r3) var(--r3) 4px 4px; border-bottom-color: transparent;
+  background-image: linear-gradient(var(--line-ink), var(--line-ink)); background-origin: border-box; background-size: 100% 3px; background-position: bottom; background-repeat: no-repeat;
+}
+/* on a filled key the ink is near the dock's own colour: at the very edge it would read as a shorter key, so the line sits just inside */
+.key.rec.primary, .key.rec.solid { --line-ink: currentColor; background-size: calc(100% - 24px) 3px; background-position: 50% calc(100% - 5px); }
 .key small { font-size: 12px; font-weight: 500; color: var(--tx-3); }
+/* a second line (odds #15, Surrender's money): the icon and lines pulled in so all three fit a 52 px row, clear of Coach's line. Only where it shows */
+@media (min-height: 521px) {
+  .key:not(.big):has(> small) { gap: 0; }
+  .key:not(.big):has(> small) > span { line-height: 15px; }
+  .key:not(.big):has(> small) svg { width: 16px; height: 16px; }
+  .key:not(.big):has(> small) small { line-height: 13px; }
+}
+.key .best { font-weight: 800; }
+/* #252: a big key's figure has its room from the "·" on, or the words beside it (Stay, Hit, No thanks) would slide as it arrives */
+.key.big small { min-width: 6ch; }
+.key.big.playon small { min-width: 13ch; } /* "Play on ≈44%" */
+/* the best's accent on the plain and offer keys only: the primary and solid fills keep their own ink */
+.key:not(.primary, .solid) .best { color: var(--accent-tx); }
+.key.solid small { color: inherit; }
 .key kbd { display: none; position: absolute; top: 6px; right: 7px; font: 600 12px/1 var(--font-ui); color: var(--tx-2); } /* the shortcut: shown by the Show keyboard shortcuts setting (.hints, below) */
 .key.primary kbd, .key.solid kbd { color: inherit; } /* on the primary fill and the solid slab the hint takes the key's ink: --tx-2 would not read there */
 .glyph::before, .key kbd::before { content: attr(data-text); }
@@ -39,6 +61,14 @@
 @keyframes fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @media (prefers-reduced-motion: reduce) { .key .bar { display: none; } } /* no moving bar; the Pause key still shows auto deal is on */
 .dock .wider { flex: 3 1 0; }
+/* #252: auto deal makes six betting keys, and equal shares cut "Resume" and "Rebet" on a phone: each key takes its word first (never under 44 px), then shares the rest.
+   The narrower padding also covers five keys, where Rebet was 1 px over from 360 px wide */
+@media (max-width: 599px) and (min-height: 521px) {
+  .dock-in[data-face="betting"] .key { padding: 0 2px; }
+  .dock-row:has(> .key:nth-child(6)) { gap: 4px; }
+  .dock-row:has(> .key:nth-child(6)) > .key { flex: 1 0 auto; }
+  .dock-row:has(> .key:nth-child(6)) > .wider { flex-grow: 3; }
+}
 
 /* the keys that act wait while a card flies or flips (#6, #72): inert (and dimmed, see aria-disabled) until it lands */
 .board.busy .options-wrap { pointer-events: none; }
@@ -75,6 +105,8 @@
 .summary .s-l b.down { color: var(--lose-tx); }
 .summary .s-r { text-align: right; font-size: 13px; color: var(--tx-2); }
 .summary .s-r b { display: block; font-size: 17px; color: var(--tx); font-variant-numeric: tabular-nums; }
+.summary b { white-space: nowrap; }
+@media (max-width: 359px) { .summary.long { gap: 8px; } .summary.long .s-l b { font-size: 20px; } .summary.long .s-r b { font-size: 15px; } }
 
 /* one row: desktop and landscape phone */
 @media (min-width: 900px), (max-height: 520px) {
@@ -85,11 +117,16 @@
   .rack-wrap.scroll { flex: 1 1 auto; padding: 0; }
   .rack { gap: 8px; }
   .dock-note { flex: 3 1 auto; white-space: nowrap; }
+  .summary { min-width: max-content; } /* #252: a large net or balance takes its room from Next hand, not from under it */
 }
-@media (min-width: 900px) { .dock { padding: 14px var(--gutter) calc(14px + var(--safe-b)); } .key.big { min-width: 150px; } }
+@media (min-width: 900px) { .dock { padding: 14px var(--gutter) calc(14px + var(--safe-b)); } .key.big { min-width: 150px; } .key:not(.big) { min-width: 64px; } } /* #252: a full rack scrolls before it squeezes a key's word (Rebet, Resume) */
 /* the shortcut hints (the Show keyboard shortcuts setting, L2-3): on a desktop-size screen only, never on a landscape phone */
 @media (min-width: 900px) and (min-height: 521px) { .dock.hints .key kbd { display: block; } .dock.hints .rc[data-key]::before { display: block; } }
-@media (max-width: 359px) { .key small { display: none; } .key { padding: 0 3px; } } /* L4-1: Rebet's 33 px of text and 12 px of padding (45 px) were 3 px wider than its 42 px of room (44 px key less 2 px of border) at 320 px */
+@media (max-width: 359px) { .key { padding: 0 3px; } } /* L4-1: Rebet's 33 px of text and 12 px of padding (45 px) were 3 px wider than its 42 px of room (44 px key less 2 px of border) at 320 px */
+/* #252: the figures stay on the keys down to 320 px. A big bet's surrender money needs more than an equal share of the row, and on the
+   narrowest phones its word "back" is only read out */
+@media (max-width: 599px) and (min-height: 521px) { .dock-in[data-face="play"] .key.sur.long.odds { flex-grow: 1.5; } }
+@media (max-width: 374px) { .key .unit { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 @media (max-height: 520px) {
   .dock { padding: 8px 12px calc(8px + var(--safe-b)); }
   .key { flex-direction: row; gap: 6px; }
@@ -99,4 +136,8 @@
   .dock-in[data-face="betting"] .key:not(.big):has(> svg) > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .dock-in .key.big { flex: none; min-width: 96px; }
   .summary .s-l b { font-size: 22px; }
+}
+/* Triple on (#238): four small move keys and the two big ones leave Surrender's word 12 px short of its key below 620 px wide, so those keys show words only */
+@media (max-height: 520px) and (max-width: 619px) {
+  .dock-in[data-face="play"] .dock-row:has(> .key:nth-child(4):not(.big)) > .key:not(.big) > svg { display: none; }
 }

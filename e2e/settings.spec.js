@@ -2,6 +2,7 @@ import { test, expect, stubApi, login, seedRandom, placeBet } from './fixtures';
 
 // The Settings page (#84, #91): one page, an accordion of sections, one draft and one Save. A rule click changes the draft; Save sends the changed
 // keys, in one PUT of the whole table (version 5).
+const STATS = [['Analytics', 'overview', /^Overview/], ['Strategy', 'strategy', /^Strategy/], ['Simulator', 'simulator', /^Simulator/]];
 const section = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
 const settingsButton = (page) => page.getByRole('button', { name: 'Settings', exact: true });
 const saveChanges = (page) => page.getByRole('button', { name: 'Save changes' });
@@ -107,7 +108,7 @@ test('Surrender is a rule: its short hint is the description, and choosing Early
   const api = await stubApi(page);
   await openSettings(page);
   await expect(option(page, 'Surrender', 'Late')).toHaveAttribute('aria-checked', 'true');
-  await expect(group(page, 'Surrender')).toHaveAccessibleDescription('Give up half your bet');
+  await expect(group(page, 'Surrender')).toHaveAccessibleDescription('Give up a hand and get half your bet back');
 
   await option(page, 'Surrender', 'Early').click();
   await saveChanges(page).click();
@@ -340,13 +341,57 @@ test('Delete profile sits apart below the sections and asks first; Keep my profi
 test('every setting has its "i" hint, wired as the control\'s description (#84)', async ({ page }) => {
   await stubApi(page);
   await openSettings(page, 'Gameplay');
-  await expect(page.getByRole('slider', { name: 'Game speed' })).toHaveAccessibleDescription('How fast cards move');
-  await expect(page.getByRole('switch', { name: /^Show hand totals/ })).toHaveAccessibleDescription('Hand totals on the table');
+  await expect(page.getByRole('slider', { name: 'Game speed' })).toHaveAccessibleDescription('How fast cards are dealt and turns move');
+  await expect(page.getByRole('switch', { name: /^Show hand totals/ })).toHaveAccessibleDescription("Your and the dealer's hand totals");
   const mark = page.locator('.hint-i[data-for="hd-showTotals"]');
   await mark.click();
-  await expect(page.locator('.hint-tip')).toHaveText('Hand totals on the table');
+  await expect(page.locator('.hint-tip')).toHaveText("Your and the dealer's hand totals");
   await expect(page.getByRole('switch', { name: /^Show hand totals/ })).toBeChecked(); // the tap never toggles the control
   await expect(unsaved(page)).toHaveCount(0);
+});
+
+test('Settings links to Analytics, Strategy and the Simulator, each opening its section; unsaved changes ask first (#252)', async ({ page }) => {
+  const api = await stubApi(page);
+  await openSettings(page, null);
+  const link = (name) => page.getByRole('navigation', { name: 'Analytics, Strategy and Simulator' }).getByRole('link', { name, exact: true });
+  const arrived = async (id, head) => {
+    await expect(page).toHaveURL(new RegExp(`/stats#${id}$`));
+    await expect(page.getByRole('button', { name: head })).toHaveAttribute('aria-expanded', 'true');
+  };
+  const back = async () => {
+    await page.goBack();
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  };
+  for (const [name, id, head] of STATS) {
+    await link(name).click();
+    await arrived(id, head);
+    await back();
+  }
+  for (const [name, id, head] of STATS) {
+    await section(page, 'Gameplay').click();
+    await flip(page, 'Show the count');
+    await expect(unsaved(page)).toBeVisible();
+    await link(name).click();
+    const ask = page.getByRole('dialog', { name: 'Discard your changes?' });
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(unsaved(page)).toBeVisible();
+    await link(name).click();
+    await ask.getByRole('button', { name: 'Discard and leave' }).click();
+    await arrived(id, head);
+    await back();
+    await expect(unsaved(page)).toHaveCount(0);
+  }
+  expect(api.saves).toEqual([]);
+});
+
+test('at 320 px the save bar keeps its count on one line (#252)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await stubApi(page);
+  await openSettings(page);
+  await option(page, 'Blackjack pays', '6:5').click();
+  const count = unsaved(page).getByText('1 unsaved change');
+  expect((await count.boundingBox()).height).toBeLessThan(30);
 });
 
 test('on a phone the page does not scroll sideways and every control is at least 44px high (#84)', async ({ page }) => {
@@ -377,7 +422,15 @@ test('on a phone the page does not scroll sideways and every control is at least
     expect(controls.found, `${name}: controls under 44px`).toEqual([]);
     if (name === 'Table rules') expect(controls.count).toBeGreaterThan(30);
     if (name === 'Sound & haptics') expect((await page.getByRole('slider', { name: 'Volume' }).boundingBox()).height, 'Volume slider height').toBeGreaterThanOrEqual(44); // ranges are not in the selector above
+    if (name === 'Gameplay') { // #252: the line under the choice shows on a phone too, and the way to the strategy settings is a full target
+      const note = page.locator('#nt-tableMessages');
+      await note.scrollIntoViewIfNeeded();
+      await expect(note).toBeInViewport({ ratio: 1 });
+      expect((await page.getByRole('link', { name: 'Strategy settings' }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+    }
   }
+  const links = await tooSmall(page.locator('.s-links .s-link')); // #252
+  expect(links).toEqual({ count: 3, found: [] });
   await section(page, 'Table rules').click();
   await preset(page).click();
   const options = await tooSmall(page.locator('[data-preset]'));
@@ -386,3 +439,87 @@ test('on a phone the page does not scroll sideways and every control is at least
   const bottom = await tooSmall(page.locator('.danger-zone .btn'));
   expect(bottom.found).toEqual([]);
 });
+
+// Q5 (#238, WCAG 2.4.11): walks the page with `key` and names every stop that lies completely behind `cover` (the page head or the save bar).
+async function hiddenStops(page, key, cover) {
+  const found = [];
+  let stops = 0;
+  for (; stops < 200; stops++) {
+    await page.keyboard.press(key);
+    const stop = await page.evaluate((sel) => {
+      const el = document.activeElement;
+      if (el === document.body) return null;
+      const bar = document.querySelector(sel);
+      if (bar.contains(el)) return { inside: true };
+      const box = (el.matches('.sw input') ? el.closest('.sw') : el).getBoundingClientRect();
+      const over = bar.getBoundingClientRect();
+      return { hidden: box.top >= over.top - 1 && box.bottom <= over.bottom + 1 || box.bottom <= 0 || box.top >= innerHeight, name: `${el.id || el.textContent || el.getAttribute('name')} ${Math.round(box.top)}-${Math.round(box.bottom)}` };
+    }, cover);
+    if (!stop || (stop.inside && stops > 5)) break;
+    if (stop.hidden) found.push(stop.name);
+  }
+  return { found, stops };
+}
+
+for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }, { width: 320, height: 568 }]) {
+  test(`no keyboard stop is hidden behind the page head or the save bar, ${viewport.width}x${viewport.height} (Q5, #238)`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await stubApi(page);
+    await openSettings(page);
+    await option(page, 'Deck size', '8').click(); // the save bar shows
+    await expect(unsaved(page)).toBeVisible();
+    await section(page, 'Table rules').focus();
+    const down = await hiddenStops(page, 'Tab', '.dirty');
+    expect(down.stops).toBeGreaterThan(40);
+    expect(down.found, 'behind the save bar').toEqual([]);
+    const up = await hiddenStops(page, 'Shift+Tab', '.s-head');
+    expect(up.stops).toBeGreaterThan(40);
+    expect(up.found, 'behind the page head').toEqual([]);
+  });
+}
+
+test('Analytics on a phone: no keyboard stop of the Strategy section is hidden behind the page head (Q5, #238)', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await stubApi(page);
+  await login(page);
+  await page.goto('/stats#strategy');
+  await expect(page.getByRole('radiogroup', { name: 'Strategy help' })).toBeVisible();
+  await page.locator('#sec-simulator-h').focus();
+  const up = await hiddenStops(page, 'Shift+Tab', '.s-head');
+  expect(up.stops).toBeGreaterThan(10);
+  expect(up.found).toEqual([]);
+});
+
+// Q6 (#238): the bar goes with its buttons.
+for (const name of ['Save changes', 'Discard']) {
+  test(`${name} by keyboard puts the focus on the open section's header, on screen; by mouse the page does not move (Q6, #238)`, async ({ page }) => {
+    await stubApi(page);
+    await openSettings(page);
+    const header = section(page, 'Table rules');
+    const scroller = page.locator('.settings-screen');
+    const button = unsaved(page).getByRole('button', { name });
+    await option(page, 'Surrender', 'None').click();
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(header).toBeFocused();
+    await expect(header).toBeInViewport({ ratio: 1 });
+    if (name === 'Save changes') await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible(); // it makes the page head taller
+    const clearOfHead = async (el) => { const [bar, box] = [await page.locator('.s-head').boundingBox(), await el.boundingBox()]; return box.y >= bar.y + bar.height; };
+    expect(await clearOfHead(header)).toBe(true);
+
+    await option(page, 'Surrender', name === 'Discard' ? 'None' : 'Late').click();
+    expect(await scroller.evaluate((el) => el.scrollTop)).toBeGreaterThan(200);
+    // where a control is on screen, not scrollTop: "Saved" makes the head 30 px taller, and Chrome scrolls by as much to keep the page still
+    const place = async () => (await group(page, 'Surrender').boundingBox()).y;
+    const was = await place();
+    await button.click();
+    await expect(unsaved(page)).toHaveCount(0);
+    await expect(header).toBeFocused();
+    expect(await header.evaluate((el) => el.matches(':focus-visible'))).toBe(false); // no ring for a mouse
+    if (name === 'Save changes') await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
+    await expect.poll(async () => Math.abs(await place() - was)).toBeLessThan(2);
+    await section(page, 'Gameplay').click(); // Q3 with the taller head
+    expect(await clearOfHead(section(page, 'Gameplay'))).toBe(true);
+  });
+}

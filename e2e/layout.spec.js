@@ -1,7 +1,7 @@
 import { test, expect, stubApi, seedRandom, login, placeBet } from './fixtures';
 
 // The layout core (#80): the table never resizes between betting, dealing, the offers, your move and the results, the dock keeps
-// its height, the message line holds its 48 px, the tip line is 0 px, and Hit and Stay stay on screen at every size.
+// its height, the message line holds its 48 px, the tip line is 0 px, and Hit and Stand stay on screen at every size.
 // Seed 65 (see smoke.spec.js): 3 of diamonds + jack of spades (13) against an ace of clubs, 7 of clubs in the hole (no blackjack).
 // One round through it shows every face of the dock: betting, dealing, the offers, your move (after "No thanks"), the results.
 
@@ -48,7 +48,7 @@ async function playRound(page) {
   const hit = page.getByRole('button', { name: 'Hit', exact: true });
   await expect(hit).toBeEnabled({ timeout: 15_000 });
   await expect(page.getByText('Your move', { exact: true })).toBeVisible();
-  const stay = page.getByRole('button', { name: 'Stay', exact: true });
+  const stay = page.getByRole('button', { name: 'Stand', exact: true });
   await expect(stay).toBeEnabled();
   await stay.click();
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
@@ -102,7 +102,7 @@ test.describe('at 844x390 (a phone on its side)', () => {
   test.skip(({ isMobile }) => isMobile, 'the phone project runs the Pixel 7 round');
   test.use({ viewport: { width: 844, height: 390 } });
 
-  test('Hit and Stay are on screen and live on your turn, and the dock stays below the felt (#80)', async ({ page }) => {
+  test('Hit and Stand are on screen and live on your turn, and the dock stays below the felt (#80)', async ({ page }) => {
     await stubApi(page);
     await seedRandom(page, 65);
     await login(page);
@@ -110,7 +110,7 @@ test.describe('at 844x390 (a phone on its side)', () => {
     await page.getByRole('button', { name: 'Deal', exact: true }).click();
     await page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: 'No thanks' }).click();
     const hit = page.getByRole('button', { name: 'Hit', exact: true });
-    const stay = page.getByRole('button', { name: 'Stay', exact: true });
+    const stay = page.getByRole('button', { name: 'Stand', exact: true });
     await expect(hit).toBeEnabled({ timeout: 15_000 });
     await expect(stay).toBeEnabled();
     for (const key of [hit, stay]) {

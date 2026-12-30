@@ -6,6 +6,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     environment: 'jsdom',
+    env: { TZ: 'UTC' }, // auto currency reads the time zone (#252): tests must not depend on where they run
     setupFiles: ['src/_tests_/setup.js'],
     exclude: [...configDefaults.exclude, '.claude/**', 'e2e/**', 'e2e-live/**'],
     coverage: {

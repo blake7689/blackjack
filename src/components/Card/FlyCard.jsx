@@ -17,6 +17,7 @@ export default function FlyCard({ card, fk, dealOrder, moved = false, sideways =
   const ref = useRef(null);
   const innerRef = useRef(null);
   const copyRef = useRef(null);
+  const startRef = useRef(null); // when its flight starts, planned once
   // Decided once, from what this card saw when it mounted: cards on the board's first render never fly.
   const [fly] = useState(() => enabled && !moved && !reducedMotion());
   const [shown, setShown] = useState(!fly);
@@ -62,7 +63,9 @@ export default function FlyCard({ card, fk, dealOrder, moved = false, sideways =
     copyRef.current = copy;
     const now = performance.now();
     // The opening deal's cards start in order from the same moment (after a shuffle or a peek in progress); the others queue behind everything.
-    const start = dealOrder === undefined ? Math.max(now, queue.free) : Math.max(now, queue.gate) + dealOrder * timing.stagger;
+    // Planned once: StrictMode runs this effect again one card at a time, and two cards dealt together (a triple down) would then each queue
+    // behind the other, ending after the dealer's timer, which was set from the first plan.
+    const start = (startRef.current ??= dealOrder === undefined ? Math.max(now, queue.free) : Math.max(now, queue.gate) + dealOrder * timing.stagger);
     const delay = start - now;
     const turnAt = timing.slide * TURN_AT;
     const total = faced ? Math.max(timing.slide, turnAt + timing.flip) : timing.slide;

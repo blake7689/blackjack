@@ -14,5 +14,5 @@
 .dlg-overlay { position: fixed; inset: 0; z-index: 2000; display: flex; align-items: center; justify-content: center; padding: 16px; background: var(--scrim); backdrop-filter: blur(4px); }
 .dlg { box-sizing: border-box; border: 1px solid var(--line-2); border-radius: var(--r4); background: var(--surf); color: var(--tx); padding: 24px; max-width: 380px; width: 100%; }
 .dlg h2 { margin: 0 0 8px; font-family: var(--font-display); font-weight: 600; font-size: 22px; }
-.dlg p { margin: 0 0 20px; color: var(--tx-2); }
+.dlg p { margin: 0 0 20px; color: var(--tx-2); overflow-wrap: anywhere; } /* a strategy name of 40 characters with no space (#3) */
 .dlg-act { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }

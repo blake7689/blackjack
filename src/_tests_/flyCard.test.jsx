@@ -29,6 +29,18 @@ const mount = (props, flight = {}) => {
 beforeEach(() => { vi.useFakeTimers(); });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
+// #252: two cards in one commit (a triple down's): StrictMode re-runs each card's effect on its own, and neither may plan again behind the other's reservation.
+describe("FlyCard: two cards added at once under StrictMode", () => {
+  it("fly one after the other, and the queue ends when the second really lands", () => {
+    const [ace, two] = stackedShoe(["A", "2"]);
+    const cards = (list) => <StrictMode><Flight>{list.map((card) => <FlyCard key={card.id} fk={card.id} card={card} />)}</Flight></StrictMode>;
+    const view = render(cards([]));
+    const t0 = performance.now();
+    view.rerender(cards([ace, two]));
+    expect(queue.free).toBe(t0 + 2 * TOTAL);
+  });
+});
+
 describe("FlyCard: a new card", () => {
   it("flies face down from the shoe, turns over as it lands (the turn starts at 80 % of the flight) and counts as landed", () => {
     const t0 = performance.now();

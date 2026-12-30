@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { apiGet, apiPost, apiPut, apiDelete, getToken, setToken, clearToken, setUnauthorizedHandler, swapToken, COLD_START_TIMEOUT_MS } from "../api";
+import { apiGet, apiPost, apiPut, apiDelete, NO_ANSWER, getToken, setToken, clearToken, setUnauthorizedHandler, swapToken, COLD_START_TIMEOUT_MS } from "../api";
 
 const respond = (res) => {
   const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: 1 }), text: async () => "", ...res }));
@@ -22,11 +22,17 @@ describe("requests", () => {
     expect(fetch.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
   });
 
-  it("returns null for 204 or a body that is not JSON", async () => {
+  it("returns null for 204", async () => {
     respond({ status: 204 });
     expect(await apiPut("/x", {})).toBeNull();
-    respond({ json: async () => { throw new Error("empty"); } });
-    expect(await apiGet("/x")).toBeNull();
+  });
+
+  // As null it read as "no settings saved": the page then held the defaults, and the next save wrote them over the player's own (#238).
+  it("a 200 whose body is cut off, or is not JSON, is no answer: rejects without a status", async () => {
+    const cause = new SyntaxError("Unexpected end of JSON input");
+    respond({ json: async () => { throw cause; } });
+    const error = await apiGet("/x").catch((e) => e);
+    expect([error.message, error.status, error.cause]).toEqual([NO_ANSWER, undefined, cause]);
   });
 
   it("sends no body for GET and DELETE", async () => {
@@ -71,11 +77,24 @@ describe("timeout", () => {
     expect(timeout.mock.calls).toEqual([[90000], [5000]]);
   });
 
-  it("a timed-out or dropped request rejects without a status, which callers treat as unknown", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new DOMException("signal timed out", "TimeoutError"); }));
+  // Each browser words these its own way, and the pages print the message (#238).
+  it.each([
+    ["no connection, Chrome", new TypeError("Failed to fetch")],
+    ["no connection, Safari", new TypeError("Load failed")],
+    ["a timeout, Chrome", new DOMException("signal timed out", "TimeoutError")],
+    ["a timeout, Safari", new DOMException("Fetch is aborted", "AbortError")],
+  ])("%s: rejects in plain words, without a status, which callers treat as unknown", async (_, cause) => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw cause; }));
     const error = await apiPost("/x", {}).catch((e) => e);
-    expect(error.name).toBe("TimeoutError");
+    expect(error.message).toBe("No response from server. It may be paused; try again in a minute.");
     expect(error.status).toBeUndefined();
+    expect(error.cause).toBe(cause);
+  });
+
+  it("so does a refusal whose body never arrives", async () => {
+    respond({ ok: false, status: 400, text: async () => { throw new TypeError("network error"); } });
+    const error = await apiPost("/x", {}).catch((e) => e);
+    expect([error.message, error.status]).toEqual([NO_ANSWER, undefined]);
   });
 });
 
@@ -103,7 +122,7 @@ describe("errors", () => {
     }
   });
 
-  it("shows the API's specific errors, then its message, then the raw text, then a default", async () => {
+  it("shows the API's specific errors, then its message; an answer that is not the API's own is no response, its text never shown", async () => {
     respond({ ok: false, status: 400, text: async () => JSON.stringify({ message: "Registration failed.", errors: ["Username 'x' is already taken."] }) });
     await expect(apiPost("/x", {})).rejects.toThrow("Username 'x' is already taken.");
 
@@ -113,11 +132,10 @@ describe("errors", () => {
     respond({ ok: false, status: 400, text: async () => JSON.stringify({ message: "Insufficient credits." }) });
     await expect(apiPost("/x", {})).rejects.toThrow("Insufficient credits.");
 
-    respond({ ok: false, status: 401, text: async () => "Invalid username/email or password." });
-    await expect(apiPost("/x", {})).rejects.toThrow("Invalid username/email or password.");
-
-    respond({ ok: false, status: 500 });
-    await expect(apiDelete("/Player/1")).rejects.toThrow("DELETE /Player/1 failed");
+    for (const page of ["<html><body>503 Service Unavailable</body></html>", "", "null", '{"title":"Not ours"}']) {
+      respond({ ok: false, status: 503, text: async () => page });
+      expect(await apiDelete("/x").catch((e) => e)).toMatchObject({ message: NO_ANSWER, status: 503 });
+    }
   });
 
   it("signs out on a 401 to a signed-in request, but not on a failed login", async () => {
@@ -125,13 +143,43 @@ describe("errors", () => {
     setUnauthorizedHandler(onUnauthorized);
 
     respond({ ok: false, status: 401 });
-    await expect(apiPost("/auth/login", {})).rejects.toThrow();
+    for (const url of ["/auth/login", "/auth/register"]) await expect(apiPost(url, {})).rejects.toMatchObject({ status: 401 });
     expect(onUnauthorized).not.toHaveBeenCalled();
 
     setToken("expired");
     await expect(apiGet("/player/me")).rejects.toThrow();
     expect(onUnauthorized).toHaveBeenCalledOnce();
     expect(getToken()).toBeNull();
+  });
+});
+
+// The token can go from the storage while the player is still signed in (site data cleared): the table must not play on without the server (#238).
+describe("a request sent without a token", () => {
+  it("a 401 to it signs out", async () => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const fetch = respond({ ok: false, status: 401 });
+    await expect(apiPost("/ledger/bet", {})).rejects.toMatchObject({ status: 401 });
+    expect(fetch.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(onUnauthorized).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ["a sign-in", async () => setToken("next")],
+    ["a password change", () => swapToken(async () => setToken("next"))],
+  ])("is never sent again with the token %s brought meanwhile, and leaves that session alone", async (_, bring) => {
+    const onUnauthorized = vi.fn();
+    setUnauthorizedHandler(onUnauthorized);
+    const { calls, fetch } = controlled();
+    const sent = apiPost("/ledger/bet", {}).catch((e) => e);
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    await bring();
+    calls[0].resolve(unauthorized);
+    expect(await Promise.race([sent, new Promise((resolve) => { setTimeout(resolve, 100, "sent again"); })])).toMatchObject({ status: 401 });
+    expect(fetch).toHaveBeenCalledOnce();
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(getToken()).toBe("next");
   });
 });
 
@@ -340,7 +388,21 @@ describe("token storage", () => {
     vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
 
     expect(() => setToken("tok-3")).not.toThrow();
-    expect(getToken()).toBeNull();
+    expect(getToken()).toBe("tok-3"); // kept for this tab only: without it nobody could sign in (#238)
     expect(() => clearToken()).not.toThrow();
+    expect(getToken()).toBeNull();
+  });
+
+  it("a token the storage refused hides the one it still holds, and signing out drops both", () => {
+    setToken("old");
+    const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+    setToken("new");
+    expect(getToken()).toBe("new");
+    full.mockRestore();
+    clearToken();
+    expect(getToken()).toBeNull();
+    setToken("later"); // stored again: a sign-out in the storage alone counts
+    sessionStorage.clear();
+    expect(getToken()).toBeNull();
   });
 });

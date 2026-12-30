@@ -176,7 +176,7 @@ describe("Dock keys follow the table rules (#91)", () => {
 
     it("Hit is hidden on a split ace without hitSplitAces, and shown with it", () => {
       renderHand(["A", "5"], splitAces);
-      expect([has("Hit"), has("Stay")]).toEqual([false, true]);
+      expect([has("Hit"), has("Stand")]).toEqual([false, true]);
       cleanup();
       renderHand(["A", "5"], splitAces, { hitSplitAces: true });
       expect(has("Hit")).toBe(true);
@@ -184,7 +184,7 @@ describe("Dock keys follow the table rules (#91)", () => {
 
     it("an A-A that may be split again can split or stay but not hit; with hitSplitAces it can hit too", () => {
       renderHand(["A", "A"], splitAces, { resplitAces: true });
-      expect([has("Hit"), has("Split"), has("Stay")]).toEqual([false, true, true]);
+      expect([has("Hit"), has("Split"), has("Stand")]).toEqual([false, true, true]);
       cleanup();
       renderHand(["A", "A"], splitAces, { resplitAces: true, hitSplitAces: true });
       expect([has("Hit"), has("Split")]).toEqual([true, true]);
@@ -278,7 +278,7 @@ describe("GameBoard", () => {
 
   it("wires the dock's keys to the hand in play", () => {
     const { gameActions, container } = renderUI(<GameBoard />, { game: { ...playing, selectedHandIndex: 1, hands: [hand(["10", "9"], { status: HandStatus.DONE }), ...playing.hands] } });
-    ["Hit", "Stay", "Double", "Split"].forEach((name) => fireEvent.click(screen.getByRole("button", { name })));
+    ["Hit", "Stand", "Double", "Split"].forEach((name) => fireEvent.click(screen.getByRole("button", { name })));
     expect(screen.queryByRole("button", { name: "Triple" })).toBeNull();
     for (const act of ["hit", "stand", "double", "split"]) expect(gameActions[act]).toHaveBeenCalledWith(1);
     expect(gameActions.continueRound).not.toHaveBeenCalled();
@@ -413,10 +413,10 @@ describe("GameBoard", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
-  it("dims Double and Split on a hand whose stake was refused, and leaves Hit and Stay live", () => {
+  it("dims Double and Split on a hand whose stake was refused, and leaves Hit and Stand live", () => {
     renderUI(<GameBoard />, { game: { ...playing, hands: [hand(["8", "8"], { bet: 0 })] } });
     const off = (name) => screen.getByRole("button", { name }).getAttribute("aria-disabled");
-    expect([off("Double"), off("Split"), off("Hit"), off("Stay")]).toEqual(["true", "true", null, null]);
+    expect([off("Double"), off("Split"), off("Hit"), off("Stand")]).toEqual(["true", "true", null, null]);
   });
 
   it("continues on a click on the felt after the round, and hides an empty dealer", () => {
@@ -746,7 +746,7 @@ describe("a split hand waiting for its card (#133)", () => {
 
   it("the dock dims every key while the hand in play waits for its card", () => {
     dock([hand(["8", "5"], { isSplit: true }), waiting()]);
-    for (const name of ["Hit", "Stay", "Double", "Triple", "Split"]) expect(key(name).getAttribute("aria-disabled"), name).toBe("true");
+    for (const name of ["Hit", "Stand", "Double", "Triple", "Split"]) expect(key(name).getAttribute("aria-disabled"), name).toBe("true");
   });
 
   it("the same hand without the flag is offered its keys, and again once the card has come", () => {
@@ -754,7 +754,7 @@ describe("a split hand waiting for its card (#133)", () => {
     expect(key("Hit").getAttribute("aria-disabled")).toBeNull();
     cleanup();
     const { gameActions } = dock([hand(["8", "5"], { isSplit: true }), hand(["8", "5"], { isSplit: true, awaitingCard: false, totals: [13], total: 13 })]);
-    fireEvent.click(key("Stay"));
+    fireEvent.click(key("Stand"));
     expect(gameActions.stand).toHaveBeenCalledWith(1);
   });
 
@@ -775,13 +775,13 @@ describe("a split hand waiting for its card (#133)", () => {
       settleDeal();
       expect([...container.querySelectorAll(".player-hand")].map((h) => h.querySelectorAll(".fly-card").length)).toEqual([2, 1]);
       expect(key("Hit").getAttribute("aria-disabled")).toBe("true");
-      expect(key("Stay").getAttribute("aria-disabled")).toBe("true");
+      expect(key("Stand").getAttribute("aria-disabled")).toBe("true");
       Object.assign(gameState, step(waiting, { type: "DEAL_SPLIT_CARD" }));
       rerender(<GameBoard />);
       settleDeal();
       expect([...container.querySelectorAll(".player-hand")].map((h) => h.querySelectorAll(".fly-card").length)).toEqual([2, 2]);
       expect(key("Hit").getAttribute("aria-disabled")).toBeNull();
-      expect(key("Stay").getAttribute("aria-disabled")).toBeNull();
+      expect(key("Stand").getAttribute("aria-disabled")).toBeNull();
     });
   });
 });

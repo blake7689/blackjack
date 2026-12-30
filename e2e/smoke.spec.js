@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, submitLogin, login, VEGAS, placeBet } from './fixtures';
+import { test, expect, stubApi, seedRandom, submitLogin, login, VEGAS, placeBet, settleBody } from './fixtures';
 import { expectNoSeriousA11y } from './a11y';
 import { gameReducer, initialGameState } from '../src/utils/gameReducer';
 
@@ -38,7 +38,7 @@ test('cold-start session restore waits out a slow API (#75)', async ({ page }) =
 // size, so a change of the fixture's deck count means a new seed. To re-pick: replay those steps over createShoe (src/utils/cards.js) and keep a round whose
 // cards are all different, with no pair, no blackjack, no ace or ten up, a Hit that neither busts nor makes 21, and a dealer that has to draw.
 //   player king of diamonds + 4 of clubs = 14, dealer 6 of clubs up + jack of hearts in the hole (16, no blackjack).
-//   Hit draws the 5 of hearts (19); Stay; the dealer flips the hole card and draws the 3 of diamonds (19: a push).
+//   Hit draws the 5 of hearts (19); Stand; the dealer flips the hole card and draws the 3 of diamonds (19: a push).
 // If the app's use of Math.random changes, these card assertions fail first and the seed needs re-picking.
 test('the keys wait while cards move through a whole round (#72)', async ({ page }) => {
   const api = await stubApi(page);
@@ -75,7 +75,7 @@ test('the keys wait while cards move through a whole round (#72)', async ({ page
   await expect(page.getByRole('img', { name: '6 of clubs' })).toBeVisible();
   await page.getByRole('button', { name: 'Hit' }).click({ timeout: 15_000 });
   await expect(page.getByRole('img', { name: '5 of hearts' })).toBeVisible();
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('img', { name: 'jack of hearts' })).toBeVisible(); // the hole card was flipped
   await page.getByRole('button', { name: 'Next hand' }).click();
@@ -88,8 +88,8 @@ test('the keys wait while cards move through a whole round (#72)', async ({ page
   expect(watch.motionFrames, 'watcher saw cards moving').toBeGreaterThan(0);
 
   await expect.poll(() => api.settles.length).toBe(1);
-  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: expect.any(Number), requestId: expect.stringMatching(V4) }]);
+  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) }]);
+  expect(api.settles).toEqual([settleBody(expect.any(Number))]);
   expect(api.bets[0].requestId).not.toBe(api.settles[0].requestId);
 });
 
@@ -111,8 +111,8 @@ test('surrendering a hand returns half the bet, in one settle (#91)', async ({ p
   await expect(page.getByRole('button', { name: 'Surrender' })).toHaveCount(0); // the results dock has no Surrender key
 
   await expect.poll(() => api.settles.length).toBe(1);
-  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: 5, requestId: expect.stringMatching(V4) }]);
+  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) }]);
+  expect(api.settles).toEqual([settleBody(5)]);
 });
 
 // Offers (#91). Seeds picked by script like seed 183 (same steps: 4 router keys, then the settings-load shoe and the game-start shoe, Vegas 6 decks), keeping the
@@ -149,11 +149,11 @@ test('insurance against an ace: half the bet is a separate ledger bet, the hole 
 
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toEqual([
-    { amount: 10, newRound: true, requestId: expect.stringMatching(V4) },
-    { amount: 5, newRound: false, requestId: expect.stringMatching(V4) }, // an ordinary bet: no extra field for the API
+    { amount: 10, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) },
+    { amount: 5, newRound: false, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) }, // an ordinary bet: no extra field for the API
   ]);
   expect(api.bets[1].requestId).not.toBe(api.bets[0].requestId);
-  expect(api.settles).toEqual([{ payout: 15, requestId: expect.stringMatching(V4) }]); // the lost hand pays nothing; the insurance pays 2:1 and its stake back
+  expect(api.settles).toEqual([settleBody(15)]); // the lost hand pays nothing; the insurance pays 2:1 and its stake back
   expect(api.failed).toEqual([]);
 });
 
@@ -165,16 +165,16 @@ test('"No thanks" at the offers: no insurance bet, the dealer checks, the hole c
   await expect(page.getByRole('img', { name: '7 of clubs' })).toHaveCount(0);
 
   await offers.getByRole('button', { name: 'No thanks' }).click();
-  await expect(page.getByRole('button', { name: 'Stay' })).toBeEnabled({ timeout: 15_000 }); // the peek found nothing: the player's turn
+  await expect(page.getByRole('button', { name: 'Stand' })).toBeEnabled({ timeout: 15_000 }); // the peek found nothing: the player's turn
   await expect(page.getByRole('img', { name: '7 of clubs' })).toHaveCount(0); // the hole card is still face down
   await expect(page.getByRole('group', { name: 'Offers' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Stay' }).click();
+  await page.getByRole('button', { name: 'Stand' }).click();
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect(page.getByRole('img', { name: '7 of clubs' })).toBeVisible();
 
   await expect.poll(() => api.settles.length).toBe(1);
-  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: 0, requestId: expect.stringMatching(V4) }]); // 13 against a soft 18
+  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) }]);
+  expect(api.settles).toEqual([settleBody(0)]); // 13 against a soft 18
 });
 
 test('early surrender is offered before the peek: the half bet is kept although the dealer has blackjack, and it is not offered again (#91)', async ({ page }) => {
@@ -193,8 +193,8 @@ test('early surrender is offered before the peek: the half bet is kept although 
   await expect(page.getByRole('button', { name: 'Surrender' })).toHaveCount(0); // the results dock has no Surrender key
 
   await expect.poll(() => api.settles.length).toBe(1);
-  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4) }]);
-  expect(api.settles).toEqual([{ payout: 5, requestId: expect.stringMatching(V4) }]);
+  expect(api.bets).toEqual([{ amount: 10, newRound: true, requestId: expect.stringMatching(V4), roundId: expect.stringMatching(V4) }]);
+  expect(api.settles).toEqual([settleBody(5)]);
 });
 
 // #196: the game-flow fixes, in a real browser (history, the retry timer, a held request, the 48 px line).
@@ -239,7 +239,7 @@ test('browser Back to Home, then Play, keeps the live round and its stake (#196)
   await expect(page).toHaveURL(/\/game$/);
   for (const card of ['king of diamonds', '4 of clubs', '6 of clubs']) await expect(page.getByRole('img', { name: card })).toBeVisible();
   await expect(page.locator('#bal')).toHaveText('$990');
-  await page.getByRole('button', { name: 'Stay' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.bets).toHaveLength(1);
@@ -280,7 +280,7 @@ test('saved settings that arrive mid-round wait for the next hand (#196)', async
   await openUnloadedTable(page);
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
-  const stay = page.getByRole('button', { name: 'Stay' });
+  const stay = page.getByRole('button', { name: 'Stand' });
   await expect(stay).toBeEnabled({ timeout: 15_000 });
   await expect.poll(() => settingsGets(api)).toBeGreaterThan(1);
   const answered = page.waitForResponse((r) => r.url().endsWith('/player/me/settings') && r.ok());
@@ -341,7 +341,7 @@ test('a payout the server refuses is said in place of the verdict until the next
 function amountNotices() {
   const big = 1234567.5;
   const reduce = (state, action) => gameReducer({ ...initialGameState, ...state }, action);
-  const payout = reduce({}, { type: 'BET_REJECTED', payout: big });
+  const payout = reduce({}, { type: 'BET_REJECTED', seq: 1, payout: big }); // with the settle's seq, as GameProvider sends it
   const broke = {
     type: 'END_ROUND', credits: 0, state: { initialBet: big, settings: { ...initialGameState.settings, resetInitialBet: true, autoDeal: true } },
   };
@@ -390,7 +390,7 @@ test('a refusal that arrives a round late never replaces the new round\'s verdic
   await expect(page.locator('.rack-wrap:not(.off)')).toBeVisible({ timeout: 15_000 });
   await placeBet(page);
   await page.getByRole('button', { name: 'Deal', exact: true }).click();
-  const stay = page.getByRole('button', { name: 'Stay' });
+  const stay = page.getByRole('button', { name: 'Stand' });
   await expect(stay).toBeEnabled({ timeout: 15_000 });
 
   release();

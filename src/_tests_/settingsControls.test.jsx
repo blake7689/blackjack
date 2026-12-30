@@ -245,6 +245,7 @@ describe("Row, Radio, Switch and Slider", () => {
     expect(input.getAttribute("aria-describedby")).toBe("hd-d");
     expect(input.style.getPropertyValue("--pct")).toBe("25%");
     expect(screen.getByText("2.5 s").tagName).toBe("OUTPUT");
+    expect(input.getAttribute("aria-valuetext")).toBe("2.5 s"); // what a screen reader says, not the 2500 it holds (#238)
     expect(document.querySelector(".stops")).toBeNull();
     fireEvent.change(input, { target: { value: "5000" } });
     expect(onChange).toHaveBeenCalledWith(5000);
@@ -342,6 +343,45 @@ describe("ConfirmDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep my profile" }));
     expect(document.activeElement).toBe(opener);
     expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true); // no trap left behind
+  });
+
+  describe("while busy", () => {
+    const busyDialog = (props) => {
+      const onSafe = vi.fn();
+      const onDanger = vi.fn();
+      render(<ConfirmDialog title="T" body="B" safe="Keep it" danger="Deleting..." busy onSafe={onSafe} onDanger={onDanger} {...props} />);
+      return { onSafe, onDanger, keep: screen.getByRole("button", { name: "Keep it" }), go: screen.getByRole("button", { name: "Deleting..." }) };
+    };
+
+    it("by default both buttons and Escape do nothing", () => {
+      const { onSafe, onDanger, keep, go } = busyDialog();
+      expect(keep.getAttribute("aria-disabled")).toBe("true");
+      expect(go.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(keep);
+      fireEvent.click(go);
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(onSafe).not.toHaveBeenCalled();
+      expect(onDanger).not.toHaveBeenCalled();
+    });
+
+    it("leavable: the safe button and Escape still answer, and only the danger button waits", () => {
+      const { onSafe, onDanger, keep, go } = busyDialog({ leavable: true });
+      expect(keep.getAttribute("aria-disabled")).toBeNull();
+      expect(go.getAttribute("aria-disabled")).toBe("true");
+      fireEvent.click(go);
+      expect(onDanger).not.toHaveBeenCalled();
+      fireEvent.click(keep);
+      fireEvent.keyDown(document, { key: "Escape" });
+      expect(onSafe).toHaveBeenCalledTimes(2);
+    });
+
+    it("not busy, leavable changes nothing: both buttons work", () => {
+      const { onSafe, onDanger, keep, go } = busyDialog({ leavable: true, busy: false });
+      fireEvent.click(go);
+      fireEvent.click(keep);
+      expect(onDanger).toHaveBeenCalledOnce();
+      expect(onSafe).toHaveBeenCalledOnce();
+    });
   });
 
   it("Escape calls the newest onSafe, not the first one", () => {
