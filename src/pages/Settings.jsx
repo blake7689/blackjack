@@ -196,7 +196,9 @@ export default function Settings() {
       const sent = pick(settingsChanged);
       const request = changeSettings(sent); // applies here at once; the promise is the save to the account
       forget(sent);
-      try { await request; } catch { problems.push(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE); }
+      try {
+        if (await request === false) return setSaving(false); // signed out meanwhile, as above
+      } catch { problems.push(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE); }
     }
     setNotice(problems.length ? { text: problems.join(" "), error: true } : { text: "Saved" });
     setSaving(false);

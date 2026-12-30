@@ -473,6 +473,15 @@ describe("Settings: the Save and Discard bar", () => {
     expect(note().className).not.toContain("error");
   });
 
+  it("a save dropped by a sign-out never says 'Saved' (#238)", async () => {
+    open({}, { actions: { changeSettings: vi.fn().mockResolvedValue(false) } });
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    fireEvent.click(saveButton());
+    await flush();
+    expect(document.querySelector(".s-note")).toBeNull();
+  });
+
   it("an unchanged draft saves nothing: Rebet on then off, a preset and back, the same chips", () => {
     const { gameActions } = open();
     show("Gameplay");

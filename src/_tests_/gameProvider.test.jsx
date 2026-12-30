@@ -1098,6 +1098,127 @@ describe("GameProvider: no save before the saved settings have loaded (#91)", ()
   });
 });
 
+// Each save sends every setting, so two on the way at once could land in either order and the older one would win.
+describe("GameProvider: one settings save at a time (#238 S1)", () => {
+  // saveSettings answers by hand: sent[i] is { body, resolve, reject }, in the order they went out.
+  let sent;
+  beforeEach(() => {
+    sent = [];
+    remote.token = "token";
+    remote.saveSettings.mockImplementation((body) => new Promise((resolve, reject) => { sent.push({ body, resolve, reject }); }));
+  });
+  const ready = async () => {
+    const view = setup({ signedIn: true });
+    await flush();
+    return view;
+  };
+  const change = (ctx, values) => {
+    const outcome = {};
+    act(() => { ctx.actions.changeSettings(values).then((v) => { outcome.is = v === false ? "dropped" : "saved"; }, (e) => { outcome.is = e.message; }); });
+    return outcome;
+  };
+  const answer = (i, how, value) => act(async () => { sent[i][how](value); });
+
+  it("sends the first at once and holds the rest: then one save, of the newest object, and every promise settles with it", async () => {
+    const { ctx } = await ready();
+    const first = change(ctx, { strategyHelp: "coach" });
+    expect(sent.map((s) => s.body.strategyHelp)).toEqual(["coach"]);
+    const second = change(ctx, { strategyHelp: "check" });
+    const third = change(ctx, { playTimeout: 500 });
+    expect(sent).toHaveLength(1);
+    await answer(0, "resolve");
+    expect([first.is, second.is, third.is]).toEqual(["saved", undefined, undefined]);
+    expect(sent.map((s) => s.body).slice(1)).toEqual([{ v: 5, ...ctx.state.settings }]);
+    expect(sent[1].body).toMatchObject({ strategyHelp: "check", playTimeout: 500 });
+    await answer(1, "resolve");
+    expect([second.is, third.is]).toEqual(["saved", "saved"]);
+    change(ctx, { playTimeout: 250 }); // the line is clear again
+    expect(sent).toHaveLength(3);
+  });
+
+  it("two changes in one tick are both in what is saved", async () => {
+    const { ctx } = await ready();
+    act(() => { ctx.actions.changeSetting("playTimeout", 500); ctx.actions.changeSetting("handSpots", 2); });
+    await answer(0, "resolve");
+    expect(sent.at(-1).body).toMatchObject({ playTimeout: 500, handSpots: 2 });
+    expect(ctx.state.settings).toMatchObject({ playTimeout: 500, handSpots: 2 });
+  });
+
+  it.each([["resolve", "saved"], ["reject", "offline"]])("a save that fails while a newer one waits ends as the newer one does (%s)", async (how, outcome) => {
+    const { ctx } = await ready();
+    const first = change(ctx, { playTimeout: 500 });
+    const second = change(ctx, { playTimeout: 250 });
+    await answer(0, "reject", new Error("timed out"));
+    expect([first.is, sent.length]).toEqual([undefined, 2]);
+    await answer(1, how, new Error("offline"));
+    expect([first.is, second.is]).toEqual([outcome, outcome]);
+  });
+
+  it("a save that fails with none waiting fails", async () => {
+    const { ctx } = await ready();
+    const only = change(ctx, { playTimeout: 500 });
+    await answer(0, "reject", new Error("offline"));
+    expect([only.is, sent.length]).toEqual(["offline", 1]);
+  });
+
+  it("the queue outlives a change of the shoe's size, which rebuilds the actions", async () => {
+    const { ctx } = await ready();
+    change(ctx, { deckCount: 8 });
+    change(ctx, { playTimeout: 500 });
+    expect(sent).toHaveLength(1);
+  });
+
+  const signOut = (ctx, player, rerender, signedIn = false) => rerender(
+    <MemoryRouter initialEntries={["/game"]}>
+      <PlayerContext.Provider value={signedIn ? player : { player: null, getCredits: () => 0, applyCreditEvent: () => {} }}>
+        <GameProvider><Probe ctx={ctx} /></GameProvider>
+      </PlayerContext.Provider>
+    </MemoryRouter>);
+
+  it.each(["resolve", "reject"])("a waiting save is dropped at sign-out, never sent for the next account, and its promise still settles (the first one: %s)", async (how) => {
+    const { ctx, player, rerender } = await ready();
+    change(ctx, { playTimeout: 500 });
+    const waiting = change(ctx, { playTimeout: 250 });
+    signOut(ctx, player, rerender);
+    await flush();
+    signOut(ctx, player, rerender, true); // the next account
+    await flush();
+    const next = change(ctx, { playTimeout: 750 }); // which does not wait for the last one's save
+    expect(sent.map((s) => s.body.playTimeout)).toEqual([500, 750]);
+    await answer(0, how, new Error("offline"));
+    expect(waiting.is).toBe("dropped");
+    await answer(1, "resolve");
+    expect([next.is, sent.length]).toEqual(["saved", 2]);
+  });
+
+  it("a 401 on the save in flight signs out: the waiting one is not sent without a token", async () => {
+    const { ctx } = await ready();
+    const first = change(ctx, { playTimeout: 500 });
+    const waiting = change(ctx, { playTimeout: 250 });
+    remote.token = null; // api.js clears it before the answer arrives here
+    await answer(0, "reject", new Error("Unauthorized"));
+    expect([first.is, waiting.is, sent.length]).toEqual(["dropped", "dropped", 1]);
+  });
+
+  it("a table rule saved while the results show: one settle, under the old rules, and one save (with S3)", async () => {
+    const { ctx, player } = await ready();
+    shoes.push(stackedShoe(["10", "10", "9", "6", "K"]));
+    act(() => ctx.actions.resetGame(GamePhases.PRE_DEAL));
+    act(() => ctx.actions.addBet(10));
+    act(() => ctx.actions.deal());
+    tick();
+    act(() => ctx.actions.stand(0));
+    while (ctx.state.phase !== GamePhases.RESULTS) tick();
+    change(ctx, { blackjackPayout: "6:5" });
+    for (let i = 0; i < 5; i++) tick();
+    await answer(0, "resolve");
+    const settles = player.applyCreditEvent.mock.calls.map(([e]) => e).filter((e) => e.kind === "settle");
+    expect(settles).toEqual([expect.objectContaining({ amount: 20, round: expect.objectContaining({ preset: "Vegas" }) })]);
+    expect(sent.map((s) => s.body.blackjackPayout)).toEqual(["6:5"]);
+    expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, settings: { blackjackPayout: "6:5" } });
+  });
+});
+
 describe("GameProvider surrender (#91)", () => {
   it("surrender(handIdx) gives up the hand: half the bet comes back in the one settle, and the dealer takes no card", () => {
     shoes.push(stackedShoe(["10", "6", "6", "K", "2"])); // Vegas: late surrender, the dealer peeks, 6 + K = 16
@@ -1923,6 +2044,7 @@ describe("GameProvider multi-hand (#59)", () => {
     expect([ctx.state.shoe, cards.createShoe.mock.calls.length]).toEqual([shoe, made]);
     expect([ctx.state.betSpots, player.getCredits()]).toEqual([[10, 0, 0], 90]);
     expect(events(player).filter((e) => e.kind === "local").map((e) => e.amount)).toEqual([-10, -25, 25]);
+    await flush(); // it waits for the first save's answer
     expect(remote.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ handSpots: 1 }));
   });
 
