@@ -44,6 +44,27 @@ describe('the Static Web Apps workflow', () => {
   });
 });
 
+// #256: the step limit must outlast the install script's worst case, or the retry it exists for is cut off.
+describe('the browser install limits', () => {
+  const script = read('scripts', 'install-playwright-browser.sh');
+  const value = (pattern) => Number(script.match(pattern)[1]);
+  // attempts x (limit + 5 s kill grace) + clear_apt (lock wait + 3 s + ~10 s dpkg repair) + the pause
+  const worst = value(/^attempts=(\d+)/m) * (value(/PW_ATTEMPT_TIMEOUT:-(\d+)/) + 5) + value(/PW_LOCK_WAIT:-(\d+)/) + 13 + value(/PW_RETRY_SLEEP:-(\d+)/);
+  const steps = files.flatMap((name) => [...workflow(name).matchAll(/run: bash scripts\/install-playwright-browser\.sh\n(?:\s+env:\n\s+\S.*\n)?\s+timeout-minutes: (\d+)/g)]
+    .map((found) => [name, Number(found[1])]));
+
+  it('every install step allows for the script\'s worst case', () => {
+    expect(steps).toHaveLength(3); // e2e, and the two live smoke jobs
+    for (const [name, minutes] of steps) expect(minutes * 60, name).toBeGreaterThan(worst);
+  });
+
+  it('the e2e job outlasts its step limits together, so a step reports before the job is cut', () => {
+    const [limit, ...stepLimits] = [...job(workflow('ci.yml'), 'e2e').matchAll(/timeout-minutes: (\d+)/g)].map((found) => Number(found[1]));
+    expect(stepLimits).toHaveLength(2);
+    expect(limit).toBeGreaterThan(stepLimits[0] + stepLimits[1]);
+  });
+});
+
 describe('dependabot.yml', () => {
   it.each(['npm', 'github-actions'])('updates %s from the repo root', (ecosystem) => {
     const entry = read('.github', 'dependabot.yml').split('- package-ecosystem: ').find((part) => part.startsWith(`${ecosystem}\n`));

@@ -36,8 +36,9 @@ async function fakeFetch(url, { method, headers, body }) {
       return reply(200, {});
     case "PUT /player/me": // the session was revoked
       return reply(401, { message: "Unauthorized" });
+    case "PUT /player/me/settings": // as the API: no token, no save
+      return name ? reply(204, null) : reply(401, { message: "Unauthorized" });
     case "PUT /player/me/password":
-    case "PUT /player/me/settings":
     case "DELETE /player/me":
       return reply(204, null);
     case "POST /ledger/bet":
@@ -218,6 +219,47 @@ describe("Log out while the results show", () => {
     expect(calls.filter((url) => url.endsWith("/ledger/settle"))).toEqual([]);
     expect(ctx.player.player).toMatchObject({ userName: "bob", credits: 500 });
     expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, payoutNotice: null, session: { rounds: 0, net: 0 } });
+  });
+});
+
+// #256 C2: the Settings page's Save, with the real providers.
+describe("saving settings on the Settings page (#256)", () => {
+  const asks = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+  const save = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Gameplay/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /hand totals/i }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    await flush();
+  };
+
+  it("with the token gone from storage it is sent, answered 401 and signs out: it never says Saved", async () => {
+    const calls = [];
+    vi.stubGlobal("fetch", (url, init) => { calls.push([init.method, url.replace(/^.*?\/player/, "/player"), init.headers.Authorization]); return fakeFetch(url, init); });
+    const ctx = await setup({ at: "/settings" });
+    sessionStorage.removeItem("bj.token");
+    await save();
+    expect(calls.filter(([method, url]) => method === "PUT" && url === "/player/me/settings")).toEqual([["PUT", "/player/me/settings", undefined]]);
+    expect(ctx.player.player).toBeNull();
+    expect(ctx.player.notice).toBe("You were signed out.");
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("closing the tab after Save asks until the server answers, then says Saved and lets go", async () => {
+    let answer;
+    vi.stubGlobal("fetch", async (url, init) => {
+      if (init.method === "PUT" && url.endsWith("/player/me/settings")) await new Promise((resolve) => { answer = resolve; });
+      return fakeFetch(url, init);
+    });
+    await setup({ at: "/settings" });
+    expect(asks()).toBe(false);
+    await save();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull(); // the draft is gone, so only the unsent save can ask
+    expect(asks()).toBe(true);
+    await act(async () => { answer(); });
+    await flush();
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(asks()).toBe(false);
   });
 });
 

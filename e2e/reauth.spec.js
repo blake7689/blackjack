@@ -1,4 +1,4 @@
-import { test, expect, stubApi, login, submitLogin, placeBet, ACCOUNT_PASSWORD } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, submitLogin, placeBet, ACCOUNT_PASSWORD } from './fixtures';
 
 // BlackJackAPI#71: changing the username or email, and deleting the profile, need the current password. The stub follows the API's rules and records
 // every body. Runs in all three projects: where the focused field ends up depends on the screen's size and engine.
@@ -328,4 +328,63 @@ test('pressing Change password twice, and again after leaving Settings, sends on
   expect(api.passwords).toHaveLength(1);
   await expect(page.getByText('Please log in to manage settings.')).toHaveCount(0);
   expect(await page.evaluate(() => sessionStorage.getItem('bj.token'))).toBe('e2e-token-2');
+});
+
+// #256: a payout owed at a sign-out is kept in memory (no reload) and sent after the same player signs in again. Seed 183 (smoke.spec.js): Surrender pays half the bet back.
+test('a payout still being sent at Log out goes out, the very same, after signing in again (#256)', async ({ page }) => {
+  const api = await stubApi(page);
+  await seedRandom(page, 183);
+  const bodies = [];
+  let down = true;
+  await page.route('http://api.e2e.test/**/ledger/settle', (route) => {
+    if (route.request().method() !== 'POST') return route.fallback(); // the preflight
+    bodies.push(route.request().postData());
+    return down ? route.abort() : route.fallback(); // no answer: the app keeps trying while signed in
+  });
+  await login(page);
+  await placeBet(page);
+  await page.getByRole('button', { name: 'Deal', exact: true }).click();
+  await page.getByRole('button', { name: 'Surrender' }).click({ timeout: 15_000 });
+  await expect.poll(() => bodies.length, { timeout: 15_000 }).toBeGreaterThan(0);
+
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Log out?' });
+  await expect(dialog).toContainText("A payout is still being sent. It will be sent when you sign in again, if you don't reload or close this page first.");
+  await dialog.getByRole('button', { name: 'Log out' }).click();
+  await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
+  down = false;
+
+  // by hand, not submitLogin: its page.goto would reload, and the kept payout with it
+  await page.getByRole('link', { name: 'Log in' }).click();
+  await page.getByPlaceholder('Username or Email').fill('tester');
+  await page.getByPlaceholder('Password').fill('not-a-real-password');
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+
+  await expect.poll(() => api.settles.length, { timeout: 15_000 }).toBe(1);
+  expect(new Set(bodies).size).toBe(1); // one requestId, roundId and summary on every attempt
+  expect(api.settles[0]).toEqual(JSON.parse(bodies[0]));
+  expect(api.settles[0].payout).toBe(5);
+  await expect(page.locator('#bal')).toHaveText('$995');
+});
+
+test('closing the tab while a settings save has no answer asks first (#256)', async ({ page }) => {
+  await stubApi(page);
+  let saves = 0;
+  await page.route('http://api.e2e.test/**/player/me/settings', (route) => {
+    if (route.request().method() !== 'PUT') return route.fallback();
+    saves += 1; // never answered
+  });
+  await openSettings(page);
+  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await page.locator('label.sw', { hasText: 'Show hand totals' }).click(); // the checkbox itself sits under the drawn switch
+  await save(page).click();
+  await expect.poll(() => saves).toBe(1);
+  await expect(page.getByRole('region', { name: 'Unsaved changes', exact: true })).toHaveCount(0); // the page's own draft warning is gone
+
+  const asked = page.waitForEvent('dialog');
+  await page.close({ runBeforeUnload: true });
+  const prompt = await asked;
+  expect(prompt.type()).toBe('beforeunload');
+  await prompt.dismiss();
 });

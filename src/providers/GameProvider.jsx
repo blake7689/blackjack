@@ -21,6 +21,7 @@ const ENTRY_ROUTES = new Set(["/", "/login", "/signup"]);
 const REFUSED_PAYOUT_READ_MS = 4000;
 // The least auto deal shows each hand of the results before taking the cards (#252).
 const HAND_READ_MS = 1000;
+const warnUnsaved = (e) => { e.preventDefault(); e.returnValue = ""; }; // its own function: a shared one would let one warning remove another's
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(gameReducer, initialGameState, (s) => ({ ...s, settings: readLook(s.settings) })); // starts with the last look, so no flash before the saved settings load
@@ -40,6 +41,8 @@ export function GameProvider({ children }) {
   // Read only from event handlers (never during render), so lagging one commit behind is fine.
   const stateRef = useRef(state);
   useEffect(() => { stateRef.current = state; }, [state]);
+  const signedInRef = useRef(signedIn);
+  useEffect(() => { signedInRef.current = signedIn; }, [signedIn]);
   const whereRef = useRef({ pathname, nav });
   useEffect(() => { whereRef.current = { pathname, nav }; }, [pathname, nav]);
 
@@ -163,9 +166,10 @@ export function GameProvider({ children }) {
   const save = useCallback((settings) => {
     const queue = savesRef.current;
     queue.newest = settings;
-    const send = () => {
+    const send = (afterFailure) => {
       queue.waiting = null;
-      if (queue !== savesRef.current || !getToken()) return false; // no token: a 401 whose sign-out has not rendered yet
+      // No token after a failed save: a 401 whose sign-out has not rendered yet. Otherwise send without one and get that 401 (#256).
+      if (queue !== savesRef.current || (afterFailure && !getToken())) return false;
       const sent = saveSettings({ v: SETTINGS_VERSION, ...queue.newest });
       const answered = () => { queue.sent = null; };
       sent.then(answered, answered);
@@ -173,9 +177,20 @@ export function GameProvider({ children }) {
       return sent.catch((err) => queue.waiting ?? Promise.reject(err));
     };
     if (!queue.sent && !queue.waiting) return send();
-    queue.waiting ??= queue.sent.then(send, send);
+    queue.waiting ??= queue.sent.then(() => send(), () => send(true));
     return queue.waiting;
   }, []);
+
+  // Saves unsent or unanswered: closing the tab would lose them, so the browser asks first (#256).
+  const unsavedRef = useRef(0);
+  const warnWhileUnsaved = useCallback((saving) => {
+    unsavedRef.current += 1;
+    window.addEventListener("beforeunload", warnUnsaved);
+    const done = () => { if (--unsavedRef.current === 0) window.removeEventListener("beforeunload", warnUnsaved); };
+    saving.then(done, done);
+    return saving;
+  }, []);
+  useEffect(() => () => window.removeEventListener("beforeunload", warnUnsaved), []);
 
   const actions = useMemo(() => ({
     startGame: () => dispatch({ type: "START_GAME", shoe: makeShoe() }),
@@ -206,11 +221,11 @@ export function GameProvider({ children }) {
       stateRef.current = { ...stateRef.current, settings: next }; // a second change before this one renders builds on it
       const shoe = Object.keys(values).some((k) => RESET_SETTINGS.includes(k)) ? createShoe(next.deckCount, next.includeCutCard) : undefined;
       dispatch({ type: "SET_SETTING", values, shoe });
-      if (!getToken()) return Promise.resolve();
-      return loadedRef.current ? save(next) : Promise.reject(new Error("Settings have not loaded yet"));
+      if (!signedInRef.current) return Promise.resolve(); // a guest keeps them here only
+      return loadedRef.current ? warnWhileUnsaved(save(next)) : Promise.reject(new Error("Settings have not loaded yet"));
     },
     getPhase: () => stateRef.current.phase,
-  }), [makeShoe, getCredits, save]);
+  }), [makeShoe, getCredits, save, warnWhileUnsaved]);
 
   // `starting`: signed in but the table not started yet, so Home shows Loading instead of its Start Game button (a provider flag, not round state).
   const starting = signedIn && !started;

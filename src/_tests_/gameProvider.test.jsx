@@ -346,11 +346,14 @@ describe("GameProvider", () => {
   });
 
   it("saves the whole settings object when signed in, and nothing when signed out", async () => {
+    remote.token = "token"; // a guest saves nothing, whatever the token says
+    const guest = setup();
+    await act(async () => { await guest.ctx.actions.changeSetting("playTimeout", 500); });
+    expect(remote.saveSettings).not.toHaveBeenCalled();
     const { ctx } = setup({ signedIn: true });
     await flush(); // the saved settings have loaded
     await act(async () => { await ctx.actions.changeSetting("playTimeout", 500); });
-    expect(remote.saveSettings).not.toHaveBeenCalled();
-    remote.token = "token";
+    remote.saveSettings.mockClear();
     await act(async () => { await ctx.actions.changeSetting("deckCount", 3); });
     expect(remote.saveSettings).toHaveBeenCalledWith({ v: 5, ...ctx.state.settings });
     expect(remote.saveSettings.mock.calls[0][0]).toMatchObject({ deckCount: 3, playTimeout: 500 });
@@ -1193,6 +1196,103 @@ describe("GameProvider: one settings save at a time (#238 S1)", () => {
     expect(waiting.is).toBe("dropped");
     await answer(1, "resolve");
     expect([next.is, sent.length]).toEqual(["saved", 2]);
+  });
+
+  // #256: without a token the save still goes out, so that its 401 signs out; "Saved" is never claimed for nothing sent.
+  it("signed in with the token gone, a save is sent and fails as the server says", async () => {
+    const { ctx } = await ready();
+    remote.token = null;
+    const only = change(ctx, { playTimeout: 500 });
+    expect(sent.map((s) => s.body.playTimeout)).toEqual([500]);
+    await answer(0, "reject", new Error("Unauthorized"));
+    expect(only.is).toBe("Unauthorized");
+  });
+
+  it("a queued save that follows a good one is sent with the token gone too", async () => {
+    const { ctx } = await ready();
+    const first = change(ctx, { playTimeout: 500 });
+    const second = change(ctx, { playTimeout: 250 });
+    remote.token = null;
+    await answer(0, "resolve");
+    expect(sent.map((s) => s.body.playTimeout)).toEqual([500, 250]);
+    await answer(1, "reject", new Error("Unauthorized"));
+    expect([first.is, second.is]).toEqual(["saved", "Unauthorized"]);
+  });
+
+  describe("the leave-page warning while a save is unsent or unanswered (#256)", () => {
+    const asks = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+
+    it.each(["resolve", "reject"])("is on from the change to the answer (%s), and off before any", async (how) => {
+      const { ctx } = await ready();
+      expect(asks()).toBe(false);
+      change(ctx, { playTimeout: 500 });
+      expect(asks()).toBe(true);
+      await answer(0, how, new Error("offline"));
+      expect(asks()).toBe(false);
+    });
+
+    it("stays until the queued save is answered too", async () => {
+      const { ctx } = await ready();
+      change(ctx, { playTimeout: 500 });
+      change(ctx, { playTimeout: 250 });
+      change(ctx, { playTimeout: 750 });
+      await answer(0, "resolve");
+      expect(asks()).toBe(true);
+      await answer(1, "resolve");
+      expect(asks()).toBe(false);
+    });
+
+    it("goes when the waiting save is dropped after a 401", async () => {
+      const { ctx } = await ready();
+      change(ctx, { playTimeout: 500 });
+      const waiting = change(ctx, { playTimeout: 250 });
+      expect(asks()).toBe(true);
+      remote.token = null;
+      await answer(0, "reject", new Error("Unauthorized"));
+      expect([waiting.is, asks()]).toEqual(["dropped", false]);
+    });
+
+    it("goes when a sign-out drops the waiting save and the one in flight is answered", async () => {
+      const { ctx, player, rerender } = await ready();
+      change(ctx, { playTimeout: 500 });
+      change(ctx, { playTimeout: 250 });
+      signOut(ctx, player, rerender);
+      await flush();
+      expect(asks()).toBe(true); // the one in flight has no answer yet
+      await answer(0, "resolve");
+      expect(asks()).toBe(false);
+    });
+
+    it("goes with the provider", async () => {
+      const { ctx, unmount } = await ready();
+      change(ctx, { playTimeout: 500 });
+      expect(asks()).toBe(true);
+      unmount();
+      expect(asks()).toBe(false);
+    });
+
+    it("is not there for a guest", () => {
+      const { ctx } = setup();
+      change(ctx, { playTimeout: 500 });
+      expect(asks()).toBe(false);
+    });
+
+    // Its own listener: ending one warning must not end the other's.
+    it("and the round-in-play warning do not take each other away", async () => {
+      const { ctx } = await ready();
+      shoes.push(stackedShoe(["10", "10", "9", "6", "K"]));
+      act(() => ctx.actions.resetGame(GamePhases.PRE_DEAL));
+      change(ctx, { playTimeout: 500 });
+      act(() => ctx.actions.addBet(10));
+      act(() => ctx.actions.deal());
+      await answer(0, "resolve");
+      expect(asks()).toBe(true); // the round
+      change(ctx, { strategyHelp: "coach" });
+      act(() => ctx.actions.resetGame(GamePhases.PRE_DEAL));
+      expect(asks()).toBe(true); // the save
+      await answer(1, "resolve");
+      expect(asks()).toBe(false);
+    });
   });
 
   it("a 401 on the save in flight signs out: the waiting one is not sent without a token", async () => {

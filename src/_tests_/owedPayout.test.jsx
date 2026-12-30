@@ -1,0 +1,455 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { StrictMode } from "react";
+import { render, act } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { PlayerProvider } from "../providers/PlayerProvider";
+import { GameProvider } from "../providers/GameProvider";
+import { usePlayer } from "../hooks/usePlayer";
+import { useGameState, useGameActions } from "../hooks/useGame";
+import { GamePhases } from "../utils/constants/gamePhases";
+import { stackedShoe } from "../utils/_tests_/stackedShoe";
+
+// #256 C1: a payout still owed at a sign-out is kept in memory and sent after the same player signs in again. Real PlayerProvider, GameProvider,
+// playerEngine and api.js (so the real 401 handler); only fetch is fake. The fake ledger applies a requestId once and replays its answer.
+const shoes = vi.hoisted(() => ({ next: null }));
+vi.mock("../utils/cards", async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, createShoe: (...args) => (shoes.next ? [...shoes.next] : actual.createShoe(...args)) };
+});
+
+const OUT = "You were signed out.";
+const OWED = " A payout is still owed. It will be sent when you sign in again, if you don't reload or close this page first.";
+const IN_PLAY = " A round in play may not have been paid.";
+
+let server;
+const reply = (status, body) => ({ ok: status < 400, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body ?? {}) });
+const newAccount = (name, balance) => ({ userName: name, email: `${name}@t.test`, balance, applied: new Map(), stakes: new Map() });
+
+function ledger(account, path, sent) {
+  const seen = account.applied.get(sent.requestId);
+  if (seen) return reply(200, seen); // replayed: the balance of its own time
+  if (path === "bet") {
+    account.balance -= sent.amount;
+    account.stakes.set(sent.roundId, (account.stakes.get(sent.roundId) ?? 0) + sent.amount);
+  } else if (path === "settle") {
+    if (!account.stakes.delete(sent.roundId)) return reply(400, { message: "No open round to settle." });
+    account.balance += sent.payout;
+  }
+  const answer = { credits: account.balance, openStake: 0 };
+  account.applied.set(sent.requestId, answer);
+  return reply(200, answer);
+}
+
+// A queued fault: "down" = no answer, nothing applied; "lost" = applied, the answer never arrives; "hold" = waits for release("apply" | "down");
+// a number = that status.
+async function faulted(fault, apply) {
+  if (fault === "down") throw new TypeError("Failed to fetch");
+  if (typeof fault === "number") return reply(fault, { message: "refused" });
+  if (fault === "hold" && (await new Promise((resolve) => server.waiting.push(resolve))) === "down") throw new TypeError("Failed to fetch");
+  const answer = apply();
+  if (fault === "lost") throw new DOMException("timed out", "TimeoutError");
+  return answer;
+}
+
+async function fakeFetch(url, { method, headers, body }) {
+  const path = url.match(/\/(auth|player|ledger)\/.*$/)[0];
+  const sent = body === undefined ? undefined : JSON.parse(body);
+  const who = headers.Authorization?.slice("Bearer ".length);
+  const account = server.accounts[who];
+  switch (`${method} ${path}`) {
+    case "POST /auth/login":
+      return server.refuseLogin ? reply(500, { message: "unavailable" }) : reply(200, { accessToken: sent.usernameOrEmail });
+    case "GET /player/me":
+      return reply(200, { userName: account.userName, email: account.email, credits: account.balance });
+    case "GET /player/me/settings":
+      return reply(200, {});
+    case "PUT /player/me/settings":
+      return reply(204, null);
+    case "GET /player/me/strategies":
+    case "GET /player/me/betting-strategies":
+      return reply(200, []);
+    case "PUT /player/me": // the session was revoked
+      return reply(401, { message: "Unauthorized" });
+    case "PUT /player/me/password":
+      return reply(204, null);
+    case "DELETE /player/me":
+      return faulted(server.faults.delete.shift(), () => reply(204, null));
+    case "POST /ledger/bet":
+    case "POST /ledger/settle":
+    case "POST /ledger/topup": {
+      const kind = path.slice("/ledger/".length);
+      server.sent.push({ kind, who, raw: body, ...sent });
+      return faulted(server.faults[kind].shift(), () => ledger(account, kind, sent));
+    }
+    default:
+      throw new Error(`no fake for ${method} ${path}`);
+  }
+}
+
+const flush = () => act(async () => { for (let i = 0; i < 60; i++) await Promise.resolve(); });
+// Past every retry wait.
+const tick = async (ms = 10_000) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); await flush(); };
+const release = async (how = "apply") => { await act(async () => { server.waiting.shift()(how); }); await flush(); };
+const guarded = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+const settles = () => server.sent.filter((r) => r.kind === "settle");
+const alice = () => server.accounts.alice;
+
+async function setup() {
+  const ctx = { shown: [], seq: 0 };
+  function Probe() {
+    ctx.player = usePlayer();
+    ctx.state = useGameState();
+    ctx.actions = useGameActions();
+    if (ctx.player.player) ctx.shown.push(ctx.player.player.credits); // every balance any render showed
+    return null;
+  }
+  const view = render(<StrictMode><MemoryRouter initialEntries={["/login"]}><PlayerProvider><GameProvider><Probe /></GameProvider></PlayerProvider></MemoryRouter></StrictMode>);
+  ctx.unmount = view.unmount;
+  ctx.login = async (name = "alice") => { await act(async () => { await ctx.player.login({ usernameOrEmail: name, password: "dummy" }); }); await flush(); };
+  // Credit events straight into the provider, as the game would make them, so each sequence is exact.
+  const apply = async (event) => { act(() => ctx.player.applyCreditEvent({ seq: ++ctx.seq, ...event }, () => {})); await flush(); };
+  ctx.bet = (amount = 10, newRound = true) => apply({ kind: "bet", amount, newRound, alreadyDeducted: false, handTag: newRound ? null : 1 });
+  ctx.settle = (amount = 20) => apply({ kind: "settle", amount, round: { v: 1, shoeSeq: 3, detail: {} } });
+  ctx.logOut = async () => { act(() => { ctx.actions.resetGame(); ctx.player.logout(); }); await flush(); }; // what useNavActions' Log out does
+  ctx.revoke = async () => { await act(async () => { await ctx.player.updatePlayer({ userName: "x" }); }); await flush(); }; // a signed-in request gets 401
+  await ctx.login();
+  // A round whose $20 payout got no answer: $990 on the server.
+  ctx.owe = async () => { await ctx.bet(); server.faults.settle.push("down"); await ctx.settle(); };
+  return ctx;
+}
+
+const SIGN_OUTS = {
+  "a 401": (ctx) => ctx.revoke(),
+  "Log out": (ctx) => ctx.logOut(),
+  "a password change whose re-sign-in fails": async (ctx) => {
+    server.refuseLogin = true;
+    await act(async () => { await ctx.player.changePassword("dummy-old", "dummy-new"); });
+    server.refuseLogin = false;
+    await flush();
+  },
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("fetch", fakeFetch);
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  sessionStorage.clear();
+  shoes.next = null;
+  server = {
+    accounts: { alice: newAccount("alice", 1000), bob: newAccount("bob", 500) },
+    sent: [], waiting: [], refuseLogin: false, faults: { bet: [], settle: [], topup: [], delete: [] },
+  };
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("a payout owed at a sign-out goes out after the same player signs in again (#256)", () => {
+  it.each(Object.keys(SIGN_OUTS))("after %s: the very same request, once", async (name) => {
+    const ctx = await setup();
+    await ctx.owe();
+    await SIGN_OUTS[name](ctx);
+    await tick();
+    expect([ctx.player.player, settles().length, ctx.player.hasUnpaidPayout(), guarded()]).toEqual([null, 1, false, true]); // nothing is sent signed out
+
+    ctx.shown.length = 0;
+    await ctx.login();
+    await tick();
+
+    expect(settles()).toHaveLength(2);
+    expect(settles()[1].raw).toBe(settles()[0].raw); // same requestId, roundId, payout and round summary
+    expect(JSON.parse(settles()[1].raw)).toMatchObject({ payout: 20, round: { shoeId: expect.stringMatching(/:3$/) } });
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+    expect(ctx.shown.filter((c) => c !== 990 && c !== 1010)).toEqual([]);
+  });
+
+  it.each([["the server had applied it", true], ["and the balance moved elsewhere meanwhile", false]])("an answer lost although %s: the balance is /me's, never the replay's and never doubled", async (_, plain) => {
+    const ctx = await setup();
+    await ctx.bet();
+    server.faults.settle.push("lost");
+    await ctx.settle();
+    expect(alice().balance).toBe(1010);
+    await ctx.logOut();
+    if (!plain) alice().balance += 500; // the replay still says 1010
+
+    ctx.shown.length = 0;
+    await ctx.login();
+    await tick();
+
+    const truth = plain ? 1010 : 1510;
+    expect(settles().map((r) => r.requestId)).toEqual([settles()[0].requestId, settles()[0].requestId]);
+    expect(alice().balance).toBe(truth);
+    expect([...new Set(ctx.shown)]).toEqual([truth]);
+  });
+
+  it("the opening bet, the double and the settle all unanswered go in that order, before the new session's first bet", async () => {
+    const ctx = await setup();
+    server.faults.bet.push("down");
+    await ctx.bet();
+    await ctx.bet(10, false);
+    await ctx.settle(40);
+    expect(server.sent).toHaveLength(1); // the queue is serial: the rest wait behind the opening bet
+    await ctx.logOut();
+
+    await ctx.login();
+    await ctx.bet(5); // at once, while the kept calls are still going out
+    await tick();
+
+    const after = server.sent.slice(1);
+    expect(after.map((r) => [r.kind, r.amount ?? r.payout])).toEqual([["bet", 10], ["bet", 10], ["settle", 40], ["bet", 5]]);
+    expect(after[0].raw).toBe(server.sent[0].raw);
+    expect([after[1].roundId, after[2].roundId]).toEqual([after[0].roundId, after[0].roundId]);
+    expect(after[3].roundId).not.toBe(after[0].roundId);
+    expect([alice().balance, ctx.player.player.credits]).toEqual([1015, 1015]);
+  });
+
+  it.each(["a round still in play", "a lost round"])("only the owed round's calls are kept: %s queued behind it is dropped", async (what) => {
+    const ctx = await setup();
+    await ctx.owe(); // round 1's payout is stuck
+    await ctx.bet(); // round 2's opening bet waits behind it
+    if (what === "a lost round") await ctx.settle(0);
+    await ctx.logOut();
+
+    await ctx.login();
+    await tick();
+
+    expect(server.sent.slice(2).map((r) => [r.kind, r.amount ?? r.payout])).toEqual([["settle", 20]]);
+    expect([alice().balance, ctx.player.player.credits]).toEqual([1010, 1010]); // round 2's stake is not taken
+  });
+
+  it("another player signs in instead: nothing is sent or shown for them, and the first player's return still sends it once", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+
+    ctx.shown.length = 0;
+    await ctx.login("bob");
+    await tick();
+    expect(server.sent.filter((r) => r.who === "bob")).toEqual([]);
+    expect([...new Set(ctx.shown)]).toEqual([500]);
+    expect([ctx.player.hasUnpaidPayout(), ctx.player.notice, guarded()]).toEqual([false, null, true]); // the page still warns: it is owed
+    await ctx.bet();
+    await ctx.settle(20); // bob's own round goes through as usual
+    await ctx.logOut();
+    expect([server.accounts.bob.balance, guarded()]).toEqual([510, true]);
+
+    await ctx.login();
+    await tick();
+    expect(settles().filter((r) => r.who === "alice").map((r) => r.raw)).toEqual([settles()[0].raw, settles()[0].raw]);
+    expect([alice().balance, guarded()]).toEqual([1010, false]);
+    await ctx.logOut();
+    await ctx.login();
+    await tick();
+    expect(settles()).toHaveLength(3); // alice's two and bob's one: never again
+  });
+
+  it.each([["email", { email: "other@t.test" }], ["user name", { userName: "alice2" }]])("an account with another %s is not the same player: nothing is sent", async (_, change) => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+    Object.assign(alice(), change); // e.g. a name freed by a rename and taken by another account
+    await ctx.login();
+    await tick();
+    expect(server.sent).toHaveLength(2);
+    expect([ctx.player.hasUnpaidPayout(), ctx.player.player.credits]).toEqual([false, 990]);
+  });
+
+  it("a second sign-out before it could be sent keeps it", async () => {
+    const ctx = await setup();
+    await ctx.bet();
+    server.faults.settle.push("hold"); // still on the wire: the re-send queues behind it
+    await ctx.settle();
+    await ctx.logOut();
+    await ctx.login();
+    await ctx.logOut();
+    await ctx.login();
+    expect(settles()).toHaveLength(1);
+
+    await release("down");
+    await tick();
+
+    expect(settles().map((r) => r.raw)).toEqual([settles()[0].raw, settles()[0].raw]);
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+  });
+
+  it.each([
+    ["is answered 401", 401],
+    ["is applied after a Log out", "hold"],
+    ["gets no answer before a Log out", "down"],
+  ])("a second sign-out during the re-send (it %s) keeps it, and it is paid once", async (_, fault) => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+
+    server.faults.settle.push(fault);
+    await ctx.login();
+    await tick(1000); // the old session's retry wait ends; only then is the re-send on the wire
+    expect(settles()).toHaveLength(2);
+    if (fault === 401) expect([ctx.player.player, ctx.player.notice]).toEqual([null, OUT + OWED]);
+    else await ctx.logOut();
+    if (fault === "hold") await release(); // the server applies it, and nobody is waiting
+    await tick();
+    expect(guarded()).toBe(true);
+
+    await ctx.login();
+    await tick();
+    expect(new Set(settles().map((r) => r.raw)).size).toBe(1);
+    expect(settles()).toHaveLength(3);
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+  });
+
+  it("a refused re-send is not tried again, shows the server's balance and ends the warning", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+    server.faults.settle.push(400);
+    await ctx.login();
+    await tick();
+    expect([settles().length, ctx.player.player.credits, ctx.player.hasUnpaidPayout(), guarded()]).toEqual([2, 990, false, false]);
+    await ctx.logOut();
+    await ctx.login();
+    await tick();
+    expect(settles()).toHaveLength(2);
+  });
+});
+
+describe("nothing owed: nothing is kept (#256)", () => {
+  it.each([
+    ["an unfinished round, its bet unanswered", async (ctx) => { server.faults.bet.push("down"); await ctx.bet(); }],
+    ["a lost round, its bet and settle unanswered", async (ctx) => { server.faults.bet.push("down"); await ctx.bet(); await ctx.settle(0); }],
+    ["a lost round's settle unanswered", async (ctx) => { await ctx.bet(); server.faults.settle.push("down"); await ctx.settle(0); }],
+    ["a payout already answered", async (ctx) => { await ctx.bet(); await ctx.settle(20); }],
+    ["a top-up unanswered", async (ctx) => { server.faults.topup.push("down"); act(() => { ctx.player.topUp("dummy-code"); }); await flush(); }],
+  ])("%s", async (_, play) => {
+    const ctx = await setup();
+    await play(ctx);
+    const before = server.sent.length;
+    await ctx.logOut();
+    expect(guarded()).toBe(false);
+    await ctx.login();
+    await tick();
+    expect(server.sent).toHaveLength(before);
+    expect(guarded()).toBe(false);
+  });
+});
+
+describe("account deletion drops it (#256)", () => {
+  const remove = async (ctx) => { await act(async () => { await ctx.player.deletePlayer("dummy"); }); await flush(); };
+
+  it("nothing is sent afterwards, even to the same name and email, and the warning ends", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await remove(ctx);
+    expect([ctx.player.player, guarded()]).toEqual([null, false]);
+    await ctx.login(); // the name and email taken again
+    await tick();
+    expect(settles()).toHaveLength(1);
+  });
+
+  it("also when a 401 signs out while the delete is still out", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    server.faults.delete.push("hold");
+    let result;
+    act(() => { result = ctx.player.deletePlayer("dummy"); });
+    await flush();
+    await ctx.revoke();
+    expect(guarded()).toBe(true); // kept by the 401
+    await release();
+    await expect(result).resolves.toBe(false);
+    expect(guarded()).toBe(false);
+    await ctx.login();
+    await tick();
+    expect(settles()).toHaveLength(1);
+  });
+
+  it("another player's deletion does not drop it", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+    await ctx.login("bob");
+    await remove(ctx);
+    expect(guarded()).toBe(true);
+    await ctx.login();
+    await tick();
+    expect(alice().balance).toBe(1010);
+  });
+});
+
+describe("the warning and the 401 notice (#256)", () => {
+  it.each([
+    ["a payout owed", (ctx) => ctx.owe(), OUT + OWED],
+    ["a round in play", (ctx) => ctx.bet(), OUT + IN_PLAY],
+    ["neither", async (ctx) => { await ctx.bet(); await ctx.settle(20); }, OUT],
+  ])("with %s, a 401 says just that", async (_, play, notice) => {
+    const ctx = await setup();
+    await play(ctx);
+    await ctx.revoke();
+    expect(ctx.player.notice).toBe(notice);
+  });
+
+  it("another player's kept payout is not mentioned to the next one", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+    await ctx.login("bob");
+    await ctx.revoke();
+    expect(ctx.player.notice).toBe(OUT);
+  });
+
+  it("answering a settings save leaves the owed payout's warning on", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+    await ctx.login("bob");
+    await act(async () => { await ctx.actions.changeSetting("playTimeout", 500); });
+    await flush();
+    expect(guarded()).toBe(true);
+  });
+
+  it("the warning goes with the provider", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+    expect(guarded()).toBe(true);
+    ctx.unmount();
+    expect(guarded()).toBe(false);
+  });
+});
+
+// The same, played on the table: the wiring from the reducer's credit events through both providers.
+describe("a won round's payout over a Log out, played through the game (#256)", () => {
+  async function winUnpaid(...faults) {
+    const ctx = await setup();
+    shoes.next = stackedShoe(["10", "10", "9", "6", "K"]); // 19 against a 16 that busts
+    await act(async () => { ctx.actions.resetGame(GamePhases.PRE_DEAL); });
+    act(() => ctx.actions.addBet(10));
+    act(() => ctx.actions.deal());
+    await tick(1000);
+    server.faults.settle.push(...faults);
+    act(() => ctx.actions.stand(0));
+    for (let i = 0; i < 20 && ctx.state.phase !== GamePhases.POST_ROUND; i++) await tick(1000);
+    expect([ctx.state.phase, settles().length, alice().balance]).toEqual([GamePhases.POST_ROUND, 1, 990]);
+    await ctx.logOut();
+    shoes.next = null;
+    await ctx.login();
+    await tick();
+    return ctx;
+  }
+  const clean = (ctx) => expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, hands: [], betCircle: 0, pendingBets: [], payoutNotice: null, notice: null });
+
+  it("is paid once on the next sign-in, to a clean table", async () => {
+    const ctx = await winUnpaid("down");
+    expect(settles().map((r) => r.raw)).toEqual([settles()[0].raw, settles()[0].raw]);
+    expect([alice().balance, ctx.player.player.credits]).toEqual([1010, 1010]);
+    clean(ctx);
+  });
+
+  it("a refusal of the re-send is not reported to the new table", async () => {
+    const ctx = await winUnpaid("down", 400);
+    expect([settles().length, ctx.player.player.credits]).toEqual([2, 990]);
+    clean(ctx);
+  });
+});

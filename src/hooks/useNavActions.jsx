@@ -36,7 +36,7 @@ export function useNavActions() {
   const goStats = (section) => nav(section ? `/stats#${section}` : "/stats");
 
   const logOut = () => setAsking({
-    title: "Log out?", body: () => <>{hasUnpaidPayout() ? "A payout is still being sent. Logging out now can lose it." : "Your balance stays on your account."}<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
+    title: "Log out?", body: () => <>{hasUnpaidPayout() ? "A payout is still being sent. It will be sent when you sign in again, if you don't reload or close this page first." : "Your balance stays on your account."}<LeaveWords handOnly />{drafts && ` Unsaved ${drafts} changes will be lost.`}</>, safe: "Stay logged in", danger: "Log out",
     go: () => { resetGame(); logout(); nav("/"); },
   });
 

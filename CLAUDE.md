@@ -49,7 +49,7 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   `LOAD_SETTINGS` (cleaned by `sanitizeSettings`: unknown keys dropped, wrong types and unknown dealer modes fall
   back to defaults, numbers clamped to `SETTING_RANGES`, `maxSplitHands` 0 kept). `changeSettings` applies at once and, when signed in, saves the whole
   `{ v: SETTINGS_VERSION, ...settings }` object (version 5). One save is out at a time, then only the newest goes (#238, `save`): two on the way could land in either order. A save that fails while a newer one waits
-  ends as that one does; one still waiting at a sign-out is never sent and resolves `false`. Before the saved settings have loaded nothing is saved and the promise rejects.
+  ends as that one does; one still waiting at a sign-out is never sent and resolves `false`, as does one waiting behind a failed save once the token is gone. A guest (nobody signed in) changes settings here only; a signed-in save without a token is still sent, gets the 401 and signs out (#256). The browser warns before unload while any save is unsent or unanswered. Before the saved settings have loaded nothing is saved and the promise rejects.
 - Round state: `src/utils/gameReducer.js` (pure reducer; `nextAutoAction` names the next automatic step).
   `GameProvider` = `useReducer` + one timer effect (cleanup cancels it on reset or unmount) + a credit-event
   effect that applies each balance change once. Two contexts: `useGameState()` and `useGameActions()`
@@ -61,6 +61,10 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   sends ledger calls one at a time and shows server balance + chips still on the table + optimistic
   changes awaiting an answer. Any ledger error reloads the balance from `/me`. `getCredits()` never reads
   a stale balance.
+  A payout owed at a sign-out is kept in memory (#256, `openRef` / `owedRef`): the unanswered bets and settle of each round with a payout, under userName + email.
+  That player's next sign-in in this tab sends them before anything new, with the same `requestId`, and never for another player (a replayed bet would be charged to them).
+  A re-send reports nothing to the game and never applies the replayed answer's `credits`; the balance is reloaded from `/me`. The unload warning stays on while anything
+  is kept, and account deletion drops it. Top-ups are not kept, and a reload loses all of it.
   Each round has a `roundId` (#238, a PlayerProvider ref: a `newRound` bet makes it, every bet and settle captures it when applied, retries resend it),
   so the API keeps one stake per round and a second tab cannot take this round's payout; a settle whose round had no accepted bet is refused.
 - Game rules are pure functions in `src/utils/`: `blackjackLogic.js` (hand evaluation), `gameEngine.js`
@@ -238,9 +242,10 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   slips past the jsdom tests (timers, layout, animation, network) gets an e2e test. The tests rely on the `.flight-layer`, `.fly-inner`,
   `.options-wrap` and `.board.busy` hooks (`.options-wrap` is the dock while it holds the action bar or the offers; under `.board.busy` its keys are
   `aria-disabled` and inert, so the e2e watcher looks for a key that is not `aria-disabled`): rename one and the test changes with it. CI guards: `globalTimeout` 14 min per job in `playwright.config.js` (one job per project and shard, #146, #167, see Commands; the SWA deploy's `needs: test` waits for all; the webkit jobs install through the same script with `PW_INSTALL_CMD` set to `npx playwright install --with-deps webkit`), step
-  timeouts 4 min (browser install) and 15 min (tests) in `ci.yml`, all under the 20-min job limit; #123 was a slow apt mirror during
-  `playwright install --with-deps`, not a hang. The install runs through `scripts/install-playwright-browser.sh` (#127: 2 attempts x 90 s,
-  5 s apart, all inside the 4-min step timeout; a slow mirror is retried, not waited out), in `ci.yml` and the SWA `live_smoke` job.
+  timeouts 6 min (browser install) and 15 min (tests) in `ci.yml`, all under the 22-min job limit; #123 was a slow apt mirror during
+  `playwright install --with-deps`, not a hang. The install runs through `scripts/install-playwright-browser.sh` (#127: 2 attempts x 150 s,
+  5 s apart, all inside the 6-min step timeout; apt moves down its mirror list only on errors, not slowness, so before the retry the script drops the Azure line from
+  `/etc/apt/apt-mirrors.txt` (#256; `PW_MIRROR_FILE` overrides the path for tests)), in `ci.yml` and both live smoke jobs.
 - The dpkg-lock tests in `scripts/install-playwright-browser.test.js` skip on Windows, so only Linux CI runs them: a local green run proves nothing for that script, so check that the `build-test` log shows them ran (#159, PR #162).
 - E2E and animation (#83, #148): the table opens with a shuffle, so `login()` in `e2e/fixtures.js` taps the felt to skip it (a tap does), and every new test starts from there. An axe scan must never read mid-animation (blended colours fail `color-contrast`), and waiting first is not enough (#205: a fade can start during the slow WebKit scan): `expectNoSeriousA11y` switches CSS motion off for the length of the scan, so scan only through it. Wait before a scan only for what must be on show (axe skips a faded-out element). Over a CSS gradient axe only says "incomplete" (#214), so on a `.page-screen` the helper also scans contrast on a flat background in each of the gradient's two end colours (which bounds every window size and scroll offset) and fails on anything axe still cannot check; `expectScreenContrastInEveryLook` repeats that in all 3 felts x dark and light (a screen that gets a new text colour must call it). `expect.poll` does not retry a callback that throws (#202): return a value such as `Infinity` while an element is not there yet.
 - Hidden top-up (#90): 7 taps in 3 s on the balance open a code prompt. The call goes through `enqueue` with one `requestId` per submit; a 429

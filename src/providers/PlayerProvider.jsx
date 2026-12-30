@@ -8,6 +8,8 @@ import {
 import { newRequestId, sendLedgerCall } from "../utils/ledgerCall";
 
 const warnUnpaid = (e) => { e.preventDefault(); e.returnValue = ""; };
+// Who a kept payout is for (#256): name and email together, so a name freed by a rename never pulls another account's calls. A replayed bet would be charged to them.
+const identityOf = (p) => JSON.stringify([p.userName, p.email]);
 
 export function PlayerProvider({ children }) {
   const [player, setPlayer] = useState(null);
@@ -39,17 +41,106 @@ export function PlayerProvider({ children }) {
   const shoeKeyRef = useRef("");
   const getShoeKey = useCallback(() => shoeKeyRef.current, []); // the Analytics page finds this sign-in's rounds by it
 
-  // Payouts sent or queued and not answered yet. A reload, a closed tab or a log out (the queue drops them) can lose one, so both warn.
+  // Ledger bets and settles not answered yet, in queue order, and those a sign-out kept for their player (#256). Memory only.
+  const openRef = useRef(new Set());
+  const owedRef = useRef(new Map());
+  // Payouts sent or queued and not answered yet. A reload or a closed tab loses them, and any kept ones, so it warns.
   const unpaidRef = useRef(0);
   const countUnpaid = useCallback((n) => {
     unpaidRef.current = n;
-    if (n > 0) window.addEventListener("beforeunload", warnUnpaid);
+    if (n > 0 || owedRef.current.size) window.addEventListener("beforeunload", warnUnpaid);
     else window.removeEventListener("beforeunload", warnUnpaid);
   }, []);
   useEffect(() => () => window.removeEventListener("beforeunload", warnUnpaid), []);
   const hasUnpaidPayout = useCallback(() => unpaidRef.current > 0, []);
 
+  const setCredits = useCallback((credits) => {
+    playerRef.current = { ...playerRef.current, credits };
+    setPlayer(playerRef.current);
+  }, []);
+
+  // A top-up's ledger call has no seq, so it matches nothing.
+  const dropBadge = useCallback((seq) => setCreditChange((prev) => (seq && prev?.settle === seq ? null : prev)), []);
+
+  // Sends one ledger call after the ones before it (the queue stays serial, so a retrying call blocks the rest),
+  // then shows the server's balance plus local changes. It stops quietly if the player signed out or changed
+  // since it was queued, so one player's retry is never charged to another. report(seq, outcome) tells the game.
+  // `resend`: a call kept over a sign-out (#256), sent again with the same requestId.
+  const enqueue = useCallback(({ seq, quiet, newRound, optimistic, call, payout, roundId, resend }, report) => {
+    const session = sessionRef.current;
+    const job = quiet ? null : { call, roundId, payout, newRound }; // quiet = the top-up: never kept over a sign-out
+    if (job) openRef.current.add(job);
+    if (payout) countUnpaid(unpaidRef.current + 1);
+    const stop = () => !playerRef.current || sessionRef.current !== session;
+    pendingRef.current += optimistic;
+    queueRef.current = queueRef.current.then(async () => {
+      const reload = async () => {
+        try {
+          const { credits } = await getMe();
+          if (!stop()) setCredits(credits + unsentRef.current + pendingRef.current);
+        } catch (err) {
+          console.error("Reloading the balance failed", err);
+        }
+      };
+      // What the catch below must still do if a step throws: release the pending amount, undo the optimistic change.
+      let held = optimistic;
+      let undo = optimistic;
+      let outcome;
+      try {
+        if (newRound) roundRefusedRef.current = false;
+        const skipped = newRound === false && roundRefusedRef.current;
+        let res;
+        ({ outcome, res } = skipped && !stop()
+          ? { outcome: "rejected" }
+          : await sendLedgerCall(call, { shouldStop: stop, onReconnecting: setReconnecting }));
+        setReconnecting(false);
+        if (outcome === "dropped" || stop()) return report(seq, "confirmed"); // balances were reset by the sign-out
+        openRef.current.delete(job); // answered
+        pendingRef.current -= held;
+        held = 0;
+        if (outcome === "confirmed") {
+          // A re-sent call's replayed answer holds the balance of its own time: ask for today's.
+          if (resend) await reload();
+          else setCredits(res.credits + unsentRef.current + pendingRef.current);
+          return report(seq, "confirmed");
+        }
+        if (!quiet) console.error("Ledger call refused; the game drops it", seq);
+        if (newRound) roundRefusedRef.current = true;
+        setCredits(playerRef.current.credits - undo); // undo the optimistic change even if the reload below fails
+        dropBadge(seq);
+        undo = 0;
+        if (!skipped) await reload();
+        report(seq, stop() ? "confirmed" : "rejected"); // signed out during the reload: the refusal must not reach the next table (#195)
+      } catch (err) {
+        // sendLedgerCall handles its own errors, so this ran after the server answered. The chain must never reject:
+        // that would skip every later bet, settle and top-up. A confirmed call was applied, so report it as such.
+        console.error("Ledger step failed", seq, err);
+        setReconnecting(false);
+        if (stop()) return report(seq, "confirmed"); // as above; the sign-out already reset the balances
+        openRef.current.delete(job);
+        pendingRef.current -= held;
+        if (outcome === "confirmed") {
+          await reload();
+          return report(seq, "confirmed");
+        }
+        setCredits(playerRef.current.credits - undo);
+        dropBadge(seq);
+        report(seq, "rejected");
+      }
+    }).finally(() => {
+      if (payout && sessionRef.current === session) countUnpaid(unpaidRef.current - 1); // a sign-out already reset the count
+    });
+  }, [setCredits, dropBadge, countUnpaid]);
+
+  // A sign-out keeps every unanswered call of a round that still owes a payout (#256); the same player's next sign-in sends them before anything new.
   const signIn = useCallback((p) => {
+    const leaving = playerRef.current;
+    if (leaving) {
+      const open = [...openRef.current];
+      const owed = new Set(open.filter((job) => job.payout).map((job) => job.roundId));
+      if (owed.size) owedRef.current.set(identityOf(leaving), open.filter((job) => owed.has(job.roundId)));
+    }
+    openRef.current.clear();
     sessionRef.current += 1;
     countUnpaid(0);
     if (p) {
@@ -61,14 +152,14 @@ export function PlayerProvider({ children }) {
     pendingRef.current = 0;
     roundRefusedRef.current = false;
     roundIdRef.current = undefined;
+    if (p) {
+      const who = identityOf(p);
+      owedRef.current.get(who)?.forEach((job) => enqueue({ ...job, resend: true, optimistic: 0 }, () => {})); // nothing to tell the game
+      owedRef.current.delete(who);
+    }
     setPlayer(p);
     return p;
-  }, [countUnpaid]);
-
-  const setCredits = useCallback((credits) => {
-    playerRef.current = { ...playerRef.current, credits };
-    setPlayer(playerRef.current);
-  }, []);
+  }, [countUnpaid, enqueue]);
 
   // Restore a session after a page refresh; an expired token (401, which clears it) just leaves you signed out; any other failure keeps the token and
   // sets `restoreFailed`. Ignore a late answer if you logged out or in as someone else meanwhile (the session changed).
@@ -90,8 +181,9 @@ export function PlayerProvider({ children }) {
   // shortcut: a round the player left unfinished counts as in play until the next deal; clear roundIdRef on a forfeit if that is ever seen.
   useEffect(() => {
     setUnauthorizedHandler(() => {
-      const unpaid = unpaidRef.current > 0 || (roundIdRef.current && stakedRef.current === roundIdRef.current);
-      if (playerRef.current) setNotice(`You were signed out.${unpaid ? " A round in play may not have been paid." : ""}`);
+      const owed = unpaidRef.current > 0 ? " A payout is still owed. It will be sent when you sign in again, if you don't reload or close this page first." : "";
+      const inPlay = roundIdRef.current && stakedRef.current === roundIdRef.current ? " A round in play may not have been paid." : "";
+      if (playerRef.current) setNotice(`You were signed out.${owed}${inPlay}`);
       signIn(null);
     });
     return () => setUnauthorizedHandler(() => {});
@@ -145,11 +237,17 @@ export function PlayerProvider({ children }) {
   }, [signIn]);
   const deletePlayer = useCallback(async (currentPassword) => {
     const session = sessionRef.current;
+    const who = playerRef.current && identityOf(playerRef.current);
     await deleteMe(currentPassword);
-    if (sessionRef.current !== session) return false;
-    logoutPlayer();
-    signIn(null);
-  }, [signIn]);
+    const same = sessionRef.current === session;
+    if (same) {
+      logoutPlayer();
+      signIn(null);
+    }
+    owedRef.current.delete(who); // a deleted account is owed nothing, also when a 401 signed it out while this was out (#256)
+    countUnpaid(unpaidRef.current);
+    if (!same) return false;
+  }, [signIn, countUnpaid]);
   const logout = useCallback(() => {
     logoutPlayer();
     signIn(null);
@@ -164,72 +262,6 @@ export function PlayerProvider({ children }) {
   const showChange = useCallback((delta, settle) => {
     setCreditChange((prev) => (delta !== 0 ? { delta, seq: (prev?.seq ?? 0) + 1, settle } : null));
   }, []);
-  // A top-up's ledger call has no seq, so it matches nothing.
-  const dropBadge = useCallback((seq) => setCreditChange((prev) => (seq && prev?.settle === seq ? null : prev)), []);
-
-  // Sends one ledger call after the ones before it (the queue stays serial, so a retrying call blocks the rest),
-  // then shows the server's balance plus local changes. It stops quietly if the player signed out or changed
-  // since it was queued, so one player's retry is never charged to another. report(seq, outcome) tells the game.
-  const enqueue = useCallback(({ seq, quiet, newRound, optimistic, call, payout }, report) => {
-    const session = sessionRef.current;
-    if (payout) countUnpaid(unpaidRef.current + 1);
-    const stop = () => !playerRef.current || sessionRef.current !== session;
-    pendingRef.current += optimistic;
-    queueRef.current = queueRef.current.then(async () => {
-      const reload = async () => {
-        try {
-          const { credits } = await getMe();
-          if (!stop()) setCredits(credits + unsentRef.current + pendingRef.current);
-        } catch (err) {
-          console.error("Reloading the balance failed", err);
-        }
-      };
-      // What the catch below must still do if a step throws: release the pending amount, undo the optimistic change.
-      let held = optimistic;
-      let undo = optimistic;
-      let outcome;
-      try {
-        if (newRound) roundRefusedRef.current = false;
-        const skipped = newRound === false && roundRefusedRef.current;
-        let res;
-        ({ outcome, res } = skipped && !stop()
-          ? { outcome: "rejected" }
-          : await sendLedgerCall(call, { shouldStop: stop, onReconnecting: setReconnecting }));
-        setReconnecting(false);
-        if (outcome === "dropped" || stop()) return report(seq, "confirmed"); // balances were reset by the sign-out
-        pendingRef.current -= held;
-        held = 0;
-        if (outcome === "confirmed") {
-          setCredits(res.credits + unsentRef.current + pendingRef.current);
-          return report(seq, "confirmed");
-        }
-        if (!quiet) console.error("Ledger call refused; the game drops it", seq);
-        if (newRound) roundRefusedRef.current = true;
-        setCredits(playerRef.current.credits - undo); // undo the optimistic change even if the reload below fails
-        dropBadge(seq);
-        undo = 0;
-        if (!skipped) await reload();
-        report(seq, stop() ? "confirmed" : "rejected"); // signed out during the reload: the refusal must not reach the next table (#195)
-      } catch (err) {
-        // sendLedgerCall handles its own errors, so this ran after the server answered. The chain must never reject:
-        // that would skip every later bet, settle and top-up. A confirmed call was applied, so report it as such.
-        console.error("Ledger step failed", seq, err);
-        setReconnecting(false);
-        if (stop()) return report(seq, "confirmed"); // as above; the sign-out already reset the balances
-        pendingRef.current -= held;
-        if (outcome === "confirmed") {
-          await reload();
-          return report(seq, "confirmed");
-        }
-        setCredits(playerRef.current.credits - undo);
-        dropBadge(seq);
-        report(seq, "rejected");
-      }
-    }).finally(() => {
-      if (payout && sessionRef.current === session) countUnpaid(unpaidRef.current - 1); // a sign-out already reset the count
-    });
-  }, [setCredits, dropBadge, countUnpaid]);
-
   // Applies one credit event from the game reducer: local chip moves, ledger bets, and the round's settlement. //
   const applyCreditEvent = useCallback((event, report) => {
     if (!playerRef.current) return report(event.seq, "confirmed"); // signed out: nothing to wait for
@@ -250,7 +282,7 @@ export function PlayerProvider({ children }) {
         setCredits(playerRef.current.credits - event.amount);
         showChange(-event.amount);
       }
-      enqueue({ seq: event.seq, newRound: event.newRound, call, optimistic: -event.amount }, report);
+      enqueue({ seq: event.seq, newRound: event.newRound, call, roundId, optimistic: -event.amount }, report);
     } else {
       setCredits(playerRef.current.credits + event.amount);
       showChange(event.amount, event.seq);
@@ -263,7 +295,7 @@ export function PlayerProvider({ children }) {
       }
       const roundId = roundIdRef.current;
       roundIdRef.current = undefined; // over: from here unpaidRef tells whether it is still owed
-      enqueue({ seq: event.seq, optimistic: event.amount, payout: event.amount > 0, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
+      enqueue({ seq: event.seq, optimistic: event.amount, payout: event.amount > 0, roundId, call: () => settleRound(event.amount, requestId, round, roundId) }, report);
     }
   }, [enqueue, setCredits, showChange]);
 
