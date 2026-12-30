@@ -3,6 +3,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { screen, fireEvent, act, renderHook } from "@testing-library/react";
 import { renderUI } from "./testUtils";
+import { scrolls } from "./setup";
 import Stats from "../pages/Stats/Stats";
 import { BettingContext, StrategiesContext } from "../context/StrategiesContext";
 import { useAnalysis } from "../hooks/useAnalysis";
@@ -148,6 +149,19 @@ describe("the form", () => {
     expect(screen.getByText("Bets follow the strategy's bet ramp.")).toBeTruthy();
     await click("Run");
     expect(worker().sent[0].params).toMatchObject({ strategy: { betRamp: "25:1,1,2,4,8" } });
+  });
+
+  // #238 N2: a reload on the page draws it before the saved settings are in; the form copies them once.
+  it("waits on Loading for the saved settings, then takes them, and the deep link still scrolls to it", async () => {
+    const { rerender, gameState } = await view({ game: { starting: true } });
+    expect(screen.getByText("Shuffling up...")).toBeTruthy();
+    expect(screen.queryByLabelText("Strategy")).toBeNull();
+    expect(requests).toEqual([]);
+    Object.assign(gameState, { starting: false, settings: { ...initialGameState.settings, strategyId: "basic-dev" } });
+    rerender(<Stats />);
+    await flush();
+    expect(field("Strategy").value).toBe("basic-dev");
+    expect(scrolls.map((s) => s.el.id)).toEqual(["sec-simulator"]);
   });
 
   it("shows basic strategy for a strategy setting that is no longer there", async () => {

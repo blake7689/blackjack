@@ -1,8 +1,9 @@
 import { useCallback, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { SignedOut } from "../../components/PageScreens/PageScreens";
+import { LoadingScreen, SignedOut } from "../../components/PageScreens/PageScreens";
 import { HintLayer, PageHead, Section } from "../../components/SettingsControls/Controls";
 import { Icon } from "../../components/TopBar/TableMenu";
+import { useGameState } from "../../hooks/useGame";
 import { useNavActions } from "../../hooks/useNavActions";
 import { usePlayer } from "../../hooks/usePlayer";
 import { useSections } from "../../hooks/useSections";
@@ -26,8 +27,16 @@ const PARTS = [
   ["simulator", "Simulator", "Thousands of hands in seconds", Simulator],
 ];
 
+// Nothing is drawn until the saved settings are in (`starting`): the simulator's form copies them, and a strategy picked before would be lost (#238).
 export default function Stats() {
-  const { player, notice, getShoeKey } = usePlayer();
+  const { player, notice } = usePlayer();
+  const { starting } = useGameState();
+  if (!player) return <SignedOut notice={notice} to="see your stats" />;
+  return starting ? <LoadingScreen /> : <Analytics />;
+}
+
+function Analytics() {
+  const { getShoeKey } = usePlayer();
   const nav = useNavigate();
   const { goSettings } = useNavActions();
   const { open, toggle } = useSections(SECTIONS);
@@ -42,8 +51,6 @@ export default function Stats() {
     const from = await getSessionStart(getShoeKey(), stale);
     return from && !stale() ? { from, preset } : null;
   }, [range, preset, getShoeKey]);
-
-  if (!player) return <SignedOut notice={notice} to="see your stats" />;
 
   return (
     <HintLayer className="settings-screen stats">
