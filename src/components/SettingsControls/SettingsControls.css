@@ -1,7 +1,7 @@
 /* Settings (#84), ported from the mockup (mockup.css "settings", "buttons", "overlays") onto the app's tokens: one calm list of accordion cards,
    small group labels, one row per setting. No entry animation (axe must never scan mid-animation); only the chevron and the switches ease. */
 
-.settings-screen { --s-head-h: calc(51px + var(--safe-t)); /* the sticky .s-head: 6 + 44 px + its border + the top safe area; Editor.css sticks under it */ height: var(--app-vh); overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; background: var(--bg); color: var(--tx); padding-bottom: 120px;
+.settings-screen { --s-head-h: calc(51px + var(--safe-t)); /* the sticky .s-head: 6 + 44 px + its border + the top safe area; Editor.css sticks under it */ position: relative; /* holds the .sr-only texts: outside it they make the locked document taller, and scrollIntoView then pushes the head off the screen (L1, #238) */ height: var(--app-vh); overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; background: var(--bg); color: var(--tx); padding-bottom: 120px;
   scroll-padding-top: calc(var(--s-head-h) + 8px); } /* a focused control and an opened section stop clear of the sticky head (Q5, #238), and of the save bar while it shows (up to 104 px with its margin) */
 .settings-screen:has(.s-note) { scroll-padding-top: calc(var(--s-head-h) + 38px); } /* "Saved" makes the head 30 px taller */
 .settings-screen:has(> .dirty) { scroll-padding-bottom: calc(108px + var(--safe-b)); }

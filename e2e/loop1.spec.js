@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login, placeBet, submitLogin } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, placeBet, submitLogin, VEGAS } from './fixtures';
 
 // The loop 1 fix pass (#166, L1-10 .. L1-27): what only a real layout shows. Seed 183 is the round described in smoke.spec.js (14 against a 6, Hit draws a 5).
 const key = (page, name) => page.getByRole('button', { name, exact: true });
@@ -130,6 +130,98 @@ test('Settings: opening a section below a long open one leaves its header on scr
   await page.locator('#sec-rules-h').click();
   await expect(page.locator('#sec-rules-h')).toHaveAttribute('aria-expanded', 'true');
   expect(await scrolled()).toBe(0);
+});
+
+// L1 (#238). The document is locked (index.css), but code (focus, scrollIntoView) still moves it once anything makes it taller than the window: the page's top bar is then
+// gone and no scroll brings it back. So it must have no room to move at all, which covers every such call on the page.
+async function pageStays(page, where) {
+  const moved = await page.evaluate(() => {
+    const doc = document.scrollingElement;
+    const at = doc.scrollTop;
+    doc.scrollTop = 9999;
+    const room = doc.scrollTop;
+    doc.scrollTop = at;
+    return { at, room, bar: document.querySelector('.s-head, .top')?.getBoundingClientRect().top };
+  });
+  expect(moved, where).toEqual({ at: 0, room: 0, bar: 0 });
+}
+
+test('the top bar of Settings and Analytics stays on every way in, and nothing in them can move the page (L1, #238)', async ({ page }) => {
+  await stubApi(page);
+  await login(page);
+  const opened = async (id, where) => {
+    await expect(page.locator(`#sec-${id}-h`)).toHaveAttribute('aria-expanded', 'true');
+    await expect(page.locator(`#sec-${id}-b :is(button, input, select)`).first()).toBeVisible();
+    await expect(page.locator(`#sec-${id}-h`)).toBeInViewport({ ratio: 1 });
+    await pageStays(page, where);
+  };
+  const menu = async (item) => { await key(page, 'Menu').click(); await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: item, exact: true }).click(); };
+
+  await key(page, 'Table rules').click();
+  await page.getByRole('link', { name: 'Change rules' }).click();
+  await opened('rules', 'Table rules > Change rules');
+  for (const id of ['play', 'chips', 'look', 'sound', 'account']) { await page.locator(`#sec-${id}-h`).click(); await opened(id, `Settings, ${id} by a tap`); }
+
+  // a Save without the password centres its field; the later one by keyboard brings the header into view
+  await page.locator('input[name="userName"]').fill('renamed');
+  await page.locator('#sec-play-h').click();
+  await key(page, 'Save changes').click();
+  await expect(page.locator('input[name="identityPassword"]')).toBeFocused();
+  await pageStays(page, 'a Save held for the password');
+  await key(page, 'Discard').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#sec-account-h')).toBeFocused();
+  await pageStays(page, 'Discard by keyboard');
+
+  await page.locator('#sec-play-h').click();
+  await page.getByRole('link', { name: 'Strategy settings' }).click();
+  await opened('strategy', 'the Strategy settings link');
+  for (const [name, id] of [['Strategy', 'strategy'], ['Simulator', 'simulator']]) {
+    await key(page, 'Settings').click();
+    await page.getByRole('link', { name, exact: true }).click();
+    await opened(id, `the ${name} link`);
+  }
+  await key(page, 'Table').click();
+  await menu('Strategy');
+  await opened('strategy', 'Menu > Strategy');
+  await key(page, 'New strategy').click();
+  await expect(page.locator('[data-cell="h5v2"]')).toBeVisible();
+  await page.locator('[data-cell="h5v2"]').focus();
+  for (let i = 0; i < 15; i++) await page.keyboard.press('ArrowDown');
+  await pageStays(page, 'the chart, by arrow keys');
+  await page.locator('#sec-simulator-h').click();
+  await opened('simulator', 'Simulator opened below Strategy');
+
+  for (const [path, ids] of [['/settings', ['rules', 'play', 'account']], ['/stats', ['overview', 'history', 'strategy', 'simulator']]]) {
+    for (const id of ids) {
+      await page.goto('about:blank');
+      await page.goto(`${path}#${id}`);
+      await expect(page.locator(`#sec-${id}-h`)).toBeInViewport({ ratio: 1 });
+      await expect(page.locator(`#sec-${id}-b`)).not.toBeEmpty();
+      await pageStays(page, `${path}#${id}`);
+    }
+  }
+});
+
+test('the table has no room to move either: betting, the rules sheet, a hand with tips and odds, the results (L1, #238)', async ({ page }) => {
+  await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, strategyHelp: 'coach', showOdds: true, handSpots: 3 } });
+  await seedRandom(page, 183);
+  await login(page);
+  await pageStays(page, 'betting');
+  await key(page, 'Table rules').click();
+  await expect(page.getByRole('dialog', { name: 'Table rules' }).getByRole('button', { name: 'Close' })).toBeFocused();
+  await pageStays(page, 'the rules sheet');
+  await page.keyboard.press('Escape');
+  await placeBet(page);
+  await key(page, 'Deal').click();
+  await expect(key(page, 'Why this move')).toBeVisible({ timeout: 15_000 });
+  await key(page, 'Why this move').click();
+  await expect(page.getByRole('note')).toBeFocused();
+  await pageStays(page, 'a hand, with the why open');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('s');
+  await expect(key(page, 'Next hand')).toBeFocused({ timeout: 30_000 });
+  await pageStays(page, 'the results');
 });
 
 test('a refused opening bet voids the round; its cards are not put back, so the next deal draws different ones (L1-27, by design)', async ({ page }) => {
