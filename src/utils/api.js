@@ -79,7 +79,7 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
       ...(res.status === 429 && { retryAfter: res.headers.get("Retry-After") }),
     });
   }
-  return res.status === 204 ? null : res.json().catch(() => null);
+  return res.status === 204 ? null : res.json().catch(unanswered);
 }
 
 // API errors are JSON ({ message, errors }); show the specific errors when there are any. Anything else (a gateway's HTML page) is not the API

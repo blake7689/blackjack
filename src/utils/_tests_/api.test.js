@@ -22,11 +22,17 @@ describe("requests", () => {
     expect(fetch.mock.calls[0][1].headers).not.toHaveProperty("Authorization");
   });
 
-  it("returns null for 204 or a body that is not JSON", async () => {
+  it("returns null for 204", async () => {
     respond({ status: 204 });
     expect(await apiPut("/x", {})).toBeNull();
-    respond({ json: async () => { throw new Error("empty"); } });
-    expect(await apiGet("/x")).toBeNull();
+  });
+
+  // As null it read as "no settings saved": the page then held the defaults, and the next save wrote them over the player's own (#238).
+  it("a 200 whose body is cut off, or is not JSON, is no answer: rejects without a status", async () => {
+    const cause = new SyntaxError("Unexpected end of JSON input");
+    respond({ json: async () => { throw cause; } });
+    const error = await apiGet("/x").catch((e) => e);
+    expect([error.message, error.status, error.cause]).toEqual([NO_ANSWER, undefined, cause]);
   });
 
   it("sends no body for GET and DELETE", async () => {
