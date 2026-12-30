@@ -326,6 +326,18 @@ test.describe('Home and the sign-in screens', () => {
     expect((await signed.boundingBox()).height, 'the signed-in line is as tall as the signed-out line').toBe(signedOutHeight);
   });
 
+  test('signed out on Settings and Analytics: Log in and Home are at least 44 x 44 px and do not overlap (Q7, #238)', async ({ page }) => {
+    await stubApi(page);
+    for (const path of ['/settings', '/stats']) {
+      await page.goto(path);
+      const [logIn, home] = ['Log in', 'Home'].map((name) => page.getByRole('link', { name, exact: true }));
+      await expect(home).toBeVisible();
+      for (const link of [logIn, home]) expect(await tooSmall(link), path).toEqual([]);
+      const box = await logIn.boundingBox();
+      expect((await home.boundingBox()).x, `${path}: the two tap areas`).toBeGreaterThanOrEqual(box.x + box.width);
+    }
+  });
+
   test('Create account stays disabled until every field is valid, and each error is shown against its field', async ({ page }) => {
     await stubApi(page);
     await page.goto('/signup');
