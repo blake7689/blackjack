@@ -9,7 +9,7 @@ import { HandStatus } from "../constants/handStatus";
 import { SurrenderOptions } from "../constants/ruleOptions";
 import { money, signed } from "../money";
 import { percent } from "../stats";
-import { bestMove, oddsRequest, playOn, turnMoves } from "../odds/view";
+import { bestMove, oddsRequest, percentOf, playOn, turnMoves } from "../odds/view";
 import { countBand, planBet, UNLOADED_PLAN } from "./betting";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, signedCount, winsMoreNote } from "./explain";
 import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES, UNLOADED } from "./recommend";
@@ -73,7 +73,7 @@ function figureNotes(state, credits, answer, pick) {
   const mine = settings.showOdds && options.find((o) => o.move === pick);
   if (mine) {
     const other = options.filter((o) => o !== mine).sort((a, b) => b.win - a.win)[0];
-    if (other && Math.round(other.win * 100) > Math.round(mine.win * 100)) notes.push(winsMoreNote(other, mine));
+    if (other && percentOf(other.win) > percentOf(mine.win)) notes.push(winsMoreNote(other, mine));
   }
   const { surrender, dealerHoleBehaviour } = settings;
   if (surrender === SurrenderOptions.LATE && dealerHoleBehaviour !== DealerHoleOptions.US_PEEK && dealer.cards[0].value >= 10

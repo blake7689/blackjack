@@ -552,6 +552,14 @@ describe("the \"i\"'s sentences about the figures (#252)", () => {
     expect(tip(soft).why).toContain(`Stand wins more often (${pct(win.stand)} vs ${pct(win.double)}), but Double earns more.`);
   });
 
+  it("gives the figures as the dock does: a near certainty is 99%, and no more often than another 99% (#238)", () => {
+    const soft = odds(["A", "6", "8", "7"]);
+    const [[request, answer]] = Object.entries(soft.answers);
+    const why = (win) => tip({ ...soft, answers: { [request]: { ...answer, win: { ...answer.win, ...win } } } }).why;
+    expect(why({ stand: 0.997, double: 0.4 })).toContain("Stand wins more often (99% vs 40%)");
+    expect(why({ stand: 0.997, double: 0.99, hit: 0.4 })).not.toContain("wins more often");
+  });
+
   it("calls Split's chance \"about\" there too", () => {
     const pair = odds(["6", "7", "6", "7"]);
     const { win } = stored(pair);

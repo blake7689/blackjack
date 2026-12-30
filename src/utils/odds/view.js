@@ -4,6 +4,7 @@ import { handActions, insuranceStake, spotHands } from "../blackjackLogic";
 import { GamePhases } from "../constants/gamePhases";
 import { HandStatus } from "../constants/handStatus";
 import { money } from "../money";
+import { percent as wholePercent } from "../stats";
 import { composition } from "./odds";
 
 // The dock's keys, in the dock's order, with its labels.
@@ -28,7 +29,9 @@ export function oddsRequest(state) {
 
 // Figures that read the same to the cent per $1 count as equal (#250).
 const same = (a, b) => Math.round(a * 100) === Math.round(b * 100);
-export const percent = (p) => `${Math.round(p * 100)}%`;
+// A chance as its whole percent: 0 or 100 only for a sure thing (#238). The rounding drops what adding the chances up leaves in the last digits.
+export const percentOf = (p) => wholePercent(Number(p.toFixed(9)), 1);
+export const percent = (p) => `${percentOf(p)}%`;
 
 // One figure: `text` is what shows, `after` what only a screen reader adds to it, `unit` a word that shows where there is room (Dock.css).
 // `approx`: the Split figure ignores resplits, so it reads low; components/FigureText marks it.

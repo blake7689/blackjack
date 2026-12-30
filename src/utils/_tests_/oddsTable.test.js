@@ -164,7 +164,9 @@ describe("oddsRequest", () => {
 });
 
 describe("percent", () => {
-  it.each([[0.4236, "42%"], [0.005, "1%"], [0.0049, "0%"], [0, "0%"], [1, "100%"], [0.695, "70%"]])("%f reads %s", (p, text) => {
+  it.each([[0.4236, "42%"], [0.005, "1%"], [0.695, "70%"], [0, "0%"], [1, "100%"],
+    [0.0049, "1%"], [0.997, "99%"], [1 - 1e-13, "100%"], [1e-13, "0%"], // 0% and 100% only for a sure thing (#238), give or take the sums' last digits
+  ])("%f reads %s", (p, text) => {
     expect(percent(p)).toBe(text);
   });
 });
