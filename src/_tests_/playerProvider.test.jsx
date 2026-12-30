@@ -104,10 +104,15 @@ describe("session", () => {
     expect(ctx.player).toBeNull();
 
     api.getToken.mockReturnValue("expired");
-    engine.getMe.mockRejectedValueOnce(new Error("401"));
+    engine.getMe.mockImplementationOnce(async () => {
+      await null; // the answer comes after the first render
+      api.setUnauthorizedHandler.mock.lastCall[0](); // as request() does with a 401
+      throw new Error("401");
+    });
     const second = setup();
     await settleQueue();
     expect(second.ctx.player).toBeNull();
+    expect(second.ctx.notice).toBeNull(); // nobody was signed in, so nobody was signed out (#238)
   });
 
   it("ignores a late restore after logging out meanwhile", async () => {
