@@ -26,7 +26,7 @@
 .verdict.even b { color: var(--even); }
 .verdict.bj b { color: var(--accent-tx); text-shadow: 0 0 28px rgb(var(--accent-rgb) / .6), 0 0 2px rgb(255 255 255 / .4); animation: flash 1400ms var(--e-io) 250ms both; }
 @media (max-height: 520px) { .verdict b { font-size: 26px; } .verdict span { font-size: 18px; } .verdict { flex-wrap: nowrap; } .verdict em { flex-basis: auto; margin: 0; } }
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) { .verdict b { font-size: 40px; } .verdict span { font-size: 26px; } }
+@media (min-width: 900px) and (min-height: 521px) and (min-aspect-ratio: 5/4) { .verdict b { font-size: 40px; } .verdict span { font-size: 26px; } }
 @keyframes verdict { 0% { opacity: 0; transform: translateY(10px) scale(.92); letter-spacing: .3em; } 100% { opacity: 1; transform: none; } }
 @keyframes flash { 0% { filter: brightness(1); } 25% { filter: brightness(1.9); } 100% { filter: brightness(1); } }
 

@@ -1,6 +1,6 @@
 import { test, expect, stubApi, seedRandom, login, placeBet, sampleRounds, VEGAS } from './fixtures';
 
-// Layout at nine sizes (#168), the plain round also at four more (EXTRA, #238). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
+// Layout at nine sizes (#168), the plain round also at six more (EXTRA, #238). At each size: a round (bet, offers + insurance, your move, results, next hand), a split round, the six Settings
 // sections and the three Analytics sections (#15), and the strategy editor with its pickers (#3). The rounds run twice: Strategy help off (the tip line is 0 px) and Coach (#3: it keeps one height at every step), the latter also at 1024x600.
 // After every step the page is audited, and a violation fails the test with every offender listed:
 //   - no sideways scroll; - nothing outside the viewport, cut by an overflow ancestor, or with its text cut in its own box;
@@ -13,8 +13,9 @@ const SIZES = [[320, 568], [375, 667], [414, 760], [568, 320], [844, 390], [412,
 const SECTIONS = { rules: /^Table rules/, play: /^Gameplay/, chips: /^Chips/, look: /^Appearance/, sound: /^Sound/, account: /^Account/ };
 // 1024x600 (a short desktop window) is inside the 521-620 px band where the felt print gives up its room to the tip line.
 const HELPED = [...SIZES, [1024, 600]];
-// Sizes only the plain round runs at (#238): a tablet-ish portrait (the two-line insurance verdict), and two landscape sizes between the phone and the desktop dock.
-const EXTRA = [[600, 800], [640, 360], [740, 360], [899, 700]];
+// Sizes only the plain round runs at (#238): a tablet-ish portrait (the two-line insurance verdict), two landscape sizes between the phone and the desktop dock, and
+// two large phones held sideways (900 px or wider, yet a phone's height).
+const EXTRA = [[600, 800], [640, 360], [740, 360], [899, 700], [915, 412], [956, 440]];
 const RUNS = [['off', SIZES], ['coach', HELPED]];
 // Show odds (#15): the figures under the keys, or in the tip line where the keys have no room. The split rounds and the three spots run with
 // them, help off and Coach; the three spots also with Check, for its miss line.
@@ -707,7 +708,7 @@ test('the audit still sees an overlap inside a box that scrolls on a settings pa
 
 // Three betting spots (#59), at every size above: three circles, the offers, a split on spot 1 (four hands) and the results.
 // Seed 8956: see multihand.spec.js.
-for (const [help, sizes, odds] of [...RUNS, ['off', [[360, 740], [740, 360]]], ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
+for (const [help, sizes, odds] of [...RUNS, ['off', [[360, 740], [740, 360], [915, 412]]], ...ODDS_RUNS, ['check', HELPED, true]]) for (const [w, h] of sizes) {
   const size = `${w}x${h}`;
   test.describe(`three spots at ${size}${title(help, odds)} (#59)`, () => {
     test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
