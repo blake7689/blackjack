@@ -3,6 +3,7 @@ import { setCurrency } from "../money";
 import { gameReducer, initialGameState, nextAutoAction, sanitizeSettings, autoDealOn, SETTING_RANGES, SETTINGS_VERSION, LEGACY_RULES, RESET_SETTINGS } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
 import { GamePhases } from "../constants/gamePhases";
+import { PRESETS } from "../strategy/betting";
 import { stackedShoe, realCards, outOfCards, playRound, confirmBets, HandResult, HandStatus } from "./stackedShoe";
 
 const run = (state, ...actions) => actions.reduce((s, a) => gameReducer(s, { refill: outOfCards, credits: 1000, ...a }), state);
@@ -2164,6 +2165,60 @@ describe("a refused payout (#196)", () => {
     const ready = run(s, { type: "CONTINUE" }, { type: "END_ROUND", shoe: stackedShoe(["2"]) }, { type: "ADD_BET", amount: 10 });
     expect(run({ ...ready, shoe: stackedShoe(["10", "10", "9", "7"]) }, { type: "DEAL" })).toMatchObject({ phase: GamePhases.DEALING, payoutNotice: null });
     expect(run(s, { type: "SIGN_OUT" }).payoutNotice).toBeNull();
+  });
+});
+
+describe("a decided round is settled before the table is cleared (#238 S3)", () => {
+  // 19 against 16 at the results step, under Vegas rules: the dealer drew a king and bust, and nothing is paid yet.
+  const decided = (betting = null) => {
+    let s = run(initialGameState, { type: "START_GAME", shoe: stackedShoe(["10", "10", "9", "6", "K"]) });
+    s = run(s, { type: "SET_SETTING", values: RULE_PRESETS.Vegas }, { type: "SET_BETTING", plan: betting }, { type: "ADD_BET", amount: 10 }, { type: "DEAL" }, { type: "DEAL_DONE" });
+    s = confirmBets(run(s, { type: "STAND", handIdx: 0 }));
+    while (s.phase !== GamePhases.RESULTS) s = run(s, { type: nextAutoAction(s) });
+    return s;
+  };
+  const settles = (s) => s.creditEvents.filter((e) => e.kind === "settle");
+  const shoe = () => stackedShoe(["2"]);
+  const LEAVES = {
+    "Home": () => ({ type: "RESET_GAME", shoe: shoe(), phase: GamePhases.NONE }),
+    "a saved table rule": () => ({ type: "SET_SETTING", values: RULE_PRESETS.Europe, shoe: shoe() }),
+  };
+
+  it.each(Object.keys(LEAVES))("%s during the results pays the win once, and a late results step pays nothing more", (how) => {
+    const left = run(decided(), LEAVES[how]());
+    expect(settles(left)).toEqual([expect.objectContaining({ amount: 20 })]);
+    expect(left).toMatchObject({ hands: [], betCircle: 0, session: { rounds: 1, net: 10, wins: 1, losses: 0 } });
+    expect(run(left, { type: "FINISH_RESULTS" })).toBe(left);
+  });
+
+  it("the round is filed under the rules it was played by, and the new ones hold after it", () => {
+    const left = run(decided(), LEAVES["a saved table rule"]());
+    expect(settles(left)[0].round.preset).toBe("Vegas");
+    expect(left.settings).toMatchObject(RULE_PRESETS.Europe);
+  });
+
+  it("a round already paid is not settled again by leaving, or by a second results step", () => {
+    const paid = run(decided(), { type: "FINISH_RESULTS" });
+    expect(run(paid, { type: "FINISH_RESULTS" })).toBe(paid);
+    for (const leave of Object.values(LEAVES)) {
+      const left = run(paid, leave());
+      expect(settles(left)).toHaveLength(1);
+      expect(left.session).toBe(paid.session);
+    }
+  });
+
+  it.each(Object.keys(LEAVES))("%s, then the server refuses that payout: the session and the betting step count one lost round", (how) => {
+    const plan = PRESETS.find((p) => p.id === "martingale");
+    const left = run(decided(plan), LEAVES[how]());
+    expect(left.betStep).toBe(0);
+    const refused = run(left, { type: "BET_REJECTED", seq: settles(left)[0].seq, payout: 20 });
+    expect(refused).toMatchObject({ betStep: 1, refusedPayout: 20, session: { rounds: 1, net: -10, wins: 0, losses: 1 } });
+  });
+
+  it("a setting that keeps the table leaves the results step to its timer", () => {
+    const s = run(decided(), { type: "SET_SETTING", key: "strategyHelp", value: "coach" });
+    expect(s.phase).toBe(GamePhases.RESULTS);
+    expect(settles(s)).toEqual([]);
   });
 });
 

@@ -189,7 +189,7 @@ describe("session accuracy", () => {
 
   it("is not touched by a grading failure, and the settle still goes out", () => {
     const s = miss();
-    const broken = gameReducer({ ...s, strategy: null }, { type: "FINISH_RESULTS" });
+    const broken = gameReducer({ ...s, phase: GamePhases.RESULTS, strategy: null }, { type: "FINISH_RESULTS" });
     const { decisions, misses, rounds, net, losses } = s.session;
     // the graded counts stay as they were; the round's money is still counted
     expect(broken.session).toMatchObject({ decisions, misses, rounds: rounds + 1, net: 2 * net, losses: losses + 1 });
@@ -245,7 +245,7 @@ describe("round summary on the settle event", () => {
   it("does not count a hand whose stake was refused, and marks it in the detail", () => {
     const { state } = bigRound();
     const hands = state.hands.map((h, i) => (i === 3 ? { ...h, bet: 0, payout: 0 } : h)); // spot 3 refused
-    const round = settleOf(gameReducer({ ...state, hands }, { type: "FINISH_RESULTS" })).round;
+    const round = settleOf(gameReducer({ ...state, phase: GamePhases.RESULTS, hands }, { type: "FINISH_RESULTS" })).round;
     expect(round).toMatchObject({ spots: 2, hands: 3, wins: 2, losses: 0, pushes: 1, decisions: 8 });
     expect(round.detail.hands[3]).toMatchObject({ result: "refused", payout: 0, d: [{ a: "decline" }, { a: "surrender" }] });
   });
@@ -287,8 +287,8 @@ describe("round summary on the settle event", () => {
     expect(JSON.stringify(round).length).toBeLessThan(8000);
   });
 
-  // FINISH_RESULTS again on the finished round, with something about it changed.
-  const finish = (state, patch) => settleOf(gameReducer({ ...state, ...patch }, { type: "FINISH_RESULTS" }));
+  // The results step again on the finished round, with something about it changed.
+  const finish = (state, patch) => settleOf(gameReducer({ ...state, phase: GamePhases.RESULTS, ...patch }, { type: "FINISH_RESULTS" }));
 
   it("is left off above 8000 characters, and the settle still carries the same amount", () => {
     const { state } = bigRound();

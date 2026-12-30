@@ -1823,6 +1823,27 @@ describe("GameProvider: a failed settings load is retried (#196)", () => {
   });
 });
 
+describe("GameProvider: leaving while the results show (#238 S3)", () => {
+  it.each([
+    ["Home", (actions) => actions.resetGame()],
+    ["a new shoe", (actions) => { actions.changeSettings({ deckCount: 8 }); }],
+  ])("%s sends the win once, and the cancelled results timer adds nothing", (_, leave) => {
+    shoes.push(stackedShoe(["10", "10", "9", "6", "K"]));
+    const { ctx, player } = setup();
+    act(() => ctx.actions.startGame());
+    act(() => ctx.actions.addBet(10));
+    act(() => ctx.actions.deal());
+    tick();
+    act(() => ctx.actions.stand(0));
+    while (ctx.state.phase !== GamePhases.RESULTS) tick();
+    act(() => { leave(ctx.actions); });
+    for (let i = 0; i < 5; i++) tick();
+    expect(events(player).filter((e) => e.kind === "settle")).toEqual([{ kind: "settle", amount: 20 }]);
+    expect(player.getCredits()).toBe(110);
+    expect(ctx.state.session).toMatchObject({ rounds: 1, net: 10, wins: 1, losses: 0 });
+  });
+});
+
 describe("GameProvider: a refused settle (#196)", () => {
   // As setup(), but the ledger also answers the settle, through the report GameProvider hands it.
   function playToSettle(outcome, codes = ["10", "10", "9", "6", "K"]) {

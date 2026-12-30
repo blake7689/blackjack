@@ -4,6 +4,7 @@ import { PlayerProvider } from "../providers/PlayerProvider";
 import { usePlayer } from "../hooks/usePlayer";
 import { gameReducer } from "../utils/gameReducer";
 import { RULE_PRESETS } from "../utils/rulePresets";
+import { GamePhases } from "../utils/constants/gamePhases";
 import { playRound } from "../utils/_tests_/stackedShoe";
 
 // #15: what the settle request really carries. The real PlayerProvider, playerEngine and api.js; only fetch is fake, and every
@@ -125,11 +126,11 @@ describe("the settle request's round (#15)", () => {
     ["no summary on the event", () => ({ seq: 1, kind: "settle", amount: 20 })],
     ["an oversized summary", () => {
       const { state } = simpleRound();
-      return settleEvent(gameReducer({ ...state, betShoe: "x".repeat(8001) }, { type: "FINISH_RESULTS" }));
+      return settleEvent(gameReducer({ ...state, phase: GamePhases.RESULTS, betShoe: "x".repeat(8001) }, { type: "FINISH_RESULTS" }));
     }],
     ["a summary that throws", () => {
       const { state } = simpleRound();
-      return settleEvent(gameReducer({ ...state, strategy: null }, { type: "FINISH_RESULTS" }));
+      return settleEvent(gameReducer({ ...state, phase: GamePhases.RESULTS, strategy: null }, { type: "FINISH_RESULTS" }));
     }],
   ])("with %s, sends exactly the payout and the request id", async (_, make) => {
     const ctx = await signedIn();

@@ -194,6 +194,32 @@ describe("a refused payout and sign-out (#196)", () => {
   });
 });
 
+// #238 S3: the reducer settles the decided round, but the player is gone before the event is applied: nothing goes out, least of all to the next account.
+describe("Log out while the results show", () => {
+  afterEach(() => { shoes.next = null; });
+
+  it("sends no payout (the dialog says the bets are lost), and the next account's balance and table are clean", async () => {
+    const calls = [];
+    vi.stubGlobal("fetch", (url, init) => { calls.push(url); return fakeFetch(url, init); });
+    shoes.next = stackedShoe(["10", "10", "9", "6", "K"]);
+    const ctx = await setup();
+    act(() => ctx.actions.addBet(10));
+    act(() => ctx.actions.deal());
+    const advance = () => act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+    await advance();
+    act(() => ctx.actions.stand(0));
+    for (let i = 0; i < 10 && ctx.state.phase !== GamePhases.RESULTS; i++) await advance();
+    expect(ctx.state.phase).toBe(GamePhases.RESULTS);
+    await SIGN_OUTS["Log out"](ctx);
+    await flush();
+    await ctx.signIn("bob");
+    await advance();
+    expect(calls.filter((url) => url.endsWith("/ledger/settle"))).toEqual([]);
+    expect(ctx.player.player).toMatchObject({ userName: "bob", credits: 500 });
+    expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, payoutNotice: null, session: { rounds: 0, net: 0 } });
+  });
+});
+
 const SAVED_DELAY = { alice: 1000, bob: 2000 }; // each account's saved autoDealDelay
 
 // In front of the fake server: logs every request as "METHOD path account" and holds the ones named in hold() until released.

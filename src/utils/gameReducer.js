@@ -470,6 +470,23 @@ function stepAfter(plan, step, net) {
   }
 }
 
+// Pays the round the results show, once: outside that step (its timer fired late, or the table was cleared) it does nothing.
+function finishResults(state) {
+  if (state.phase !== GamePhases.RESULTS) return state;
+  // Always settle, even a total loss, so the server closes the round.
+  const payout = cents(state.hands.reduce((sum, h) => sum + h.payout, 0));
+  const round = roundFor(state);
+  const { decisions, hands, dealer, strategy, settings } = state;
+  const n = state.session.rounds + 1;
+  const staked = stakedOn(hands);
+  const net = roundNet(hands);
+  const { beat, ...marks } = marksOf(state, net);
+  const session = { ...tallied(addToSession(state.session, state), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
+  return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: stepAfter(state.betting, state.betStep, net), stepBefore: state.betStep,
+    lastRound: { n, decisions, hands, dealer, strategy, settings, marks: { beat, ...marks } } },
+    { kind: "settle", amount: payout, ...(round && { round }) });
+}
+
 // The automatic step for a split-off hand that waits for its second card (splitDeal "one"): deal it, then carry on as after any action. //
 function dealSplitCard(state, action) {
   const idx = state.selectedHandIndex;
@@ -488,7 +505,7 @@ export function gameReducer(state, action) {
       return { ...resetTable(state, action.shoe, GamePhases.PRE_DEAL), autoDealPaused: false };
 
     case "RESET_GAME":
-      return { ...resetTable(state, action.shoe, action.phase), autoDealPaused: false };
+      return { ...resetTable(finishResults(state), action.shoe, action.phase), autoDealPaused: false };
 
     case "SET_STRATEGY":
       return { ...state, strategy: action.strategy };
@@ -502,9 +519,10 @@ export function gameReducer(state, action) {
     case "SET_SETTING": {
       // { key, value } for one setting, or { values } for several at once (a rules preset).
       const values = action.values ?? { [action.key]: action.value };
+      const before = action.shoe ? finishResults(state) : state; // a new shoe clears the table: a decided round is paid first, filed under the rules it was played by (#238)
       const settings = { ...state.settings, ...values };
       // Enabling auto deal starts it running; a pending deal does not outlive turning it off.
-      const next = { ...state, settings, ...("autoDeal" in values && { autoDealPaused: false, autoDealBroke: false }) };
+      const next = { ...before, settings, ...("autoDeal" in values && { autoDealPaused: false, autoDealBroke: false }) };
       next.autoDealPending = state.autoDealPending && autoDealOn(next);
       const kept = dropSpots(next); // before any reset, so nothing is refunded twice
       return action.shoe ? resetTable(kept, action.shoe, GamePhases.PRE_DEAL) : kept;
@@ -694,20 +712,8 @@ export function gameReducer(state, action) {
     case "SETTLE": // the ledger queue is serial and this waited for the round's own bets, so a payoutNotice here is an earlier round's
       return { ...state, hands: engine.settleHands(state.hands, state.dealer, state.settings), phase: GamePhases.RESULTS, payoutNoticeOld: state.payoutNotice !== null };
 
-    case "FINISH_RESULTS": {
-      // Always settle, even a total loss, so the server closes the round.
-      const payout = cents(state.hands.reduce((sum, h) => sum + h.payout, 0));
-      const round = roundFor(state);
-      const { decisions, hands, dealer, strategy, settings } = state;
-      const n = state.session.rounds + 1;
-      const staked = stakedOn(hands);
-      const net = roundNet(hands);
-      const { beat, ...marks } = marksOf(state, net);
-      const session = { ...tallied(addToSession(state.session, state), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
-      return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: stepAfter(state.betting, state.betStep, net), stepBefore: state.betStep,
-        lastRound: { n, decisions, hands, dealer, strategy, settings, marks: { beat, ...marks } } },
-        { kind: "settle", amount: payout, ...(round && { round }) });
-    }
+    case "FINISH_RESULTS":
+      return finishResults(state);
 
     case "CONTINUE":
       return state.phase === GamePhases.POST_ROUND ? { ...state, phase: GamePhases.END_ROUND } : state;
