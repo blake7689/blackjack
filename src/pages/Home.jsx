@@ -12,7 +12,7 @@ const RulesSheet = lazyReload(() => import("../components/RulesSheet/RulesSheet"
 // Home (DESIGN section 8; no felt hero since L2-5: the wordmark, a column of actions and space). Signed in: Play starts the table, then Table rules, Settings and "Signed in as ... · Log out". Signed out: Log in, Create an account, Table rules.
 // A player just signed in whose table is about to start sees Loading, never a flash of Home: a signed-in player opens on the table and reaches Home from its menu. //
 export default function Home() {
-  const { player } = usePlayer();
+  const { player, notice } = usePlayer();
   const { starting, settings } = useGameState();
   const { startGame } = useGameActions();
   const { logOut, confirm } = useNavActions();
@@ -37,6 +37,7 @@ export default function Home() {
         </>
       ) : (
         <>
+          {notice && <p className="alert" role="alert">{notice}</p>}
           <p className="signed">Please log in to start playing.</p>
           <div className="btn-col">
             <Link className="btn primary" to="/login">Log in</Link>

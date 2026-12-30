@@ -32,6 +32,12 @@ describe("Home", () => {
       expect(screen.getByRole("button", { name: "Table rules" })).toBeTruthy();
       expect(screen.queryByRole("link", { name: "Play" })).toBeNull();
       expect(screen.queryByText(/Signed in as/)).toBeNull();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("says why the player was signed out: a 401 at the table ends here (#238)", () => {
+      renderUI(<Home />, { player: { player: null, notice: "You were signed out." } });
+      expect(screen.getByRole("alert").textContent).toBe("You were signed out.");
     });
 
     it("Rules opens the Table rules sheet without a Change rules link, and Close puts focus back on Rules", async () => {
