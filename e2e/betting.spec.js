@@ -35,6 +35,7 @@ test('a betting strategy made in the editor is picked, drives the bet line with 
   const api = await sit(page, {}, { seed: 1149, strategyHelp: 'coach' });
   await analytics(page, 'Strategy');
   await btn(page, 'New betting strategy').click();
+  await expect(editor(page).getByLabel('Name', { exact: true })).toHaveValue('Custom'); // a new one's name (#252)
   await editor(page).getByLabel('Name', { exact: true }).fill('Ladder');
   await editor(page).getByLabel('Unit', { exact: true }).fill('10');
   await editor(page).getByLabel('Maximum bet per spot').fill('100');

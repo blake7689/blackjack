@@ -37,6 +37,7 @@ import "./GameBoard.css";
 
 // Mirrors the API's "balance under 100" top-up guard; the API is the authority.
 const TOP_UP_BELOW = 100;
+const RESULTS_HOLD_MS = 2000; // several hands: the time to look at them before a key or a tap may take the cards (#252)
 const NO_TIP = { text: "", rec: [] }; // Show odds with Strategy help off: the tip line is there for the odds
 const SETTINGS_UNLOADED = "Saved settings not loaded. Rules may differ. Retrying...";
 // FeltPrint calls centrePrint (layout reads) after every one of its own renders; memoized, that is when its settings or box change, not on every board render (#140).
@@ -154,9 +155,19 @@ export default function GameBoard() {
   const [scroll, syncScroll] = useSeatsScroll(seatsRef, stageInRef, seats.length, asking ? selectedHandIndex : -1, layoutKey, !hands.length);
   useCentrePrint(stageInRef, `${layoutKey},${scroll},${tight}`); // scroll and tight change the seats' boxes too
 
-  // A click on the felt moves on from the results (the dock has its own Next hand key) //
-  const handleFeltClick = () => {
-    if (phase === GamePhases.POST_ROUND) continueRound();
+  // With two or more hands the results are held for a moment (#252): a late tap on Stand lands on Next hand. The one hold rule: the key and the felt obey it.
+  const holds = phase === GamePhases.POST_ROUND && hands.length > 1;
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (!holds) return undefined;
+    const timer = setTimeout(() => setWaited(true), RESULTS_HOLD_MS);
+    return () => { clearTimeout(timer); setWaited(false); };
+  }, [holds]);
+  const held = holds && !waited;
+
+  // A click on the felt moves on from the results (the dock has its own Next hand key). Never one in a row that scrolls: that is someone looking through their hands.
+  const handleFeltClick = (e) => {
+    if (phase === GamePhases.POST_ROUND && !held && !e.target.closest(".seats.scroll")) continueRound();
   };
 
   // The hidden top-up taps (#90) count only when idle, signed in, low, with no chips in the circle and nothing awaiting the server.
@@ -219,7 +230,6 @@ export default function GameBoard() {
                 index={idx}
                 active={hands.length ? asking && selectedHandIndex === idx : phase === GamePhases.PRE_DEAL && canBet && idx === selectedSpot}
                 spotNo={several ? hand.spot + 1 : 0}
-                first={idx === 0 || seats[idx - 1].spot !== hand.spot}
                 pressed={!hands.length && several ? idx === selectedSpot : undefined}
                 gamePhase={phase}
                 showTotals={settings.showTotals}
@@ -239,7 +249,7 @@ export default function GameBoard() {
       {/* #3: the tips slot, 0 px tall with Strategy help and Show odds off */}
       <TipLine tip={line} odds={odds} />
 
-      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={tip?.rec} figures={odds?.list} />
+      <Dock busy={busy} chip={chip} onChip={setPicked} shuffling={!!shuf} spot={selectedSpot} recs={tip?.rec} figures={odds?.list} held={held} />
       <div className="flight-layer" ref={layerRef} />
       {rules && <Suspense fallback={null}><RulesSheet settings={settings} onClose={() => setRules(false)} /></Suspense>}
     </div>

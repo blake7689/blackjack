@@ -1,6 +1,6 @@
 // What the tip line says and which dock keys Coach marks (#3), worked out once per render. Pure, and fed only what the player can see: their
 // cards, the dealer's up card, the odds answer made from those (state.answers) and the shown true count (never the shoe's order, the hole card or a hidden card).
-import { handActions, insuranceStake, severalSpots, spotHands } from "../blackjackLogic";
+import { handActions, insuranceStake, spotHands } from "../blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "../cards";
 import { visibleChips } from "../chips";
 import { DealerHoleOptions } from "../constants/dealerHoleOptions";
@@ -113,7 +113,6 @@ export function tipFor(state, { credits, busy }) {
 
   const quiet = { text: "", rec: [], ...(!coach && about) };
   const tc = () => shownTrueCount(runningCount, cardsRemaining(shoe));
-  const several = severalSpots(settings, hands);
 
   const line = lastRound && AFTER.has(phase) ? roundTip(lastRound, state.answers) : null;
   // worded apart from the line on show, so it is not found twice
@@ -157,7 +156,7 @@ export function tipFor(state, { credits, busy }) {
         : blocked ? { kind: "blocked", text: `Can't ${blocked}` }
           : close ? { kind: "close", text: "Nearly even odds" } : null;
     return {
-      text: several ? `Spot ${hand.spot + 1}: ${text}` : text,
+      text,
       rec,
       b: compare ? (differs ? "differs" : "same") : undefined,
       label,

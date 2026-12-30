@@ -19,6 +19,8 @@ import { setCurrency } from "../utils/money";
 const ENTRY_ROUTES = new Set(["/", "/login", "/signup"]);
 // The least the automatic deal waits while a refused payout is on the line (#207): the deal wipes it.
 const REFUSED_PAYOUT_READ_MS = 4000;
+// The least auto deal shows each hand of the results before taking the cards (#252).
+const HAND_READ_MS = 1000;
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(gameReducer, initialGameState, (s) => ({ ...s, settings: readLook(s.settings) })); // starts with the last look, so no flash before the saved settings load
@@ -116,7 +118,8 @@ export function GameProvider({ children }) {
     askWorker(question, (result) => dispatch({ type: "ODDS_ANSWER", request: question, result }));
   }, [question]);
 
-  // One timer drives the automatic steps (dealer, settle, results, next round), each after Rate of Play or, while a card is still moving, after it lands (stepWait). Its cleanup cancels it
+  // One timer drives the automatic steps (dealer, settle, results, next round), each after Rate of Play or, while a card is still moving, after it lands (stepWait).
+  // Auto deal's CONTINUE takes the cards, so it also waits at least the auto deal delay and a moment per hand (#252). Its cleanup cancels it
   // whenever the state moves on or the provider unmounts, so a stale step can never fire into a new game.
   // Auto deal's own steps (CONTINUE, DEAL) wait while the player is off the game page; gating here clears the timer in the same commit.
   const next = nextAutoAction(state);
@@ -125,16 +128,18 @@ export function GameProvider({ children }) {
   // `autoBar` (L2-4): while auto deal's own DEAL or CONTINUE step waits, the length of that wait for the countdown bar on the Deal / Next hand key, and when it began (a new object each time the timer restarts).
   const [autoBar, setAutoBar] = useState(null);
   const unread = auto === "DEAL" ? state.payoutNotice : null; // a dependency below: a refusal that arrives while the deal waits restarts the wait
+  const toRead = auto === "CONTINUE" ? state.hands.length : 0;
   useEffect(() => {
     if (!autoKey) return;
     const type = autoKey.split("|")[0];
-    const wait = Math.max(stepWait(Number(type === "DEAL" ? autoDealDelay : playTimeout)), unread ? REFUSED_PAYOUT_READ_MS : 0);
+    const least = Math.max(unread ? REFUSED_PAYOUT_READ_MS : 0, toRead ? Math.max(Number(autoDealDelay), toRead * HAND_READ_MS) : 0);
+    const wait = Math.max(stepWait(Number(type === "DEAL" ? autoDealDelay : playTimeout)), least);
     const timer = setTimeout(() => {
       dispatch({ type, auto: true, refill: makeShoe, credits: getCredits(), shoe: type === "END_ROUND" ? makeShoe() : undefined });
     }, wait);
     if (type === "DEAL" || type === "CONTINUE") setAutoBar({ type, ms: wait, at: performance.now() });
     return () => { clearTimeout(timer); setAutoBar(null); };
-  }, [autoKey, unread, playTimeout, autoDealDelay, makeShoe, getCredits]);
+  }, [autoKey, unread, toRead, playTimeout, autoDealDelay, makeShoe, getCredits]);
 
   // A hand in play is lost by a reload (L2-12): the browser asks first. Between rounds (nothing dealt yet, or the round settled) it does not.
   const inPlay = ![GamePhases.NONE, GamePhases.PRE_DEAL, GamePhases.POST_ROUND, GamePhases.END_ROUND].includes(state.phase);

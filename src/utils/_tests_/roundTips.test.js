@@ -508,9 +508,9 @@ describe("what the tip says during the round is what the round is judged by (#25
           const spots = new Set(state.hands.map((h) => h.spot)).size;
           if (!offering) {
             expect(tip.text.endsWith(SAID[tip.rec[0]]), `${tip.text} / ${tip.rec}`).toBe(true);
-            // the move alone, after the spot where there are several: never a hand's number (#252)
-            expect(tip.text.startsWith(spots > 1 ? `Spot ${hand.spot + 1}: ` : SAID[tip.rec[0]]), tip.text).toBe(true);
-            expect(tip.text).not.toMatch(/hand \d/i);
+            // the move alone: no spot and no hand number (#252)
+            expect(tip.text.startsWith(SAID[tip.rec[0]]), tip.text).toBe(true);
+            expect(tip.text).not.toMatch(/(spot|hand) \d/i);
             if (spotHands(state.hands, hand.spot) > 1) seen.split += 1;
           }
           if (tip.label?.kind === "count") seen.count += 1;

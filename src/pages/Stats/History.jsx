@@ -34,7 +34,7 @@ const Round = memo(function Round({ round }) {
       <div className="rnd-b" id={id} hidden={!open}>
         {open && hands.map((hand, i) => (
           <div key={i} className="rnd-hand">
-            <b>{round.spots > 1 && `Spot ${hand.spot + 1}, `}Hand {i + 1}: {hand.cards.join(" ")}</b>
+            <b>Hand {i + 1}: {hand.cards.join(" ")}</b>
             {hand.decisions.length > 0
               ? <ul>{hand.decisions.map((d, n) => <li key={n}>{decisionText(d)}</li>)}</ul>
               : <p>No decisions</p>}

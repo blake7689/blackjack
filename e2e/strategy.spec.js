@@ -162,7 +162,7 @@ const AFTER = [
   'Three won, three lost, three surrendered, three pushed. Every hand played right.',
   "The split was right. The cards weren't: $99,899,999.50 down.",
 ];
-const LONGEST = { check: AFTER, coach: ['Spot 3: No insurance · No surrender', 'Spot 3: No even money · No surrender', ...AFTER] };
+const LONGEST = { check: AFTER, coach: ['No insurance · No surrender', 'No even money · No surrender', ...AFTER] };
 for (const help of ['check', 'coach']) test(`the longest ${help} tip lines are not cut at 320 px (#3)`, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await sit(page, help);
@@ -172,7 +172,7 @@ for (const help of ['check', 'coach']) test(`the longest ${help} tip lines are n
     // one line or two (#250): nothing past its sides, and no third line past the tip line's height
     // a round's tip as TipLine draws it (.tip-said): wrapped, and clipped past two lines, so its own height must fit too
     const over = await line(page).evaluate((el, words) => {
-      el.innerHTML = words.startsWith('Spot ') ? '' : '<span class="tip-row tip-said"></span>';
+      el.innerHTML = words.startsWith('No ') ? '' : '<span class="tip-row tip-said"></span>';
       (el.firstElementChild ?? el).textContent = words;
       const said = el.querySelector('.tip-said');
       return Math.max(el.scrollWidth - el.clientWidth, el.offsetHeight - el.closest('.tip-line').clientHeight, said ? said.offsetHeight - el.clientHeight : 0);
@@ -276,6 +276,8 @@ test('a slow save reads Saving... and the editor\'s buttons still fit 320 px (#2
   await expect(btn(page, 'Saving...')).toHaveAttribute('aria-disabled', 'true');
   await expect(btn(page, 'Delete')).toHaveAttribute('aria-disabled', 'true');
   await expect(btn(page, 'Edit My e2e strategy')).toHaveAttribute('aria-disabled', 'true');
+  // Save was just pressed and a .btn grows back from scale(.97): measured mid-way, webkit once read 43.86 px of 44.
+  await page.locator('.ed-act').evaluate((row) => Promise.allSettled(row.getAnimations({ subtree: true }).map((a) => a.finished)));
   const keys = await page.locator('.ed-act button').evaluateAll((list) => list.map((el) => {
     const { left, right, height } = el.getBoundingClientRect();
     return { name: el.textContent, height, out: Math.max(el.scrollWidth - el.clientWidth, -left, right - document.documentElement.clientWidth) };
@@ -483,7 +485,9 @@ for (const [width, height_] of [[320, 568], [360, 640], [390, 844], [430, 932]])
     await btn(page, 'Deal').click();
     const none = page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^No thanks/ });
     for (let n = 1; n <= spots; n++) {
-      if (spots > 1) await expect(line(page)).toContainText(`Spot ${n}:`, { timeout: 15_000 });
+      // the tip is the answer alone (#252): which spot is asked is in the screen-reader prefix of the message line
+      if (spots > 1) await expect(page.locator('.msg')).toContainText(`Spot ${n}:`, { timeout: 15_000 });
+      await expect(line(page)).not.toContainText(/spot \d|hand \d/i);
       await expect(none).toBeEnabled({ timeout: 15_000 });
       await expect(page.locator('.tip-bust')).toBeVisible(); // the figures are in, and with them any label they bring
       await page.evaluate(() => document.fonts.ready);

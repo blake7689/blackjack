@@ -204,7 +204,7 @@ describe("the betting strategy editor", () => {
     expect(screen.getByText("No betting strategies of your own yet")).toBeTruthy();
     await press("New betting strategy");
     expect(document.activeElement.textContent).toBe("Betting strategy editor");
-    expect([field("Name").value, field("Unit").value, field("Maximum bet per spot").value]).toEqual(["My betting", "25", "200"]);
+    expect([field("Name").value, field("Unit").value, field("Maximum bet per spot").value]).toEqual(["Custom", "25", "200"]);
     type("Name", "  Ladder  ");
     type("Unit", "5");
     type("Maximum bet per spot", "60");
@@ -321,7 +321,7 @@ describe("the betting strategy editor", () => {
     await press("New betting strategy");
     await pressIn("Save");
     expect(inEditor().getByRole("alert").textContent).toBe(words);
-    expect(field("Name").value).toBe("My betting");
+    expect(field("Name").value).toBe("Custom");
     expect(names()).toEqual([]);
     expect(of("PUT")).toHaveLength(times);
   });
@@ -335,7 +335,7 @@ describe("the betting strategy editor", () => {
     await pressIn("Save");
     await tick(500);
     expect(of("PUT")).toHaveLength(2);
-    expect(names()).toEqual(["My betting"]);
+    expect(names()).toEqual(["Custom"]);
     server.put = no(409, CLASH);
     type("Unit", "30");
     await pressIn("Save");
@@ -415,7 +415,7 @@ describe("the betting strategy editor", () => {
     await pressIn("Save");
     await act(async () => gate.resolve(reply(200, [plan(1, "Alpha")])));
     await flush();
-    expect(names()).toEqual(["Alpha", "My betting"]);
+    expect(names()).toEqual(["Alpha", "Custom"]);
   });
 
   it("keeps an unsaved draft for the same account after the session expires, never for another", async () => {

@@ -20,13 +20,13 @@ const RUNS = [['off', SIZES], ['coach', HELPED]];
 // them, help off and Coach; the three spots also with Check, for its miss line.
 const ODDS_RUNS = [['off', SIZES, true], ['coach', HELPED, true]];
 const title = (help, odds) => `${help === 'off' ? '' : `, ${help === 'coach' ? 'Coach' : 'Check'}`}${odds ? ', odds' : ''}`;
-// The longest words, put into the line as it stands (strategy.spec.js has the words' own list): Coach's on a turn names only the move, with
-// its label after the "i" (#252). Post Round Tips ("check") writes after a round only.
+// The longest words, put into the line as it stands (strategy.spec.js has the words' own list). Coach's are its longest during a hand, both
+// offers' answers (a turn names only the move: no spot or hand number, #252), with the label after the "i". Post Round Tips ("check") writes after a round only.
 const LONGEST = {
   check: 'A win! Even so, from count +10, stand on soft 19 against an ace if no surrender.',
-  coach: 'Spot 3, hand 12: Double', // a split hand's tip names the hand (#252)
+  coach: 'No even money · No surrender',
 };
-const LABEL = 'Nearly even odds'; // surrender is the move, so it can't also be one you can't make
+const LABEL = 'Nearly even odds'; // surrender is in the words, so it can't also be one you can't make
 // Known, accepted findings. Each is matched by its kind, its sizes and the text of the offender; keep this list minimal, one line of reason each.
 // A waiver that matches nothing in a run is not an error (the finding may be fixed); delete it then.
 const WAIVERS = [
@@ -716,7 +716,8 @@ for (const [help, sizes, odds] of [...RUNS, ...ODDS_RUNS, ['check', HELPED, true
       await btn(page, 'Deal').click();
       const offers = page.getByRole('group', { name: 'Offers' });
       for (const n of [1, 2, 3]) {
-        await expect(page.getByText(`Spot ${n}: insurance?`, { exact: true })).toBeVisible({ timeout: 20_000 });
+        await expect(page.locator('.msg')).toHaveText(`Spot ${n}: Insurance?`, { timeout: 20_000 }); // the number is for screen readers only
+        await expect(page.locator('.seat').nth(n - 1)).toHaveClass(/\bactive\b/);
         await expect(offers.getByRole('button', { name: /^No thanks/ })).toBeEnabled({ timeout: 20_000 });
         if (n === 2) { await audit(page, size, 'M3 offers on spot 2'); await offers.getByRole('button', { name: /^Insurance/ }).click(); }
         else await offers.getByRole('button', { name: /^No thanks/ }).click();

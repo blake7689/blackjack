@@ -102,13 +102,12 @@ describe("Coach on your turn", () => {
     expect(tip(split)).toEqual({ text: "", rec: [] });
   });
 
-  it("starts with the spot when there are several, offered or left over from the deal", () => {
+  it("is the move alone with several spots, offered or left over from the deal", () => {
     let s = dealt(["6", "10", "6", "5", "7", "7"], { bets: [10, 10] });
-    expect(tip(s).text).toBe("Spot 1: Double");
+    expect(tip(s).text).toBe("Double");
     s = act(s, "STAND");
-    expect(tip(s).text).toMatch(/^Spot 2: /);
-    // lowering the setting mid-round keeps the prefix while spot 2's hand is on the table
-    expect(tip({ ...s, settings: { ...s.settings, handSpots: 1 } }).text).toMatch(/^Spot 2: /);
+    expect(tip(s).text).toMatch(/^(Hit|Stand|Double|Split|Surrender)$/);
+    expect(tip({ ...s, settings: { ...s.settings, handSpots: 1 } }).text).toBe(tip(s).text);
   });
 });
 
@@ -142,15 +141,15 @@ describe("Coach at the offers", () => {
     expect(tip(refused)).toMatchObject({ text: "No insurance", rec: ["decline"] });
   });
 
-  it("answers even money, and names the spot asked", () => {
+  it("answers even money, and each spot asked without naming it", () => {
     const s = dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } });
     expect(tip(s)).toMatchObject({ text: "No even money", rec: ["decline"] });
     expect(tip(s).why).toBe("Your blackjack earns more without it.");
     const rich = { ...s, strategy: STRATEGIES["basic-dev"], runningCount: 3 };
     expect(tip(rich)).toMatchObject({ text: "Take even money", rec: ["evenMoney"] });
     const two = dealt(["10", "10", "A", "7", "7", "7"], { bets: [10, 10], rules: { surrender: "none" } });
-    expect(tip(two).text).toBe("Spot 1: No insurance");
-    expect(tip(run(two, { type: "DECLINE_OFFERS" })).text).toBe("Spot 2: No insurance");
+    expect(tip(two).text).toBe("No insurance");
+    expect(tip(run(two, { type: "DECLINE_OFFERS" })).text).toBe("No insurance");
   });
 });
 
@@ -626,19 +625,19 @@ describe("no \"Can't surrender\" once an offered early surrender was declined (#
 });
 
 describe("a split hand's tip is about the hand being played (#252)", () => {
-  it("is the move alone, with the spot where there are several, and no hand number", () => {
+  it("is the move alone, with no spot or hand number", () => {
     // spot 1: 3, 3; spot 2: 8, 8; the dealer shows 2. Split cards: 9 to hand 1, king to hand 2, then spot 2's 5 and 4
     let s = dealt(["3", "8", "2", "3", "8", "7", "9", "K", "5", "4"], { bets: [10, 10] });
-    expect(tip(s).text).toBe("Spot 1: Split");
+    expect(tip(s).text).toBe("Split");
     s = act(s, "SPLIT");
-    expect(tip(s).text).toBe("Spot 1: Hit");
+    expect(tip(s).text).toBe("Hit");
     s = act(s, "STAND");
     s = run(s, { type: nextAutoAction(s) }); // hand 2's card
-    expect(tip(s).text).toBe("Spot 1: Stand");
+    expect(tip(s).text).toBe("Stand");
     s = act(s, "STAND");
-    expect(tip(s).text).toBe("Spot 2: Split");
+    expect(tip(s).text).toBe("Split");
     s = act(s, "SPLIT");
-    expect(tip(s).text).toMatch(/^Spot 2: [A-Z][a-z]+$/);
+    expect(tip(s).text).toMatch(/^[A-Z][a-z]+$/);
   });
 
   it("is the move of the hand being played after a split with one spot", () => {

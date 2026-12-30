@@ -230,7 +230,7 @@ test('Undo takes the armed auto deal back, and the round is not dealt (#88)', as
   await page.getByRole('button', { name: 'Hit', exact: true }).click({ timeout: 15_000 });
   await page.getByRole('button', { name: 'Stand', exact: true }).click({ timeout: 15_000 });
   await expect(page.getByRole('button', { name: /^Bet spot 1, \$10/ })).toBeVisible({ timeout: 30_000 }); // the rebet is on the table, a deal armed
-  await expect(key(page, 'Deal').locator('.bar')).toHaveCount(1); // the countdown bar (L2-4): a deal is armed
+  await expect(key(page, 'Deal').locator('.bar')).toHaveCount(1, { timeout: 20_000 }); // the countdown bar (L2-4): a deal is armed, once the cards have had the auto deal delay too (#252)
   await expect(key(page, 'Deal')).not.toContainText('auto');
   await key(page, 'Undo').click();
   await expect(page.getByRole('button', { name: /^Bet spot 1, \$0/ })).toBeVisible();

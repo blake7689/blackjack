@@ -52,9 +52,9 @@ function useArrival(amount, fromNothing, launch) {
 // Motion (#83): chips glide in from the rack (or the dock) and a stack that comes off the table glides back; at the results the stacks lift into moving
 // copies that are paid or swept (payoutFx), after the verdict has been on show for a moment, reserving the board's time so the next step waits.
 // `multi`: several hands, so each carries its own result tag under its circle (one hand has the verdict line instead).
-// Several spots (#59): `spotNo` (1-based, 0 with one spot) starts the hand's accessible name; `first` (the spot's first dealt hand) shows it above the cards.
+// Several spots (#59): `spotNo` (1-based, 0 with one spot) starts the hand's accessible name; it is never shown (#252).
 // `pressed`: before the deal with several circles, whether this one is selected (undefined = a plain button). A tap calls `onBet(chip, index)`. //
-function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chip = null, canBet = false, onBet, multi = false, spotNo = 0, first = false, pressed }) {
+function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chip = null, canBet = false, onBet, multi = false, spotNo = 0, pressed }) {
   const { enabled } = useContext(FlightContext);
   const seatRef = useRef(null);
   const rowRef = useRef(null);
@@ -124,7 +124,6 @@ function PlayerHand({ hand, index = 0, active, gamePhase, showTotals = true, chi
   return (
     <div ref={seatRef} className={`seat${active ? " active" : ""}${empty ? " nocards" : ""}${dbl || ins ? " sides" : ""}${paid ? " paid" : ""}`}>
       <div className="hand player-hand" role="group" aria-label={empty ? `${name}: no cards` : handLabel(name, hand.cards, hand.hiddenCards.length, shown, shown.totals, { showTotals, natural })}>
-        {spotNo > 0 && first && !empty && <span className="spot-name" aria-hidden="true">Spot {spotNo}</span>}
         <div className="fan-row cards" ref={rowRef}>
           {/* One list, so a double's card keeps its element from face down to face up (no second flight).
               Face down: the hidden card itself (and its id) never reaches the DOM. */}

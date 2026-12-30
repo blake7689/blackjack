@@ -185,7 +185,7 @@ test('auto deal: Deal and Next hand show a bar that fills over the real wait, an
   await expect.poll(progress).toBeGreaterThan(first); // it is filling
   const bars = await page.evaluate(() => window.__bars);
   expect(bars.find((b) => b.label === 'Deal')?.ms, 'the Deal bar is the whole 8 s wait').toBeGreaterThanOrEqual(8000);
-  expect(bars.find((b) => b.label.startsWith('Next hand'))?.ms, 'Next hand had a bar for its own, shorter wait').toBeGreaterThan(0);
+  expect(bars.find((b) => b.label.startsWith('Next hand'))?.ms, 'Next hand had a bar for its own wait, the auto deal delay too (#252)').toBe(8000);
   await expect(key(page, 'Deal')).toHaveAccessibleName('Deal');
   await key(page, 'Pause auto deal').click(); // paused: no bar
   await expect(deal).toHaveCount(0);
@@ -204,7 +204,7 @@ test('reduced motion: the countdown bar is not shown, and the Pause key still sa
   await expect(page.getByRole('button', { name: /^Bet spot 1, .10/ })).toBeVisible({ timeout: 30_000 });
   await expect(key(page, 'Pause auto deal')).toBeVisible();
   const bar = key(page, 'Deal').locator('.bar');
-  await expect(bar).toHaveCount(1);
+  await expect(bar).toHaveCount(1, { timeout: 20_000 }); // the cards stay the auto deal delay first (#252)
   await expect(bar).toHaveCSS('display', 'none');
 });
 

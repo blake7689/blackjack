@@ -18,7 +18,7 @@ const ERRORS = {
   count: "Each count takes a whole number from 0 to 999.",
 };
 const invalid = (draft) => Object.values(planProblems(draft)).some(Boolean);
-const blank = () => planDraftOf({ id: newRequestId(), name: "My betting", unit: 25, maxBet: 200, steps: "1,2,4", onWin: "next", onLoss: "first", atEnd: "first", count: null }, false);
+const blank = () => planDraftOf({ id: newRequestId(), name: "Custom", unit: 25, maxBet: 200, steps: "1,2,4", onWin: "next", onLoss: "first", atEnd: "first", count: null }, false);
 const KIND = { prefix: "bed", attr: "data-betting", draftOf: planDraftOf, recordOf: planOf, blank, invalid };
 
 // The player's own betting strategies and the editor (#252, ItemEditor).

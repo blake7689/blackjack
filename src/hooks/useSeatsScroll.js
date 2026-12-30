@@ -53,6 +53,19 @@ export function useSeatsScroll(seatsRef, stageRef, count, active, layoutKey, bet
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seatsRef, count, width, scroll, layoutKey]);
 
+  // A mouse wheel only turns one way and the row has no scrollbar, so over a scrolling row it moves one hand (#252): a smaller step would snap back.
+  // A sideways or shift wheel already scrolls it, and a ctrl wheel is a zoom.
+  useEffect(() => {
+    const seats = seatsRef.current;
+    const wheel = (e) => {
+      if (!seats.classList.contains("scroll") || !e.deltaY || e.deltaX || e.shiftKey || e.ctrlKey) return;
+      e.preventDefault();
+      seats.scrollBy({ left: Math.sign(e.deltaY) * seats.firstElementChild.offsetWidth, behavior: reducedMotion() ? "auto" : "smooth" });
+    };
+    seats.addEventListener("wheel", wheel, { passive: false });
+    return () => seats.removeEventListener("wheel", wheel);
+  }, [seatsRef]);
+
   // The hand in play sits in the middle of the row.
   useLayoutEffect(() => {
     if (!scroll) return;

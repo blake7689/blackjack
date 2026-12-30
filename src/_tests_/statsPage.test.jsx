@@ -427,11 +427,11 @@ describe("History", () => {
     expect(panel.hidden).toBe(true);
   });
 
-  it("names the spot when the round had several, and tags a surrender", async () => {
+  it("numbers the hands across spots with no spot label, and tags a surrender", async () => {
     server.list = page([row(1, { spots: 3, detail: { hands: [hand({ spot: 0 }), hand({ spot: 1 }), hand({ spot: 2, result: "Surrendered" })] } })]);
     await show();
     fireEvent.click(rounds()[0]);
-    expect([...document.querySelectorAll(".rnd-hand b")].map((b) => b.textContent)).toEqual(["Spot 1, Hand 1: 10♠ 6♥", "Spot 2, Hand 2: 10♠ 6♥", "Spot 3, Hand 3: 10♠ 6♥"]);
+    expect([...document.querySelectorAll(".rnd-hand b")].map((b) => b.textContent)).toEqual(["Hand 1: 10♠ 6♥", "Hand 2: 10♠ 6♥", "Hand 3: 10♠ 6♥"]);
     expect(document.querySelector(".rnd-h .tag.surrender").textContent).toBe("Surrender");
     expect([...document.querySelectorAll(".rnd-hand li")].map((li) => li.textContent)).toEqual(Array(3).fill("Stand — wanted Hit"));
   });

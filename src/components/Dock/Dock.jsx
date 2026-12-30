@@ -99,7 +99,7 @@ function ChipRack({ chips, chip, onTap, off }) {
 
 // The fixed-height bottom dock: the same height in every state, so the table never resizes. One of four faces by phase:
 // betting (before the deal), offers (insurance, even money, surrender), your move (the action bar, dimmed until it is your turn)
-// and results (the net, the balance, Next hand). `busy`: a card is still flying, so the keys that act wait.
+// and results (the net, the balance, Next hand). `busy`: a card is still flying, so the keys that act wait. `held`: Next hand waits (GameBoard's hold, #252).
 // Betting (#82): the chip rack, then Undo, Clear, Rebet, 2x and Deal. `chip` is the selected chip (GameBoard holds it: the bet circle bets it too) and
 // `onChip` picks one. A tap on a chip selects it; a second tap on it within 400 ms (timed by hand: a touch fires no dblclick) bets it on the first
 // circle. Keys 1-9 do the same by rack position (1, 1 = select, bet), U undoes, C clears, B rebets, X doubles. `shuffling` (#83): the betting keys
@@ -107,7 +107,7 @@ function ChipRack({ chips, chip, onTap, off }) {
 // While auto deal waits to deal or to continue, GameProvider's `autoBar` ({ type, ms, at }) gives Deal or Next hand a bar that fills over that wait (L2-4);
 // the keyboard hints show only with the `showKeyHints` setting (L2-3, the `hints` class: Dock.css).
 // Several spots (#59): a double tap and the keys 1-9 bet into `spot`, the circle selected on the table; Rebet restores every spot and 2x doubles every spot. //
-export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling = false, spot = 0, recs = [], figures = [] }) {
+export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling = false, spot = 0, recs = [], figures = [], held = false }) {
   const { player } = usePlayer();
   const state = useGameState();
   const { phase, hands, dealer, offers, selectedHandIndex, betCircle, betSpots, betHistory, settings, autoDealPaused, autoBar, payoutNotice, payoutNoticeOld } = state;
@@ -233,7 +233,7 @@ export default function Dock({ busy, chip: picked, onChip = () => {}, shuffling 
     rowB = (
       <>
         {pause}
-        <Key label="Next hand" icon="i-next" kind="primary big wider" focus bar={autoBar?.type === "CONTINUE" ? autoBar : undefined} {...bind("Space", false, actions.continueRound)} />
+        <Key label="Next hand" icon="i-next" kind="primary big wider" focus bar={autoBar?.type === "CONTINUE" ? autoBar : undefined} {...bind("Space", held, actions.continueRound)} />
       </>
     );
   } else {

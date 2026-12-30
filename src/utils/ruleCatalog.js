@@ -115,7 +115,7 @@ export const APP_SETTINGS = {
   showTotals: { label: "Show hand totals", hint: "Your and the dealer's hand totals" },
   showCardCount: { label: "Show the count", hint: "Running and true Hi-Lo count, in the top bar" },
   autoDeal: { label: "Auto deal", sub: "Needs Rebet automatically", hint: "Deals each round for you" },
-  autoDealDelay: { label: "Auto deal delay", hint: "Wait before each automatic deal" },
+  autoDealDelay: { label: "Auto deal delay", hint: "Wait before clearing cards and before each deal" },
   soundOn: { label: "Sound", sub: "Coming soon", hint: "Table sounds are coming soon" },
   soundVolume: { label: "Volume", sub: "Coming soon", hint: "Table sounds are coming soon" },
   hapticsOn: { label: "Vibration", hint: "Buzz when a round is won or lost" },
