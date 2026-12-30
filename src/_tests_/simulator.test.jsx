@@ -745,6 +745,7 @@ describe("saved runs", () => {
     await click("Try again");
     expect(alerts()).toEqual([]);
     expect(items()).toHaveLength(1);
+    expect(document.activeElement.id).toBe("sim-saved"); // the button went as it was pressed (#238)
   });
 
   it("keeps the list it has when reading it again fails", async () => {

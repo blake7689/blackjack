@@ -182,6 +182,26 @@ describe.each([
     expect(shown()).toBeTruthy();
   });
 
+  it("Try again keeps the keyboard's place in the section, loading, failed again and loaded (#238)", async () => {
+    const data = server[endpoint];
+    server[endpoint] = fail;
+    await view();
+    await open(name);
+    const again = () => { const button = screen.getByRole("button", { name: "Try again" }); button.focus(); fireEvent.click(button); };
+    const kept = () => document.activeElement !== document.body && body(name.toLowerCase()).contains(document.activeElement);
+    again();
+    expect(screen.getByRole("status").textContent).toBe("Loading your stats...");
+    expect(kept(), "loading").toBe(true);
+    await flush();
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(kept(), "failed again").toBe(true);
+    server[endpoint] = data;
+    again();
+    await flush();
+    expect(shown()).toBeTruthy();
+    expect(kept(), "loaded").toBe(true);
+  });
+
   it("the range and rules filters reach every one of its requests", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-18T12:00:00.000Z"));
