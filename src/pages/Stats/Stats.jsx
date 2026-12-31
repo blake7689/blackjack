@@ -13,7 +13,7 @@ import { useBetting, useStrategies } from "../../hooks/useStrategies";
 import { useStrategyForm } from "../../hooks/useStrategyForm";
 import { leaveGuard } from "../../utils/leaveGuard";
 import { getSessionStart } from "../../utils/playerEngine";
-import { RULE_PRESETS } from "../../utils/rulePresets";
+import { CUSTOM, RULE_PRESETS } from "../../utils/rulePresets";
 import { RANGES, rangeStart } from "../../utils/stats";
 import History from "./History";
 import Overview from "./Overview";
@@ -82,7 +82,7 @@ function Analytics() {
             <label htmlFor="st-rules">Rules</label>
             <select id="st-rules" value={preset} onChange={(e) => setPreset(e.target.value)}>
               <option value="">All</option>
-              {Object.keys(RULE_PRESETS).map((name) => <option key={name} value={name}>{name}</option>)}
+              {[...Object.keys(RULE_PRESETS), CUSTOM].map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           </div>
         </div>

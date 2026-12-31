@@ -231,7 +231,7 @@ describe("filters", () => {
     await view();
     const options = (label) => [...screen.getByLabelText(label).options].map((o) => o.textContent);
     expect(options("Range")).toEqual(["Session", "7 days", "30 days", "All"]);
-    expect(options("Rules")).toEqual(["All", "Vegas", "Atlantic City", "Europe", "Australia", "Singapore"]);
+    expect(options("Rules")).toEqual(["All", "Vegas", "Atlantic City", "Europe", "Australia", "Singapore", "Custom"]);
   });
 
   it("drop the answer that arrives late, after they changed", async () => {

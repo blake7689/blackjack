@@ -8,7 +8,7 @@ import { useGameState } from "../../hooks/useGame";
 import { getRecentRounds, getRoundStats } from "../../utils/playerEngine";
 import { APP_SETTINGS, HOUSE_EDGE_NOTE, MOVE_HINTS, MOVE_HINTS_OFF, oddsNote, STRATEGY_HELP } from "../../utils/ruleCatalog";
 import { dayLabel, percent, topMisses } from "../../utils/stats";
-import { RULE_PRESETS } from "../../utils/rulePresets";
+import { CUSTOM, RULE_PRESETS, rulePresetOf } from "../../utils/rulePresets";
 import BettingEditor from "./BettingEditor";
 import Editor from "./Editor";
 import Loadable from "./Loadable";
@@ -16,9 +16,9 @@ import Loadable from "./Loadable";
 const asPercent = (n) => `${n}%`;
 
 // The missed cells, each with what it costs per $1 on a full shoe of `rules` once the worker has worked it out. A cost of nothing or less
-// (a count deviation a full shoe doesn't bear out), or a move these rules don't have, shows none.
+// (a count deviation a full shoe doesn't bear out), a move these rules don't have, or no rules to price under (null), shows none.
 function Misses({ misses, rules }) {
-  const answer = useAnalysis(JSON.stringify({ type: "costs", rules, cells: misses.map(({ cell, misses: made }) => ({ cell, misses: made })) }));
+  const answer = useAnalysis(rules && JSON.stringify({ type: "costs", rules, cells: misses.map(({ cell, misses: made }) => ({ cell, misses: made })) }));
   return (
     <ol className="misses">
       {misses.map(({ cell, text }) => {
@@ -39,6 +39,8 @@ export default function Strategy({ scope, preset, edits, onPick: pick }) {
   const draft = { ...settings, ...edits };
   const text = (key) => APP_SETTINGS[key];
   const coach = draft.strategyHelp === "coach";
+  // The misses are priced under the chosen preset's rules, else today's. Custom rounds (#256 D6) are never priced under a preset's: only under today's own.
+  const costRules = preset !== CUSTOM ? { ...settings, ...RULE_PRESETS[preset] } : rulePresetOf(settings) === CUSTOM ? settings : null;
   const load = useCallback(async (stale) => {
     const query = await scope(stale);
     if (!query) return { stats: { rounds: 0 } };
@@ -81,7 +83,7 @@ export default function Strategy({ scope, preset, edits, onPick: pick }) {
               <div className="grp">
                 <h3>Most missed{recent.more && " (last 1,000 rounds)"}</h3>
                 {misses.length > 0
-                  ? <Misses misses={misses} rules={{ ...settings, ...RULE_PRESETS[preset] }} />
+                  ? <Misses misses={misses} rules={costRules} />
                   : <p className="note">No misses</p>}
               </div>
             </>

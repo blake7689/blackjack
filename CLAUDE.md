@@ -343,7 +343,7 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   (at 3 bytes each still under the API's 32 KB body limit) or one that throws; PlayerProvider builds the body once, outside the retried `call`, with `shoeId` =
   `<sign-in id>:<shoeSeq>`. The shoe is `betShoe`, captured at DEAL (#238): the shoe may run out mid-round.
 - Analytics (`pages/Stats`, lazy, #15): Settings' shell (`useSections`, `PageHead`, `Section`). A section is mounted, so fetched, only while open and is keyed by the
-  filters; `Loadable` gives it loading / empty / error / data and drops stale answers. A round's `detail` is client JSON returned as stored: read it only through
+  filters (the Rules filter has the presets and Custom (#256 D6); for Custom the missed cells are priced only when today's rules are Custom too, never under a preset's); `Loadable` gives it loading / empty / error / data and drops stale answers. A round's `detail` is client JSON returned as stored: read it only through
   `readDetail` (`utils/stats.js`), render it as text. Charts are hand-made in `components/Charts` (each has a tooltip and Show as table); money marks use `--money-up` /
   `--money-down`, never `--win` / `--lose`. The API allows 120 history reads a minute; `getRecentRounds` pages 100 at a time, at most 1,000.
   History (#252) has no cap: 10 rounds a page and Load more (`getRounds` with `before`); its rows are memoized. Overview's further figures (#252: total bet, streak, biggest
