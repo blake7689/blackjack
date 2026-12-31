@@ -864,7 +864,7 @@ for (const [link, leave, arrives] of [
   expect([api.saves, api.strategyPuts]).toEqual([[], []]);
 });
 
-test('the browser warns before a reload only while a change waits, and Back keeps an edited strategy (#256)', async ({ page }) => {
+test('the browser warns before a reload only while a change waits, and Back asks before dropping an edited strategy (#256)', async ({ page }) => {
   await analytics(page);
   const warns = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; });
   expect(await warns()).toBe(false);
@@ -875,11 +875,15 @@ test('the browser warns before a reload only while a change waits, and Back keep
   await btn(page, 'Edit Alpha').click();
   await page.getByLabel('Name', { exact: true }).fill('Kept over Back');
   await page.goBack();
-  await expect(page).toHaveURL(/\/game$/);
-  expect(await warns()).toBe(true);
-  await openStrategy(page);
+  await expect(discardAsk(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/stats/);
+  await discardAsk(page).getByRole('button', { name: 'Keep editing' }).click();
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Kept over Back');
   await expect(bar(page)).toContainText('1 unsaved change');
+  await page.goBack();
+  await discardAsk(page).getByRole('button', { name: 'Discard and leave' }).click();
+  await expect(page).toHaveURL(/\/game$/);
+  expect(await warns()).toBe(false);
 });
 
 // The bar lies over the foot of the page: on the two smallest screens nothing may stay under it, and the chart's tools sit above it.
