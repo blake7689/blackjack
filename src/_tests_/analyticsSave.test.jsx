@@ -7,7 +7,7 @@ import Settings from "../pages/Settings";
 import Stats from "../pages/Stats/Stats";
 import { GameProvider } from "../providers/GameProvider";
 import { PlayerContext } from "../context/PlayerContext";
-import { useGameState } from "../hooks/useGame";
+import { useGameActions, useGameState } from "../hooks/useGame";
 import { useBetting, useStrategies } from "../hooks/useStrategies";
 import { initialGameState } from "../utils/gameReducer";
 import { basicChart } from "../utils/strategy/charts";
@@ -59,7 +59,7 @@ const flush = () => act(async () => { for (let i = 0; i < 80; i++) await Promise
 async function mount({ path = "/stats#strategy" } = {}) {
   const ctx = {};
   const player = fakePlayer({ player: { userName: "alice", email: "a@example.com", firstName: "", lastName: "" }, getShoeKey: () => "key" });
-  const Probe = () => { ctx.state = useGameState(); ctx.strategies = useStrategies(); ctx.betting = useBetting(); ctx.nav = useNavigate(); ctx.at = useLocation().pathname; return null; };
+  const Probe = () => { ctx.state = useGameState(); ctx.actions = useGameActions(); ctx.strategies = useStrategies(); ctx.betting = useBetting(); ctx.nav = useNavigate(); ctx.at = useLocation().pathname; return null; };
   const ui = () => (
     <MemoryRouter initialEntries={["/game", path]} initialIndex={1}>
       <PlayerContext.Provider value={{ ...player }}>
@@ -600,5 +600,85 @@ describe("C18: the bar's last corners", () => {
     await press("Discard");
     expect([ctx.state.settings.showOdds, bar(), note()]).toEqual([false, null, ""]);
     expect(settingsPuts().map((body) => body.showOdds)).toEqual([true, false]);
+  });
+});
+
+// The account holds every setting after any accepted save, not only one made from the bar.
+describe("C18: an accepted save of anything settles a failed choice", () => {
+  it("Show odds refused, then a felt saved elsewhere: no bar, message or warning, and Show odds is never sent back off", async () => {
+    server.saveSettings = boom;
+    const ctx = await mount();
+    await flip(/^Show odds/);
+    await save();
+    expect([count(), note() !== "", unload()]).toEqual([1, true, true]);
+    server.saveSettings = ok({});
+    act(() => { ctx.actions.changeSettings({ feltTheme: "blue" }); });
+    await flush();
+    expect([bar(), note(), unload(), odds()]).toEqual([null, "", false, true]);
+    await press("Table");
+    expect([dialog(), ctx.at]).toEqual([null, "/game"]);
+    expect(settingsPuts().map((body) => body.showOdds)).toEqual([true, true]);
+  });
+
+  it("a save answered after a sign-out is not taken for what the next sign-in's account holds", async () => {
+    const held = deferred();
+    server.saveSettings = () => held.promise;
+    const ctx = await mount();
+    act(() => { ctx.actions.changeSettings({ showOdds: true }); });
+    await flush();
+    await ctx.signOut();
+    expect(ctx.state.savedSettings).toBeUndefined();
+    server.settings = ok({ v: 5 });
+    await ctx.signIn();
+    expect(ctx.state.savedSettings.showOdds).toBe(false);
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(ctx.state.savedSettings.showOdds).toBe(false);
+  });
+});
+
+// A save answers later than the press: by then the player may be somewhere else.
+describe.each(KINDS)("C16: the $noun editor and a save answered after the player has left", ({ noun, editor, item, put }) => {
+  const group = () => screen.queryByRole("group", { name: editor });
+  const LEAVE = {
+    "closing the section": { leave: () => toggle("Strategy"), back: () => toggle("Strategy") },
+    "the browser's Back": { leave: (ctx) => ctx.go(-1), back: (ctx) => ctx.go("/stats#strategy") },
+  };
+  const held = async () => {
+    const answer = deferred();
+    server[put] = () => answer.promise;
+    const ctx = await mount();
+    await press(`Edit ${item}`);
+    rename(editor, "Renamed");
+    await save();
+    return { ctx, answer: async (response) => { answer.resolve(response); await flush(); } };
+  };
+
+  it.each(Object.keys(LEAVE))("saved after %s: coming back shows no editor", async (way) => {
+    const { ctx, answer } = await held();
+    await LEAVE[way].leave(ctx);
+    await answer(reply(200, {}));
+    await LEAVE[way].back(ctx);
+    expect(section("Strategy").getAttribute("aria-expanded")).toBe("true");
+    expect([group(), bar()]).toEqual([null, null]);
+  });
+
+  it.each(Object.keys(LEAVE))("changed again before %s: the editor and the change stay", async (way) => {
+    const { ctx, answer } = await held();
+    rename(editor, "Changed since");
+    await LEAVE[way].leave(ctx);
+    await answer(reply(200, {}));
+    await LEAVE[way].back(ctx);
+    expect([nameIn(editor).value, count()]).toEqual(["Changed since", 1]);
+  });
+
+  it("refused after another section was opened: Strategy opens again with the editor's error", async () => {
+    const { answer } = await held();
+    await toggle("Overview");
+    expect(section("Strategy").getAttribute("aria-expanded")).toBe("false");
+    await answer(boom());
+    expect(section("Strategy").getAttribute("aria-expanded")).toBe("true");
+    expect(within(group()).getByRole("alert").textContent).toBe(`Couldn't save the ${noun}. Try again.`);
+    expect([note(), nameIn(editor).value, count()]).toEqual([`Your ${noun} isn't saved yet.`, "Renamed", 1]);
   });
 });

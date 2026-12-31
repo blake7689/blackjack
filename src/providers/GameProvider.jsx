@@ -54,12 +54,13 @@ export function GameProvider({ children }) {
   // section 8); a failed load starts it with the settings it has. The sign-in pages count as entry routes too: whereRef lags the route commit
   // (Login's nav("/") may not have rendered yet), so a player can still read "/login" here (#144). //
   const loadedRef = useRef(false);
-  const savesRef = useRef({}); // this sign-in's settings saves (`save`, below) and `account`, what the account holds: loaded, then each accepted save
+  const savesRef = useRef({}); // this sign-in's settings saves (`save`, below)
+  const [savedSettings, setSavedSettings] = useState(); // what the account holds: loaded, then each accepted save. Undefined until the load.
   const load = useCallback((saved) => {
     const settings = sanitizeSettings(saved);
     dispatch({ type: "LOAD_SETTINGS", saved, shoe: createShoe(settings.deckCount, settings.includeCutCard) });
     loadedRef.current = true;
-    savesRef.current.account = settings;
+    setSavedSettings(settings);
     return settings;
   }, []);
   // null: nothing wrong. {}: the first load failed, retrying. { saved }: a retry answered; it waits for a break between rounds.
@@ -67,6 +68,7 @@ export function GameProvider({ children }) {
   useEffect(() => {
     loadedRef.current = false;
     savesRef.current = {};
+    setSavedSettings(undefined);
     setLate(null);
     if (!signedIn) { setStarted(false); dispatch({ type: "SIGN_OUT" }); return; }
     let current = true;
@@ -184,7 +186,7 @@ export function GameProvider({ children }) {
       const body = queue.newest;
       const sent = saveSettings({ v: SETTINGS_VERSION, ...body });
       const answered = () => { queue.sent = null; };
-      sent.then(() => { answered(); queue.account = body; }, answered);
+      sent.then(() => { answered(); if (queue === savesRef.current) setSavedSettings(body); }, answered); // not after a sign-out
       queue.sent = sent;
       return sent.catch((err) => queue.waiting ?? Promise.reject(err));
     };
@@ -236,14 +238,13 @@ export function GameProvider({ children }) {
       if (!signedInRef.current) return Promise.resolve(); // a guest keeps them here only
       return loadedRef.current ? warnWhileUnsaved(save(next)) : Promise.reject(new Error("Settings have not loaded yet"));
     },
-    getSavedSettings: () => savesRef.current.account, // undefined until the saved settings have loaded
     getPhase: () => stateRef.current.phase,
   }), [makeShoe, getCredits, save, warnWhileUnsaved]);
 
   // `starting`: signed in but the table not started yet, so Home shows Loading instead of its Start Game button (a provider flag, not round state).
   const starting = signedIn && !started;
   const settingsUnloaded = signedIn && late !== null; // from a failed first load until the saved settings are applied: the table says so
-  const shown = useMemo(() => ({ ...state, starting, settingsUnloaded, autoBar }), [state, starting, settingsUnloaded, autoBar]);
+  const shown = useMemo(() => ({ ...state, starting, settingsUnloaded, autoBar, savedSettings }), [state, starting, settingsUnloaded, autoBar, savedSettings]);
 
   return (
     <GameActionsContext.Provider value={actions}>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { LoadingScreen, SignedOut } from "../../components/PageScreens/PageScreens";
 import ConfirmDialog from "../../components/SettingsControls/ConfirmDialog";
@@ -44,13 +44,16 @@ function Analytics() {
   const nav = useNavigate();
   const { goSettings } = useNavActions();
   const { open, toggle, reveal } = useSections(SECTIONS);
-  const form = useStrategyForm(() => { if (open !== "strategy") reveal("strategy"); });
+  const openNow = useRef(open); // a save's refusal answers later: by then another section may be open
+  useEffect(() => { openNow.current = open; });
+  const form = useStrategyForm(() => { if (openNow.current !== "strategy") reveal("strategy"); });
   // Leaving the Strategy section, or the page, closes its editors, unless they hold unsaved edits. A filter change is not leaving.
-  const { closeClean: closeStrategy } = useStrategies();
-  const { closeClean: closePlan } = useBetting();
+  const { closeClean: closeStrategy, dirty: strategyDirty } = useStrategies();
+  const { closeClean: closePlan, dirty: planDirty } = useBetting();
   const closeEditors = useCallback(() => { closeStrategy?.(); closePlan?.(); }, [closeStrategy, closePlan]);
-  useEffect(() => { if (open !== "strategy") closeEditors(); }, [open, closeEditors]);
-  useEffect(() => closeEditors, [closeEditors]);
+  // `dirty`: a save answered after the leaving makes a kept editor clean, on another section or with the page gone (then: on the next visit).
+  useEffect(() => { if (open !== "strategy") closeEditors(); }, [open, closeEditors, strategyDirty, planDirty]);
+  useEffect(() => { closeEditors(); return closeEditors; }, [closeEditors]);
   const [range, setRange] = useState("all");
   const [preset, setPreset] = useState("");
   // What a section's requests are scoped by, asked at each load; null = nothing to fetch (Session with no round yet, or the section has gone).

@@ -28,8 +28,8 @@ async function saveItem({ draft, setDraft, save }, toRecord, noun) {
 // saved settings) and the two editors' drafts. Held by the page, so it outlives the section and the filters. `onRefused`: an editor's part did
 // not save. While anything is unsaved, the app's own links ask first (`leaving`).
 export function useStrategyForm(onRefused) {
-  const { settings, settingsUnloaded } = useGameState();
-  const { changeSettings, getSavedSettings } = useGameActions();
+  const { settings, settingsUnloaded, savedSettings: account } = useGameState();
+  const { changeSettings } = useGameActions();
   const strategies = useStrategies();
   const betting = useBetting();
   const [edits, setEdits] = useState({});
@@ -45,10 +45,10 @@ export function useStrategyForm(onRefused) {
   if (gone.length) { setEdits(without(gone)); setUnsent(without(gone)); }
 
   const values = { ...settings, ...edits };
-  // A failed choice is unsaved until the account holds what applies here (a later save of anything sends every setting).
-  const account = getSavedSettings?.();
-  const behind = (k) => k in unsent && (!account || account[k] !== settings[k]);
-  const changed = Object.keys({ ...unsent, ...edits }).filter((k) => behind(k) || (k in edits && edits[k] !== settings[k]));
+  // An accepted save of anything carries every setting: a failed choice the account now holds is saved.
+  const held = account ? Object.keys(unsent).filter((k) => account[k] === settings[k]) : [];
+  if (held.length) setUnsent(without(held));
+  const changed = Object.keys({ ...unsent, ...edits }).filter((k) => k in unsent || edits[k] !== settings[k]);
   // `pending`: not on the server (a new draft never saved counts, edited or not, or nothing could save it). `ready`: pending and fit to send.
   const editors = [[strategies, recordOf, rampInvalid, "strategy"], [betting, planOf, planInvalid, "betting strategy"]].map(([store, toRecord, invalid, noun]) => {
     const { draft, dirty } = store;
@@ -96,7 +96,7 @@ export function useStrategyForm(onRefused) {
     setEdits({});
     // A failed choice goes back to the account's own value, sent too in case the failed save did arrive. Before the saved settings have loaded
     // nothing is sent (changeSettings refuses), so the value it replaced is put back here.
-    const back = Object.fromEntries(Object.keys(unsent).filter(behind).map((k) => [k, account ? account[k] : unsent[k]]));
+    const back = Object.fromEntries(Object.entries(unsent).map(([k, was]) => [k, account ? account[k] : was]));
     if (Object.keys(back).length) changeSettings(back).catch(() => {});
     setUnsent({});
     editors.forEach((e) => e.pending && e.store.setDraft(null));
