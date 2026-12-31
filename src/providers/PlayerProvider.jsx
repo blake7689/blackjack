@@ -11,6 +11,21 @@ const warnUnpaid = (e) => { e.preventDefault(); e.returnValue = ""; };
 // Who a kept payout is for (#256): name and email together, so a name freed by a rename never pulls another account's calls. A replayed bet would be charged to them.
 const identityOf = (p) => JSON.stringify([p.userName, p.email]);
 
+// A sign-up whose answer was lost says "already taken" on the next try (#256). `lost` holds the username and email of this tab's unanswered
+// sign-ups, compared as the server does; only then is the account asked for, with this submit's password, which proves it is theirs.
+async function signUp(payload, lost) {
+  try {
+    return await registerPlayer(payload);
+  } catch (err) {
+    const details = JSON.stringify([payload.userName, payload.email].map((v) => String(v).trim().toLowerCase()));
+    if (err.accepted || !err.status || err.status >= 500) lost.add(details);
+    if (err.status !== 400 || !lost.has(details) || !err.message.includes("already taken")) throw err;
+    return loginPlayer({ usernameOrEmail: payload.userName.trim(), password: payload.password }).catch((refused) => {
+      throw new Error(refused.status === 401 ? `${err.message} If your last try got through, log in with the password you used then.` : "Your account may have been created. Try logging in.");
+    });
+  }
+}
+
 export function PlayerProvider({ children }) {
   const [player, setPlayer] = useState(null);
   const [creditChange, setCreditChange] = useState(null);
@@ -262,7 +277,8 @@ export function PlayerProvider({ children }) {
     }
   }, [signIn]);
   const login = useCallback((credentials) => signInOnce(loginPlayer, credentials), [signInOnce]);
-  const addPlayer = useCallback((payload) => signInOnce(registerPlayer, payload), [signInOnce]);
+  const lostSignUpsRef = useRef(new Set()); // never the password
+  const addPlayer = useCallback((payload) => signInOnce((p) => signUp(p, lostSignUpsRef.current), payload), [signInOnce]);
   // updatePlayer and deletePlayer resolve false when the session changed while the request was out: the answer is another account's (#212).
   const updatePlayer = useCallback(async (profile) => {
     const session = sessionRef.current;

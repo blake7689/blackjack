@@ -25,6 +25,7 @@ async function signInWith(url, body) {
     return await getMe(COLD_START_TIMEOUT_MS);
   } catch (err) {
     clearToken(); // a failed sign-in must leave no session to restore (#212)
+    err.accepted = true; // the server took the sign-in itself, so a new account exists (#256)
     throw err;
   }
 }
