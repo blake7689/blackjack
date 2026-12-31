@@ -422,6 +422,12 @@ describe("HintLayer brings what Tab reached into view (#256 C11)", () => {
     expect(scrolls).toEqual([]);
   });
 
+  it("not for Ctrl+Tab, which goes to another browser tab", () => {
+    show();
+    fireEvent.keyUp(screen.getByRole("button", { name: "in the page" }), { key: "Tab", ctrlKey: true });
+    expect(scrolls).toEqual([]);
+  });
+
   it.each(["in the head", "in the save bar", "in the chart tools", "in a dialog"])("not for what shows already: a control %s", (name) => {
     show();
     release(name, "Tab");
