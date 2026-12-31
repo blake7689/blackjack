@@ -21,6 +21,7 @@ import { centrePrint } from "../../utils/centrePrint";
 import { discardCount } from "../../utils/cards";
 import { cents, severalSpots } from "../../utils/blackjackLogic";
 import { tipFor } from "../../utils/strategy/advice";
+import { useStrategies } from "../../hooks/useStrategies";
 import { oddsRequest, oddsView } from "../../utils/odds/view";
 import { DEFAULT_CHIP, effectiveChip, visibleChips } from "../../utils/chips";
 import TopBar from "../TopBar/TopBar";
@@ -134,7 +135,8 @@ export default function GameBoard() {
     vibrate(result);
   }, [kind]);
   // Strategy help (#3): the tip line's words and the keys Coach marks, worked out once for both. null when there is nothing of theirs to say.
-  const tip = tipFor(state, { credits: player ? player.credits : 0, busy });
+  const { status } = useStrategies();
+  const tip = tipFor(state, { credits: player ? player.credits : 0, busy, failed: status === "failed" });
   // Show odds (#15): GameProvider asks as soon as there is a decision (cards may still be flying); shown once the player can act.
   const { showOdds } = settings;
   const odds = showOdds ? oddsView(state, { credits: player ? player.credits : 0, busy }, state.answers[oddsRequest(state)]) : null;

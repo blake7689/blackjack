@@ -39,6 +39,9 @@ export function suggestedBet(ramp, tc) {
 // circles empty can make (#238), so it holds still while chips are placed. `balance` counts those chips. null = no chip fits; 0 = the ramp sits out.
 const affordable = (bet, balance, { handSpots, chipValues }) => (bet && (mostOf(visibleChips(chipValues, balance), Math.min(bet, balance / handSpots)) || null));
 
+// The chosen saved strategy's list could not be loaded (#256): the stand-in can tip nothing, so the line says why.
+const NOT_LOADED = "Couldn't load your strategy. No tips yet, still trying.";
+
 const CLOSE = 0.02; // of the bet: a smaller gap between the two best moves' average returns is "Nearly even odds"
 
 // What an offer's two answers are worth, { [offer]: ev, decline: ev }, or null until the stored answer can price both.
@@ -90,8 +93,8 @@ const AFTER = new Set([GamePhases.POST_ROUND, GamePhases.END_ROUND, GamePhases.P
 // { text, rec } (rec: "hit" | "stand" | "double" | "split" | "surrender" | "insurance" | "evenMoney" | "decline", the keys Coach marks),
 // with an "i" also { why, key, whyName }, Coach also { b: "same" | "differs" | undefined (basic strategy alone), label: { kind, text } |
 // null }; before play also { lines: [[part] | sentence] } (the same words, one row each), after a round { announce, announceKey } for the
-// board's live region. Check ("Post Round Tips") says nothing while a hand is played.
-export function tipFor(state, { credits, busy }) {
+// board's live region. Check ("Post Round Tips") says nothing while a hand is played. `failed`: the strategies' list failed to load and is being retried.
+export function tipFor(state, { credits, busy, failed }) {
   const { phase, hands, dealer, offers, selectedHandIndex, settings, session, shoe, runningCount, lastRound } = state;
   const strategy = strategyOf(state);
   const hand = hands[selectedHandIndex];
@@ -108,6 +111,8 @@ export function tipFor(state, { credits, busy }) {
   if (help === "off") return about ? { text: "", rec: [], ...about } : null;
 
   const quiet = { text: "", rec: [], ...(!coach && about) };
+  // both: the one in force (no tips) and the chosen one (a switch to a built-in mid-round has nothing to wait for)
+  if (failed && strategy === UNLOADED && state.strategy === UNLOADED) return { ...quiet, text: NOT_LOADED };
   const tc = () => shownTrueCount(runningCount, cardsRemaining(shoe));
 
   const line = lastRound && AFTER.has(phase) ? roundTip(lastRound, state.answers) : null;
