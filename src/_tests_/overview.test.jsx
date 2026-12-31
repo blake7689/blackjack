@@ -103,6 +103,18 @@ describe("the further Overview figures", () => {
     expect(text().includes("Not money taken from you.")).toBe(patch.mistakeCostRounds > 0);
   });
 
+  const NOTHING_LOST = "On the cards seen, your moves were worth about as much as the strategy's, or more.";
+  it.each([
+    ["a cost of $0 with mistakes priced says why", { missRounds: 2, mistakeCost: 0, mistakeCostRounds: 2 }, true],
+    ["a cost above $0 does not", { missRounds: 2, mistakeCost: 0.01, mistakeCostRounds: 2 }, false],
+    ["nothing priced does not", { missRounds: 2, mistakeCost: 0, mistakeCostRounds: 0 }, false],
+    ["no mistakes does not", { missRounds: 0, mistakeCost: 0, mistakeCostRounds: 0 }, false],
+  ])("%s (#256 D7)", async (_, patch, shown) => {
+    server = () => ({ ...OLD, ...NEW, ...patch });
+    await show();
+    expect(notes("What mistakes cost").includes(NOTHING_LOST)).toBe(shown);
+  });
+
   it.each([
     ["no card on record", []],
     ["one card only", [{ up: 6, rounds: 40, stake: 1000, net: -50 }]],

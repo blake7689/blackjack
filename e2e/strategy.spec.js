@@ -1131,3 +1131,35 @@ for (const [kind, item, key] of [['strategy', 'Alpha', 'bj.strategyDraft'], ['be
     expect(asked).toEqual([]);
   });
 }
+
+// #256 D7: Coach's two reworded reasons, word for word and whole on the two smallest phones. Seeds as in layout-sizes.spec.js:
+// 18128 is 16 against an ace (no surrender in these rules, so Hit); 397 with three spots is a blackjack on spot 1 against an ace.
+for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }]) {
+  test.describe(`Coach's new words at ${viewport.width}x${viewport.height} (#256 D7)`, () => {
+    test.use({ viewport });
+    const why = async (page, words) => {
+      await btn(page, 'Why this move').click();
+      const bubble = page.getByRole('note');
+      await expect(bubble).toContainText(words);
+      await expect(bubble).toBeInViewport({ ratio: 1 });
+      expect(await bubble.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight, document.documentElement.scrollWidth > innerWidth])).toEqual([0, 0, false]);
+    };
+
+    test('on hitting', async ({ page }) => {
+      await sit(page, 'coach', { seed: 18128, surrender: 'none' });
+      await deal(page);
+      await page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^No thanks/ }).click();
+      await expect(btn(page, 'Hit')).toBeEnabled({ timeout: 20_000 });
+      await why(page, 'On average, standing on 16 against an ace loses more than hitting.');
+    });
+
+    test('on even money', async ({ page }) => {
+      await sit(page, 'coach', { seed: 397, handSpots: 3 });
+      await btn(page, '$25 chip').click();
+      for (const n of [1, 2, 3]) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();
+      await btn(page, 'Deal').click();
+      await expect(page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^Even money/ })).toBeEnabled({ timeout: 20_000 });
+      await why(page, 'On average, your blackjack earns more without it.');
+    });
+  });
+}

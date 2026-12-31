@@ -526,6 +526,23 @@ describe("the warning and the 401 notice (#256)", () => {
     expect(ctx.player.notice).toBe(notice);
   });
 
+  // #256 D7: a round the player threw away is not "in play". `bet` here is a ledger call made as the table makes it; the reset is the table's own.
+  const reset = async (ctx) => { act(() => { ctx.actions.resetGame(); }); await flush(); }; // Leave game
+  const change = async (ctx, values) => { await act(async () => { await ctx.actions.changeSettings(values); }); await flush(); };
+  it.each([
+    ["Leave game", async (ctx) => { await ctx.bet(); await reset(ctx); }, OUT],
+    ["a setting that deals a new shoe", async (ctx) => { await ctx.bet(); await change(ctx, { deckCount: 2 }); }, OUT],
+    ["Leave game, the bet answered only after it", async (ctx) => { server.faults.bet.push("hold"); await ctx.bet(); await reset(ctx); await release(); }, OUT],
+    ["a new shoe, the bet answered only after it", async (ctx) => { server.faults.bet.push("hold"); await ctx.bet(); await change(ctx, { deckCount: 2 }); await release(); }, OUT],
+    ["a round given up, then a new bet", async (ctx) => { await ctx.bet(); await reset(ctx); await ctx.bet(); }, OUT + IN_PLAY],
+    ["a setting that keeps the shoe, mid-round", async (ctx) => { await ctx.bet(); await change(ctx, { showTotals: false }); }, OUT + IN_PLAY],
+  ])("after %s the 401 notice is right about a round in play (#256 D7)", async (_, act_, notice) => {
+    const ctx = await setup();
+    await act_(ctx);
+    await ctx.revoke();
+    expect([ctx.player.player, ctx.player.notice]).toEqual([null, notice]);
+  });
+
   it("another player's kept payout is not mentioned to the next one", async () => {
     const ctx = await setup();
     await ctx.owe();

@@ -234,6 +234,17 @@ describe("filters", () => {
     expect(options("Rules")).toEqual(["All", "Vegas", "Atlantic City", "Europe", "Australia", "Singapore", "Custom"]);
   });
 
+  it("Custom asks every section for the Custom rounds alone, by that name (#256 D6)", async () => {
+    await view();
+    await choose("Rules", "Custom");
+    for (const section of ["Overview", "History", "Strategy"]) {
+      requests = [];
+      await open(section);
+      expect(requests.length).toBeGreaterThan(0);
+      expect(requests.map((r) => r.params.preset)).toEqual(requests.map(() => "Custom"));
+    }
+  });
+
   it("drop the answer that arrives late, after they changed", async () => {
     const slow = deferred();
     server.list = (params) => (params.preset ? page([row(2, { preset: "Europe" })]) : slow.promise);
@@ -669,6 +680,15 @@ describe("Strategy", () => {
     const line = screen.getByRole("slider", { name: "Accuracy by day" });
     expect(line.getAttribute("aria-valuemax")).toBe("1");
     expect([...body("strategy").querySelectorAll(".viz-scroll td")].map((c) => c.textContent)).toEqual(["75%", "100%"]);
+  });
+
+  it("says the figure beside Accuracy by day is the last day's; the money chart's head is as it was (#256 D7)", async () => {
+    server.stats = stats({ daily: [{ date: "2026-12-17", rounds: 1, net: 5, decisions: 100, misses: 0 }, { date: "2026-12-18", rounds: 1, net: 10, decisions: 100, misses: 13 }] });
+    await show();
+    const head = (chart) => [...screen.getByRole("slider", { name: chart }).closest("figure").querySelectorAll("figcaption > *")].map((e) => e.textContent);
+    expect(head("Accuracy by day")).toEqual(["Accuracy by day · last day", "87%"]);
+    await open("Overview");
+    expect(head("Net by day")).toEqual(["Net by day", "+$15"]); // the running net, not one day's
   });
 
   it("says when nothing is graded and nothing was missed", async () => {
