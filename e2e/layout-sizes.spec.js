@@ -849,6 +849,19 @@ for (const [hands, sizes] of [[3, [[640, 360], [667, 375]]], [4, [[812, 375], [8
   });
 }
 
+test.describe('an insured first hand of 3, the phone turned sideways at the results (#256 C8)', () => {
+  test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+  test.use(phone([360, 640]));
+  test('keeps both its results on the felt', async ({ page }) => {
+    await dealThree(page, 8956, [/^Insurance/, NO, NO]);
+    await standAll(page);
+    await page.setViewportSize({ width: 640, height: 360 });
+    await expect(page.locator('.seat').first().locator('.amt > .tag')).toHaveCount(2);
+    await audit(page, '640x360', 'turned sideways at the results'); // first: it waits for the layout to settle
+    expect(await offFelt(page)).toEqual([]);
+  });
+});
+
 test.describe('the first BLACKJACK of four hands at 900x700 (#256 C8)', () => {
   test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
   test.use(phone([900, 700]));
