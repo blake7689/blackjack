@@ -21,6 +21,8 @@ const ENTRY_ROUTES = new Set(["/", "/login", "/signup"]);
 const REFUSED_PAYOUT_READ_MS = 4000;
 // The least auto deal shows each hand of the results before taking the cards (#252).
 const HAND_READ_MS = 1000;
+// The least a round's tip stays up under auto deal with Post Round Tips (#256). The deal's delay shows it too, so the results wait only for the rest.
+const TIP_READ_MS = 3000;
 const warnUnsaved = (e) => { e.preventDefault(); e.returnValue = ""; }; // its own function: a shared one would let one warning remove another's
 
 export function GameProvider({ children }) {
@@ -137,7 +139,7 @@ export function GameProvider({ children }) {
   }, [question]);
 
   // One timer drives the automatic steps (dealer, settle, results, next round), each after Rate of Play or, while a card is still moving, after it lands (stepWait).
-  // Auto deal's CONTINUE takes the cards, so it also waits at least the auto deal delay and a moment per hand (#252). Its cleanup cancels it
+  // Auto deal's CONTINUE takes the cards, so it also waits at least the auto deal delay and a moment per hand (#252), and longer for a tip (TIP_READ_MS). Its cleanup cancels it
   // whenever the state moves on or the provider unmounts, so a stale step can never fire into a new game.
   // Auto deal's own steps (CONTINUE, DEAL) wait while the player is off the game page; gating here clears the timer in the same commit.
   const next = nextAutoAction(state);
@@ -147,17 +149,19 @@ export function GameProvider({ children }) {
   const [autoBar, setAutoBar] = useState(null);
   const unread = auto === "DEAL" ? state.payoutNotice : null; // a dependency below: a refusal that arrives while the deal waits restarts the wait
   const toRead = auto === "CONTINUE" ? state.hands.length : 0;
+  const tipped = auto === "CONTINUE" && state.settings.strategyHelp === "check" && !!state.lastRound;
   useEffect(() => {
     if (!autoKey) return;
     const type = autoKey.split("|")[0];
-    const least = Math.max(unread ? REFUSED_PAYOUT_READ_MS : 0, toRead ? Math.max(Number(autoDealDelay), toRead * HAND_READ_MS) : 0);
+    const least = Math.max(unread ? REFUSED_PAYOUT_READ_MS : 0, toRead ? Math.max(Number(autoDealDelay), toRead * HAND_READ_MS) : 0,
+      tipped ? TIP_READ_MS - Number(autoDealDelay) : 0);
     const wait = Math.max(stepWait(Number(type === "DEAL" ? autoDealDelay : playTimeout)), least);
     const timer = setTimeout(() => {
       dispatch({ type, auto: true, refill: makeShoe, credits: getCredits(), shoe: type === "END_ROUND" ? makeShoe() : undefined });
     }, wait);
     if (type === "DEAL" || type === "CONTINUE") setAutoBar({ type, ms: wait, at: performance.now() });
     return () => { clearTimeout(timer); setAutoBar(null); };
-  }, [autoKey, unread, toRead, playTimeout, autoDealDelay, makeShoe, getCredits]);
+  }, [autoKey, unread, toRead, tipped, playTimeout, autoDealDelay, makeShoe, getCredits]);
 
   // A hand in play is lost by a reload (L2-12): the browser asks first. Between rounds (nothing dealt yet, or the round settled) it does not.
   const inPlay = ![GamePhases.NONE, GamePhases.PRE_DEAL, GamePhases.POST_ROUND, GamePhases.END_ROUND].includes(state.phase);
