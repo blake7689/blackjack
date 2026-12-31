@@ -5,6 +5,8 @@ import { render, screen, fireEvent, act, within } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from "react-router-dom";
 import Settings from "../pages/Settings";
 import Stats from "../pages/Stats/Stats";
+// Loaded up front: its first import alone can outlast findByRole's 1 s on a busy machine.
+import "../components/RulesSheet/RulesSheet";
 import { GameProvider } from "../providers/GameProvider";
 import { PlayerContext } from "../context/PlayerContext";
 import { useGameActions, useGameState } from "../hooks/useGame";
