@@ -478,6 +478,50 @@ describe("GameProvider auto deal (#88)", () => {
     expect(newRoundBets(player)).toHaveLength(2);
   });
 
+  describe("with Post Round Tips the round's tip stays up about 3 s before the next deal (#256)", () => {
+    // Round 1 on the results screen; `cardsAfter` is how long the results then keep the cards.
+    const atResults = (strategyHelp, autoDealDelay) => {
+      shoes.push(threeRounds());
+      const result = startAuto({ settings: { ...AUTO, strategyHelp, autoDealDelay } });
+      playOut(result.ctx);
+      return result;
+    };
+    const cardsTakenAfter = (ctx, ms) => {
+      expect(ctx.state.autoBar).toMatchObject({ type: "CONTINUE", ms }); // the Next hand key counts the same wait down
+      advance(ms - 1);
+      expect(ctx.state.phase).toBe(GamePhases.POST_ROUND);
+      advance(1);
+      expect(ctx.state.phase).toBe(GamePhases.END_ROUND);
+    };
+
+    it.each([
+      [0, 3000],
+      [500, 2500],
+      [1000, 2000],
+      [DELAY, DELAY], // the delay itself is longer than what is left of the 3 s
+      [5000, 5000],
+    ])("with a delay of %i ms the results wait %i ms: the deal's own delay counts towards the 3 s, and nothing is added to a longer wait", (delay, wait) => {
+      cardsTakenAfter(atResults("check", delay).ctx, wait);
+    });
+
+    it.each(["off", "coach"])("with strategy help %s the results wait as before", (help) => {
+      cardsTakenAfter(atResults(help, 0).ctx, 1000);
+    });
+
+    it("an ungraded round has no tip to wait for", async () => {
+      // the saved strategy's list never answers
+      remote.getSettings.mockResolvedValue({ v: 5, ...AUTO, strategyHelp: "check", autoDealDelay: 0, strategyId: "0f8fad5b-d9cb-469f-a165-70867728950e" });
+      shoes.push(threeRounds(), threeRounds());
+      const { ctx } = setup({ signedIn: true });
+      await flush();
+      act(() => ctx.actions.addBet(10));
+      act(() => ctx.actions.deal());
+      playOut(ctx);
+      expect(ctx.state.lastRound).toBeNull();
+      cardsTakenAfter(ctx, 1000);
+    });
+  });
+
   it("a card still in the air holds the automatic deal until it lands, plus a beat of 0.3 x the delay", () => {
     shoes.push(threeRounds());
     const { ctx } = startAuto();
@@ -1400,6 +1444,22 @@ describe("GameProvider: a chosen strategy or betting plan that has not loaded (#
     expect(tip(ctx)).toEqual({ text: "", rec: [] });
     stand(ctx);
     expect(settled(player)[1].round).toMatchObject({ decisions: 0 });
+  });
+
+  it("the session figures, the round kept for the after-round tip and the next deal follow the same lock (#256)", async () => {
+    remote.getStrategies.mockResolvedValue([MINE]);
+    const { ctx } = await table({ strategyId: ID });
+    deal(ctx); // MINE stands on this 12; Basic hits
+    expect(tip(ctx).rec).toEqual(["stand"]);
+    act(() => { ctx.actions.changeSetting("strategyId", "basic"); });
+    stand(ctx);
+    expect(ctx.state.strategy).toBe(STRATEGIES.basic); // chosen, not yet in force
+    expect(ctx.state.session).toMatchObject({ decisions: 1, misses: 0 });
+    expect(ctx.state.lastRound.strategy).toBe(MINE);
+    deal(ctx);
+    expect(tip(ctx).rec).toEqual(["hit"]);
+    stand(ctx);
+    expect(ctx.state.session).toMatchObject({ decisions: 2, misses: 1 });
   });
 
   it("a list without it plays Basic, as before", async () => {

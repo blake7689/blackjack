@@ -2,7 +2,7 @@
 import { describe, it, expect } from "vitest";
 import { gameReducer, initialGameState, nextAutoAction } from "../gameReducer";
 import { RULE_PRESETS } from "../rulePresets";
-import { STRATEGIES } from "../strategy/recommend";
+import { STRATEGIES, UNLOADED } from "../strategy/recommend";
 import { basicChart } from "../strategy/charts";
 import { describe as cellWords, tipFor } from "../strategy/advice";
 import { INSURANCE_NOTE, LATE_NOTE } from "../strategy/explain";
@@ -678,5 +678,33 @@ describe("Bet suggestions switched off (#252)", () => {
       expect(tip(between(extra)).text).toMatch(/^Suggested bet /);
       expect(tip(between({ ...extra, settings: off })).text).toBe("");
     }
+  });
+});
+
+// The chosen saved strategy's list failed to load: nothing can be tipped, and the line says why.
+describe("a chosen strategy that cannot be loaded (#256)", () => {
+  const NOTE = "Couldn't load your strategy. No tips yet, still trying.";
+  const HAND = ["10", "10", "6", "7"];
+  const said = (state) => tipFor(state, { credits: 1000, busy: false, failed: true });
+  const unloaded = (s) => dealtWith(s, UNLOADED);
+
+  it.each(["coach", "check"])("with %s, says so before the deal, in the round and after it, and rings no key", (help) => {
+    const playing = unloaded(dealt(HAND, { help }));
+    expect(said(playing)).toMatchObject({ text: NOTE, rec: [] });
+    expect(said(between({ strategy: UNLOADED }, help))).toMatchObject({ text: NOTE, rec: [] });
+    expect(said(finish(playing))).toMatchObject({ text: NOTE, rec: [] });
+  });
+
+  it("says nothing while the list is only loading, on a built-in, or with help off", () => {
+    const playing = unloaded(dealt(HAND));
+    expect(tipFor(playing, { credits: 1000, busy: false }).text).toBe("");
+    expect(said(dealt(HAND))).toEqual(tip(dealt(HAND)));
+    expect(said(dealt(HAND)).text).not.toBe(NOTE);
+    expect(said(unloaded(dealt(HAND, { help: "off" })))).toBeNull();
+  });
+
+  it("says nothing once a built-in is chosen, even in the round dealt while the list was out", () => {
+    const switched = { ...unloaded(dealt(HAND)), strategy: STRATEGIES.basic };
+    expect(said(switched).text).toBe("");
   });
 });

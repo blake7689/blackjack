@@ -931,3 +931,170 @@ test('at 320 px a long save error in the head does not cover the chart\'s column
     return Math.round(head.y + head.height - row.y); // px of the headings under the head
   }, 'the column headings are under the page head').toBeLessThanOrEqual(0);
 });
+
+// ---- #256 C10: the browser's own Back and Forward, with unsaved work. react-router numbers its entries (history.state.idx). ----
+const entry = (page) => page.evaluate(() => history.state.idx);
+// The question is up and the page has not moved: same address, same history entry.
+async function heldAt(page, url, idx) {
+  await expect(discardAsk(page)).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await expect.poll(() => entry(page)).toBe(idx);
+}
+const keep = (page) => discardAsk(page).getByRole('button', { name: 'Keep editing' }).click();
+const discardAndLeave = (page) => discardAsk(page).getByRole('button', { name: 'Discard and leave' }).click();
+const countSwitch = (page) => page.getByRole('switch', { name: /^Show the count/ });
+async function dirtySettings(page) {
+  if (!await countSwitch(page).isVisible()) await sectionHead(page, 'Gameplay').click();
+  await page.locator('label.sw', { hasText: 'Show the count' }).click();
+  await expect(bar(page)).toContainText('1 unsaved change');
+  return countSwitch(page).isChecked();
+}
+
+test('Back, Forward and two steps back with unsaved settings ask first; Keep editing stays, Discard goes there once (#256 C10)', async ({ page }) => {
+  const api = await stubApi(page);
+  await login(page);
+  await btn(page, 'Settings').click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.evaluate(() => { window.__sameLoad = true; });
+  const here = await entry(page);
+  let was = await dirtySettings(page);
+
+  await page.goBack();
+  await heldAt(page, /\/settings$/, here);
+  await keep(page);
+  await expect(discardAsk(page)).toHaveCount(0);
+  await expect(countSwitch(page)).toBeChecked({ checked: was });
+  await page.goBack(); // asks again, not once only
+  await heldAt(page, /\/settings$/, here);
+  await discardAndLeave(page);
+  await expect(page).toHaveURL(/\/game$/);
+  await expect.poll(() => entry(page)).toBe(here - 1);
+  await expect(discardAsk(page)).toHaveCount(0);
+
+  // Two steps back: /game, /stats, /settings.
+  await fromMenu(page, 'Analytics');
+  await expect(page).toHaveURL(/\/stats$/);
+  await btn(page, 'Settings').click();
+  await expect(page).toHaveURL(/\/settings$/);
+  was = await dirtySettings(page);
+  await page.evaluate(() => history.go(-2));
+  await heldAt(page, /\/settings$/, here + 1);
+  await keep(page);
+  await expect(countSwitch(page)).toBeChecked({ checked: was });
+  await page.evaluate(() => history.go(-2));
+  await heldAt(page, /\/settings$/, here + 1);
+  await discardAndLeave(page);
+  await expect(page).toHaveURL(/\/game$/);
+  await expect.poll(() => entry(page)).toBe(here - 1);
+
+  // Forward: back to /settings from a page opened after it, then forward with a change.
+  await btn(page, 'Settings').click();
+  await fromMenu(page, 'Analytics');
+  await expect(page).toHaveURL(/\/stats$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings$/);
+  was = await dirtySettings(page);
+  await page.goForward();
+  await heldAt(page, /\/settings$/, here);
+  await keep(page);
+  await expect(countSwitch(page)).toBeChecked({ checked: was });
+  await page.goForward();
+  await discardAndLeave(page);
+  await expect(page).toHaveURL(/\/stats$/);
+  await expect.poll(() => entry(page)).toBe(here + 1);
+  await expect(discardAsk(page)).toHaveCount(0);
+
+  expect(await page.evaluate(() => window.__sameLoad)).toBe(true); // no reload on the way
+  expect(api.saves).toEqual([]);
+});
+
+test('a Back that only drops the hash does not ask and keeps the draft; the next one, which leaves, does (#256 C10)', async ({ page }) => {
+  await stubApi(page);
+  await login(page);
+  await btn(page, 'Settings').click();
+  const here = await entry(page);
+  await fromMenu(page, 'Table rules');
+  await page.getByRole('dialog').getByRole('link', { name: 'Change rules' }).click();
+  await expect(page).toHaveURL(/\/settings#rules$/);
+  const was = await dirtySettings(page);
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect.poll(() => entry(page)).toBe(here);
+  await expect(discardAsk(page)).toHaveCount(0);
+  await expect(countSwitch(page)).toBeChecked({ checked: was });
+  await expect(bar(page)).toContainText('1 unsaved change');
+
+  await page.goBack();
+  await heldAt(page, /\/settings$/, here);
+});
+
+test('on /stats: a Back within the page does not ask; leaving by Back or Forward does, with the drafts kept (#256 C10)', async ({ page }) => {
+  const api = await analytics(page);
+  const here = await entry(page);
+  await fromMenu(page, 'Strategy'); // a second entry of the same page, with a hash
+  await expect(page).toHaveURL(/\/stats#strategy$/);
+  await expect.poll(() => entry(page)).toBe(here + 1);
+  await flipOdds(page);
+  await btn(page, 'Edit Alpha').click();
+  await page.getByLabel('Name', { exact: true }).fill('Held');
+
+  await page.goBack();
+  await expect.poll(() => entry(page)).toBe(here);
+  await expect(discardAsk(page)).toHaveCount(0);
+  await expect(bar(page)).toContainText('2 unsaved changes');
+
+  await page.goBack();
+  await heldAt(page, /\/stats$/, here);
+  await keep(page);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Held');
+  await page.goBack();
+  await discardAndLeave(page);
+  await expect(page).toHaveURL(/\/game$/);
+  await expect.poll(() => entry(page)).toBe(here - 1);
+
+  await page.goForward(); // nothing unsaved now
+  await expect(page).toHaveURL(/\/stats$/);
+  await btn(page, 'Settings').click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/stats$/);
+  await sectionHead(page, 'Strategy').click();
+  await flipOdds(page);
+  await page.goForward();
+  await heldAt(page, /\/stats$/, here);
+  await discardAndLeave(page);
+  await expect(page).toHaveURL(/\/settings$/);
+  expect([api.saves, api.strategyPuts]).toEqual([[], []]);
+});
+
+// #256 C9: the table says why there are no tips, whole on the narrowest screens, and stops saying it once the list is in.
+for (const [width, heightPx] of [[375, 667], [320, 568], [568, 320]]) {
+  test(`a chosen strategy that cannot be loaded is said on the table at ${width}x${heightPx}, before and during a hand, until it loads (#256 C9)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: heightPx });
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, strategyHelp: 'coach', strategyId: ALPHA.id }, strategies: [ALPHA] });
+    let failing = true;
+    await page.route('**/player/me/strategies', (route) => (failing && route.request().method() === 'GET'
+      ? route.fulfill({ status: 503, json: { message: 'e2e: unavailable' }, headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fallback()));
+    await seedRandom(page, 183);
+    await login(page);
+    const note = page.getByText("Couldn't load your strategy. No tips yet, still trying.", { exact: true });
+    const whole = () => page.locator('.tip-line .tip-text').evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        cut: Math.max(el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight) > 1,
+        off: r.left < 0 || r.right > innerWidth || r.bottom > innerHeight,
+        sideways: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      };
+    });
+    await expect(note).toBeVisible();
+    expect(await whole()).toEqual({ cut: false, off: false, sideways: false });
+    await placeBet(page);
+    await btn(page, 'Deal').click();
+    await expect(page.getByRole('button', { name: /^Hit/ })).toBeEnabled({ timeout: 15_000 });
+    await expect(note).toBeVisible();
+    expect(await whole()).toEqual({ cut: false, off: false, sideways: false });
+    failing = false;
+    await expect(note).toHaveCount(0, { timeout: 35_000 }); // the next retry: 1, 2, 4, 8, 16 s apart
+  });
+}
