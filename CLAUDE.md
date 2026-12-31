@@ -70,6 +70,7 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   (`refusedResend` -> `BET_REJECTED` with `earlier: true`, an earlier round's notice). The unload warning stays on while anything is kept, and account deletion drops it. Top-ups are not kept, and a reload loses all of it.
   Each round has a `roundId` (#238, a PlayerProvider ref: a `newRound` bet makes it, every bet and settle captures it when applied, retries resend it),
   so the API keeps one stake per round and a second tab cannot take this round's payout; a settle whose round had no accepted bet is refused.
+  A table reset (`resetGame`, a setting that deals a new shoe) calls `giveUpRound`, so the 401 notice claims no round in play for it (#256 D7); a new way to throw a round away must too.
 - Game rules are pure functions in `src/utils/`: `blackjackLogic.js` (hand evaluation), `gameEngine.js`
   (deal, hit, settle), `cards.js` (shoe), `playerEngine.js`, `validation.js`. Constants in `src/utils/constants/`.
 - API client: `src/utils/api.js` (`apiGet/Post/Put/Delete`), base URL from `VITE_API_URL`.

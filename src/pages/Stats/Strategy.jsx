@@ -78,7 +78,7 @@ export default function Strategy({ scope, preset, edits, onPick: pick }) {
           return (
             <>
               {days.length > 0
-                ? <LineChart title="Accuracy by day" points={days} max={100} format={asPercent} head={["Day", "Accuracy"]} />
+                ? <LineChart title="Accuracy by day" of="last day" points={days} max={100} format={asPercent} head={["Day", "Accuracy"]} />
                 : <p className="st-msg">No graded decisions yet</p>}
               <div className="grp">
                 <h3>Most missed{recent.more && " (last 1,000 rounds)"}</h3>

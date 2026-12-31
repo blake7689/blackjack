@@ -44,6 +44,9 @@ export function PlayerProvider({ children }) {
   // The API keeps a stake per round (#238). A round's opening bet makes its id; each bet and settle reads it when applied, so queued and retried calls keep their own.
   const roundIdRef = useRef();
   const stakedRef = useRef(); // the last round the server took a bet on: still `roundIdRef`'s = a round it has not settled
+  // The round a table reset threw away (Leave game, a new shoe): no settle comes for it, and the 401 notice leaves it out, however late its bets are answered.
+  const givenUpRef = useRef();
+  const giveUpRound = useCallback(() => { givenUpRef.current = roundIdRef.current; }, []);
   const [reconnecting, setReconnecting] = useState(false);
   // A saved session is being restored (up to a cold API start): the table shows Loading, not Home, until it is answered.
   const [restoring, setRestoring] = useState(() => !!getToken());
@@ -257,12 +260,11 @@ export function PlayerProvider({ children }) {
   const skipRestore = useCallback(() => setRestoreFailed(false), []);
 
   // Any signed-in request that gets 401 signs you out here, and says so (#238); not on a load with an expired token, when nobody was signed in yet.
-  // shortcut: a round the player left unfinished counts as in play until the next deal; clear roundIdRef on a forfeit if that is ever seen.
   useEffect(() => {
     setUnauthorizedHandler(() => {
       const decided = unsettledRef.current?.(); // results on show: paid after the next sign-in, so owed, not in play
       const owed = unpaidRef.current > 0 || decided?.amount > 0 ? " A payout is still owed. It will be sent when you sign in again, if you don't reload or close this page first." : "";
-      const inPlay = !decided && roundIdRef.current && stakedRef.current === roundIdRef.current ? " A round in play may not have been paid." : "";
+      const inPlay = !decided && roundIdRef.current && roundIdRef.current !== givenUpRef.current && stakedRef.current === roundIdRef.current ? " A round in play may not have been paid." : "";
       if (playerRef.current) setNotice(`You were signed out.${owed}${inPlay}`);
       signIn(null);
     });
@@ -422,8 +424,8 @@ export function PlayerProvider({ children }) {
   }, [creditChange]);
 
   const value = useMemo(
-    () => ({ player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, hasUnpaidTopUp, holdUnsettled }),
-    [player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, hasUnpaidTopUp, holdUnsettled]
+    () => ({ player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, hasUnpaidTopUp, holdUnsettled, giveUpRound }),
+    [player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, hasUnpaidTopUp, holdUnsettled, giveUpRound]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;

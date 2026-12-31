@@ -146,7 +146,7 @@ describe("Coach at the offers", () => {
   it("answers even money, and each spot asked without naming it", () => {
     const s = dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } });
     expect(tip(s)).toMatchObject({ text: "No even money", rec: ["decline"] });
-    expect(tip(s).why).toBe("Your blackjack earns more without it.");
+    expect(tip(s).why).toBe("On average, your blackjack earns more without it.");
     const rich = { ...dealtWith(s, STRATEGIES["basic-dev"]), runningCount: 3 };
     expect(tip(rich)).toMatchObject({ text: "Take even money", rec: ["evenMoney"] });
     const two = dealt(["10", "10", "A", "7", "7", "7"], { bets: [10, 10], rules: { surrender: "none" } });

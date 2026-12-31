@@ -108,6 +108,7 @@ export default function SimResults({ params, summary, scope }) {
       <p className="note">Rates count hands: a split counts twice.</p>
       {betting && <p className="note">{HOUSE_EDGE_NOTE}</p>}
       <LineChart title="Bankroll: net by round" money format={signed} points={points} head={["Round", "Net so far"]} />
+      {series.length < dealt && <p className="note">The line skips some rounds, so a short dip may not show. Largest drawdown counts every round.</p>}
       {cells.length > 0 && (
         <>
           <h4>Where it differs from basic strategy</h4>

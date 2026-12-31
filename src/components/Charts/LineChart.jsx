@@ -7,8 +7,8 @@ const MARKERS_UP_TO = 31; // more points than this: only the last one and the on
 
 // One series over an even x axis, hand-made: the svg is a stretched 100x100 (strokes keep their width, all text stays in HTML). `money` colours what is above
 // zero and below it with the diverging pair, grey on zero; else one accent line from 0 to `max`. The plot is a slider to the keyboard and screen readers:
-// arrows, Home and End read one point after another; pointing or tapping reads the nearest one. `points`: [{ label, value }]. //
-export default function LineChart({ title, points, format, money = false, max, head }) {
+// arrows, Home and End read one point after another; pointing or tapping reads the nearest one. `points`: [{ label, value }]; `of`: what the figure beside the title is of. //
+export default function LineChart({ title, points, format, money = false, max, head, of }) {
   const [at, setAt] = useState(null);
   const id = useId();
   const values = points.map((p) => p.value);
@@ -38,7 +38,7 @@ export default function LineChart({ title, points, format, money = false, max, h
 
   return (
     <figure className="chart">
-      <figcaption><span>{title}</span><b className="num">{format(points[last].value)}</b></figcaption>
+      <figcaption><span>{title}{of && ` · ${of}`}</span><b className="num">{format(points[last].value)}</b></figcaption>
       <div className="ln">
         <div className="ln-y num" aria-hidden="true"><span>{format(high)}</span><span>{format(low)}</span></div>
         <div className="ln-plot" role="slider" tabIndex={0} aria-label={title} aria-valuemin={0} aria-valuemax={last} aria-valuenow={read}

@@ -27,7 +27,7 @@ const warnUnsaved = (e) => { e.preventDefault(); e.returnValue = ""; }; // its o
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(gameReducer, initialGameState, (s) => ({ ...s, settings: readLook(s.settings) })); // starts with the last look, so no flash before the saved settings load
-  const { player, getCredits, applyCreditEvent, refusedResend, holdUnsettled } = usePlayer();
+  const { player, getCredits, applyCreditEvent, refusedResend, holdUnsettled, giveUpRound } = usePlayer();
   const signedIn = player != null;
   const { deckCount, includeCutCard, playTimeout, autoDealDelay } = state.settings;
   const { pathname } = useLocation();
@@ -212,7 +212,10 @@ export function GameProvider({ children }) {
 
   const actions = useMemo(() => ({
     startGame: () => dispatch({ type: "START_GAME", shoe: makeShoe() }),
-    resetGame: (phase = GamePhases.NONE) => dispatch({ type: "RESET_GAME", shoe: makeShoe(), phase }),
+    resetGame: (phase = GamePhases.NONE) => {
+      giveUpRound?.(); // a round in play goes with the table
+      dispatch({ type: "RESET_GAME", shoe: makeShoe(), phase });
+    },
     addBet: (amount, spot = 0) => dispatch({ type: "ADD_BET", amount, spot, credits: getCredits() }),
     addSpots: (spots) => dispatch({ type: "ADD_BET", spots, credits: getCredits() }), // an amount per spot
     undoBet: () => dispatch({ type: "UNDO_BET" }),
@@ -238,12 +241,13 @@ export function GameProvider({ children }) {
       const next = { ...stateRef.current.settings, ...values };
       stateRef.current = { ...stateRef.current, settings: next }; // a second change before this one renders builds on it
       const shoe = Object.keys(values).some((k) => RESET_SETTINGS.includes(k)) ? createShoe(next.deckCount, next.includeCutCard) : undefined;
+      if (shoe) giveUpRound?.();
       dispatch({ type: "SET_SETTING", values, shoe });
       if (!signedInRef.current) return Promise.resolve(); // a guest keeps them here only
       return loadedRef.current ? warnWhileUnsaved(save(next)) : Promise.reject(new Error("Settings have not loaded yet"));
     },
     getPhase: () => stateRef.current.phase,
-  }), [makeShoe, getCredits, save, warnWhileUnsaved]);
+  }), [makeShoe, getCredits, save, warnWhileUnsaved, giveUpRound]);
 
   // `starting`: signed in but the table not started yet, so Home shows Loading instead of its Start Game button (a provider flag, not round state).
   const starting = signedIn && !started;
