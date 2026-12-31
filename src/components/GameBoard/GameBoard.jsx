@@ -153,7 +153,8 @@ export default function GameBoard() {
     seats.map((h) => [h.tag, h.cards.length, h.hiddenCards.length, h.bet, h.result, h.isDouble ? 1 : 0, h.baseStake ?? 0, h.insurance ?? 0, h.insurancePayout ?? 0].join(".")).join("|"),
     dealer.cards.length, dealerHole.cards.length, phase, !!offers, !!lineNotice, reconnecting, peek, verdict?.kind, !!shuf, settings.showTotals,
   ].join(",");
-  const [scroll, syncScroll] = useSeatsScroll(seatsRef, stageInRef, seats.length, asking ? selectedHandIndex : -1, layoutKey, !hands.length);
+  // `tight` too: its class change rewrites className, which drops the `under` the hook added by hand, so the hook measures again (#256 C8)
+  const [scroll, syncScroll] = useSeatsScroll(seatsRef, stageInRef, seats.length, asking ? selectedHandIndex : -1, `${layoutKey},${tight}`, !hands.length);
   useCentrePrint(stageInRef, `${layoutKey},${scroll},${tight}`); // scroll and tight change the seats' boxes too
 
   // With two or more hands the results are held for a moment (#252): a late tap on Stand lands on Next hand. The one hold rule: the key and the felt obey it.
