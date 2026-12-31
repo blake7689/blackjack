@@ -130,7 +130,7 @@ describe("the settle request's round (#15)", () => {
     }],
     ["a summary that throws", () => {
       const { state } = simpleRound();
-      return settleEvent(gameReducer({ ...state, phase: GamePhases.RESULTS, strategy: null }, { type: "FINISH_RESULTS" }));
+      return settleEvent(gameReducer({ ...state, phase: GamePhases.RESULTS, strategy: null, roundStrategy: null }, { type: "FINISH_RESULTS" }));
     }],
   ])("with %s, sends exactly the payout and the request id", async (_, make) => {
     const ctx = await signedIn();

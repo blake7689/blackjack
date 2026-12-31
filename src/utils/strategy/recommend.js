@@ -16,6 +16,8 @@ export const UNLOADED = { id: "unloaded", name: "", chart: null, deviations: fal
 
 // The strategy an id stands for in a store of them ({ all, status }, usePlayerItems): basic for one that is not there.
 export const strategyFor = ({ all, status }, id) => all.find((s) => s.id === id) ?? (status === "loaded" ? STRATEGIES.basic : UNLOADED);
+// The one a table state is tipped and graded by: the round's, fixed at its deal (#256), else the chosen one.
+export const strategyOf = (state) => state.roundStrategy ?? state.strategy;
 
 // The chart row a hand is played from: its pair row only while it may be split, else its total. `code` is the chart's letter.
 function locate(hand, upCard, canSplit, strategy, settings) {

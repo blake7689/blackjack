@@ -12,7 +12,7 @@ import { percent } from "../stats";
 import { bestMove, oddsRequest, percentOf, playOn, turnMoves } from "../odds/view";
 import { countBand, planBet, UNLOADED_PLAN } from "./betting";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, signedCount, winsMoreNote } from "./explain";
-import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES, UNLOADED } from "./recommend";
+import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES, strategyOf, UNLOADED } from "./recommend";
 import { roundTip } from "./roundTips";
 
 const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", surrender: "Surrender" };
@@ -92,7 +92,8 @@ const AFTER = new Set([GamePhases.POST_ROUND, GamePhases.END_ROUND, GamePhases.P
 // null }; before play also { lines: [[part] | sentence] } (the same words, one row each), after a round { announce, announceKey } for the
 // board's live region. Check ("Post Round Tips") says nothing while a hand is played.
 export function tipFor(state, { credits, busy }) {
-  const { phase, hands, dealer, offers, selectedHandIndex, settings, strategy, session, shoe, runningCount, lastRound } = state;
+  const { phase, hands, dealer, offers, selectedHandIndex, settings, session, shoe, runningCount, lastRound } = state;
+  const strategy = strategyOf(state);
   const hand = hands[selectedHandIndex];
   const turn = phase === GamePhases.PLAYER_TURN && hand?.status === HandStatus.PLAYING && !hand.awaitingCard;
   const acting = !busy && (turn || phase === GamePhases.OFFERS); // only when the player can act

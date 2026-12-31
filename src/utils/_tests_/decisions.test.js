@@ -189,7 +189,7 @@ describe("session accuracy", () => {
 
   it("is not touched by a grading failure, and the settle still goes out", () => {
     const s = miss();
-    const broken = gameReducer({ ...s, phase: GamePhases.RESULTS, strategy: null }, { type: "FINISH_RESULTS" });
+    const broken = gameReducer({ ...s, phase: GamePhases.RESULTS, strategy: null, roundStrategy: null }, { type: "FINISH_RESULTS" });
     const { decisions, misses, rounds, net, losses } = s.session;
     // the graded counts stay as they were; the round's money is still counted
     expect(broken.session).toMatchObject({ decisions, misses, rounds: rounds + 1, net: 2 * net, losses: losses + 1 });
@@ -302,7 +302,7 @@ describe("round summary on the settle event", () => {
 
   it("is left off when building it fails, and the settle still goes out", () => {
     const { state } = bigRound();
-    const event = finish(state, { strategy: null });
+    const event = finish(state, { strategy: null, roundStrategy: null });
     expect(event).not.toHaveProperty("round");
     expect(event).toMatchObject({ kind: "settle", amount: 95 });
   });

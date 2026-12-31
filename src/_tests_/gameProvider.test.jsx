@@ -1370,14 +1370,14 @@ describe("GameProvider: a chosen strategy or betting plan that has not loaded (#
     expect(tip(ctx).text).toBe("");
   });
 
-  it("a list that arrives mid-round brings the tips, but that round stays ungraded; the next one is graded by it", async () => {
+  it("a list that arrives mid-round leaves that round without tips or grades; the next one has both", async () => {
     let answer;
     remote.getStrategies.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
     const { ctx, player } = await table({ strategyId: ID });
     deal(ctx);
     await act(async () => answer([MINE]));
     expect(ctx.state.strategy).toBe(MINE);
-    expect(tip(ctx).rec).toEqual(["stand"]);
+    expect(tip(ctx)).toEqual({ text: "", rec: [] });
     stand(ctx);
     expect(settled(player)[0].round).toMatchObject({ decisions: 0, misses: 0 });
     expect(tip(ctx).text).toBe("");
@@ -1388,19 +1388,18 @@ describe("GameProvider: a chosen strategy or betting plan that has not loaded (#
     expect(tip(ctx).text).not.toBe("");
   });
 
-  it("switching to one mid-round, and back, does not crash, still pays, and leaves the round ungraded", async () => {
+  it("switching mid-round applies from the next deal: the round is tipped and graded by the one it was dealt with", async () => {
     const { ctx, player } = await table({ strategyId: "basic" });
     deal(ctx);
     expect(tip(ctx).rec).toEqual(["hit"]);
     act(() => { ctx.actions.changeSetting("strategyId", ID); });
-    expect(tip(ctx)).toEqual({ text: "", rec: [] });
-    act(() => { ctx.actions.changeSetting("strategyId", "basic"); });
     expect(tip(ctx).rec).toEqual(["hit"]);
     stand(ctx);
-    expect(settled(player)).toEqual([expect.objectContaining({ amount: 20, round: expect.objectContaining({ decisions: 0 }) })]);
+    expect(settled(player)).toEqual([expect.objectContaining({ amount: 20, round: expect.objectContaining({ decisions: 1, misses: 1 }) })]);
     deal(ctx);
+    expect(tip(ctx)).toEqual({ text: "", rec: [] });
     stand(ctx);
-    expect(settled(player)[1].round).toMatchObject({ decisions: 1, misses: 1 });
+    expect(settled(player)[1].round).toMatchObject({ decisions: 0 });
   });
 
   it("a list without it plays Basic, as before", async () => {

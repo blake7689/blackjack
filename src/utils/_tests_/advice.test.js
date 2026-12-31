@@ -14,6 +14,8 @@ import { stackedShoe, outOfCards } from "./stackedShoe";
 import { PRESETS } from "../strategy/betting";
 const run = (state, ...actions) => actions.reduce((s, a) => gameReducer(s, { refill: outOfCards, credits: 1000, ...a }), state);
 const vegas = RULE_PRESETS.Vegas;
+// The round as if dealt with another strategy: the one chosen at the deal is in force for the whole round (#256).
+const dealtWith = (s, strategy) => ({ ...s, strategy, roundStrategy: strategy });
 // A dealt round past the deal step. Cards: each spot's first, up, each spot's second, hole.
 function dealt(codes, { help = "coach", strategy = "basic", rules = {}, bets = [10] } = {}) {
   let s = run(initialGameState, { type: "START_GAME", shoe: stackedShoe(codes) });
@@ -145,7 +147,7 @@ describe("Coach at the offers", () => {
     const s = dealt(["A", "A", "K", "7"], { rules: { blackjackPaysImmediately: false } });
     expect(tip(s)).toMatchObject({ text: "No even money", rec: ["decline"] });
     expect(tip(s).why).toBe("Your blackjack earns more without it.");
-    const rich = { ...s, strategy: STRATEGIES["basic-dev"], runningCount: 3 };
+    const rich = { ...dealtWith(s, STRATEGIES["basic-dev"]), runningCount: 3 };
     expect(tip(rich)).toMatchObject({ text: "Take even money", rec: ["evenMoney"] });
     const two = dealt(["10", "10", "A", "7", "7", "7"], { bets: [10, 10], rules: { surrender: "none" } });
     expect(tip(two).text).toBe("No insurance");
@@ -275,7 +277,7 @@ describe("a custom strategy", () => {
     const at = row * 10 + UPS.indexOf(up);
     return { id: "0f8fad5b-d9cb-469f-a165-70867728950e", name: "Mine", chart: chart.slice(0, at) + code + chart.slice(at + 1), deviations: false, betRamp: null, ...patch };
   };
-  const play = (codes, strategy, options) => run(dealt(codes, options), { type: "SET_STRATEGY", strategy });
+  const play = (codes, strategy, options) => dealtWith(dealt(codes, options), strategy);
   const HARD_11 = 6, HARD_16 = 11, PAIR_10 = 32; // a pair that may be split is played from its pair row (8 + 24)
   const HIT_11 = ["6", "6", "5", "7", "2", "10"]; // 11 vs 6, a 2 if hit
 
@@ -389,7 +391,7 @@ describe("what the Strategy help choices promise", () => {
 // ---- the tip bar's "b", its one label and the "i"'s figure sentences (#252) ----
 const UPS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "A"];
 const allOf = (code, patch) => ({ id: "11111111-2222-3333-4444-555555555555", name: "Mine", chart: code.repeat(340), deviations: false, betRamp: null, ...patch });
-const withStrategy = (codes, strategy, options) => run(dealt(codes, options), { type: "SET_STRATEGY", strategy });
+const withStrategy = (codes, strategy, options) => dealtWith(dealt(codes, options), strategy);
 const HARD_16_V_10 = ["10", "10", "6", "7"];
 
 describe("the \"b\" (#252)", () => {
@@ -575,7 +577,7 @@ describe("the \"i\"'s sentences about the figures (#252)", () => {
   });
 
   it("says so too where the chart's move is not the best one for these cards", () => {
-    const s = run(odds(["10", "6", "10", "7"]), { type: "SET_STRATEGY", strategy: allOf("H") });
+    const s = dealtWith(odds(["10", "6", "10", "7"]), allOf("H"));
     const { win } = stored(s);
     expect(tip(s).why).toContain(`Stand wins more often (${pct(win.stand)} vs ${pct(win.hit)}) and earns more with these cards.`);
   });
