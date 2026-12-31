@@ -678,11 +678,12 @@ export function gameReducer(state, action) {
 
     case "BET_REJECTED": {
       // A settle is never in pendingBets, so GameProvider sends its amount (`payout`). A refused 0 costs nothing: no notice.
+      // `earlier`: a re-sent payout (#256), no round of this table, so no seq and it must not hide a verdict.
       if (action.payout > 0) {
         // The session and the round's tip counted it as paid: the money comes back out, and the tip (which may name it) goes.
         const { last } = state.session;
         const unpaid = !!last && last.seq === action.seq; // before any round both sides can be undefined
-        return { ...state, payoutNotice: `The server refused your ${money(action.payout)} payout; it was not paid.`, refusedPayout: action.payout, payoutNoticeOld: false,
+        return { ...state, payoutNotice: `The server refused your ${money(action.payout)} payout; it was not paid.`, refusedPayout: action.payout, payoutNoticeOld: !!action.earlier,
           notice: state.autoDealBroke ? refusedAndBroke(action.payout, state.brokeRebet) : null, // the newest message wins the line, but never loses why auto deal paused
           ...(unpaid && { session: { ...tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), streak: 0 }, lastRound: null }), // no run spans a refused payout
           // The round netted -staked, so the plan's step moves as for that.

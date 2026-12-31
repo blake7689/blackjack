@@ -22,6 +22,7 @@ import { money, symbolOf } from "../utils/money";
 import { Chip } from "../components/Chip/Chip";
 import RulesSection from "../components/RulesSection/RulesSection";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
+import SaveBar from "../components/SettingsControls/SaveBar";
 import { HintLayer, PageHead, Section, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
 import "./pages.css";
 
@@ -130,18 +131,6 @@ export default function Settings() {
   const count = settingsChanged.filter((k) => sectionOf(k) !== "rules").length + (settingsChanged.some((k) => sectionOf(k) === "rules") ? 1 : 0) + profileChanged.length;
   const canSave = count > invalid.length; // only invalid profile fields left: nothing to save
   const midRound = phase !== GamePhases.NONE && phase !== GamePhases.PRE_DEAL;
-
-  // The save bar goes with the button just pressed and the focus would fall to the page: the open section's header takes it (never a field: a phone would open its
-  // keyboard). Only a keyboard's focus moves the page there (Q6, #238).
-  const hadBar = useRef(false);
-  useEffect(() => {
-    if (hadBar.current && count === 0 && document.activeElement === document.body) {
-      const header = document.getElementById(`sec-${open ?? SECTIONS[0]}-h`);
-      header?.focus({ preventScroll: true });
-      if (header?.matches(":focus-visible")) header.scrollIntoView({ block: "nearest" });
-    }
-    hadBar.current = count > 0;
-  });
 
   // The appearance previews as it is picked; leaving puts the saved look back.
   useTheme(draft);
@@ -402,13 +391,7 @@ export default function Settings() {
         </div>
       </div>
 
-      {count > 0 && (
-        <div className="dirty" role="region" aria-label="Unsaved changes">
-          <span className="dirty-txt" aria-live="polite">{count} unsaved change{count === 1 ? "" : "s"}</span>
-          <button type="button" className="btn plain" onClick={discard}>Discard</button>
-          <button type="button" className="btn primary" aria-disabled={!canSave || saving} onClick={onSave}>Save changes</button>
-        </div>
-      )}
+      <SaveBar count={count} canSave={canSave} saving={saving} onSave={onSave} onDiscard={discard} section={open ?? SECTIONS[0]} />
 
       {confirm}
       {asking?.kind === "leave" && (

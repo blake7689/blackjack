@@ -10,6 +10,9 @@ const editor = (page) => page.getByRole('group', { name: 'Betting strategy edito
 const picker = (page) => page.getByRole('radiogroup', { name: 'Betting strategy' });
 const tile = (page, label) => page.locator('.tile', { has: page.locator('dt', { hasText: label }) }).locator('dd');
 const id = (n) => `00000000-0000-4000-8000-0000000000${String(n).padStart(2, '0')}`;
+// The page's one save bar saves the choices and the editors' drafts (#256); its answer is told in the page head.
+const save = (page) => btn(page, 'Save changes').click();
+const note = (page) => page.locator('.s-head .s-note');
 
 async function sit(page, stub = {}, { seed = 183, ...settings } = {}) {
   const api = await stubApi(page, { ...stub, settings: { ...VEGAS, playTimeout: 250, ...settings } });
@@ -41,12 +44,13 @@ test('a betting strategy made in the editor is picked, drives the bet line with 
   await editor(page).getByLabel('Maximum bet per spot').fill('100');
   await editor(page).getByLabel(/^Bet steps/).fill('1,3,5');
   await editor(page).getByLabel('After a loss').selectOption('next');
-  await editor(page).getByRole('button', { name: 'Save' }).click();
-  await expect(editor(page).getByRole('status')).toHaveText('Saved');
+  await save(page);
+  await expect(note(page)).toHaveText('Saved');
   expect(api.bettingPuts.map((p) => p.body)).toEqual([{ name: 'Ladder', unit: 10, maxBet: 100, steps: '1,3,5', onWin: 'next', onLoss: 'next', atEnd: 'first', count: null }]);
   await lightToo(page, 'the betting editor and picker');
 
   await picker(page).getByRole('radio', { name: 'Ladder' }).click();
+  await save(page);
   await expect.poll(() => api.saves.at(-1)?.bettingId).toBe(api.bettingPuts[0].id);
   await btn(page, 'Table').click();
   await expect(line(page)).toHaveText('Suggested bet $10'); // the first step; no count: the plan does not bet by it
@@ -77,8 +81,10 @@ test('a saved betting strategy is loaded with the account, and a 21st is refused
   await expect(page.locator('[data-betting]')).toHaveCount(20);
   await expect(picker(page).getByRole('radio', { name: 'Plan 03' })).toHaveAttribute('aria-checked', 'true');
   await btn(page, 'New betting strategy').click();
-  await editor(page).getByRole('button', { name: 'Save' }).click();
+  await save(page);
   await expect(editor(page).getByRole('alert')).toHaveText('You can save at most 20 betting strategies.');
+  await expect(note(page)).toHaveText("Your betting strategy isn't saved yet.");
+  await expect(page.getByRole('region', { name: 'Unsaved changes', exact: true })).toContainText('1 unsaved change');
   expect(api.bettingPuts).toHaveLength(1);
 });
 
@@ -100,17 +106,49 @@ test('a count rule added to a cell is saved and is what Coach says at the table 
   await lightToo(page, 'the cell picker with a count rule');
   await dialog.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('[data-cell="h14v6"]')).toHaveAttribute('data-count', /-10/);
-  await form.getByRole('button', { name: 'Save' }).click();
+  await save(page);
   await expect.poll(() => api.strategyPuts.length).toBe(1);
   expect(api.strategyPuts[0].body.countRules.split(',')).toContain('h14v6g-10H');
 
   await page.getByRole('radiogroup', { name: 'Strategy', exact: true }).getByRole('radio', { name: api.strategyPuts[0].body.name }).click();
+  await save(page);
+  await expect.poll(() => api.saves.at(-1)?.strategyId).toBe(api.strategyPuts[0].id);
   await btn(page, 'Table').click();
   await placeBet(page);
   await btn(page, 'Deal').click();
   // basic strategy stands on 14 against a 6: the player's rule makes it Hit
   await expect(btn(page, 'Hit')).toHaveClass(/\brec\b/, { timeout: 20_000 });
   await expect(line(page)).toContainText('Hit');
+});
+
+test('where the dealer hits soft 17 the picker shows the table\'s count and refuses the other one (#256)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  const api = await sit(page); // Vegas: the dealer hits soft 17
+  await analytics(page, 'Strategy');
+  await btn(page, 'New strategy').click();
+  const form = page.getByRole('group', { name: 'Strategy editor' });
+  await form.locator('label', { has: page.getByRole('switch', { name: /Deviations/ }) }).click();
+  const tenVsAce = page.locator('[data-cell="h10vA"]');
+  await expect(tenVsAce).toHaveAttribute('data-count', '+3');
+  await tenVsAce.click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.rules li span')).toHaveText(['At +3 or more, double']);
+  await dialog.getByRole('button', { name: /^Change rule/ }).click();
+  await dialog.getByRole('combobox', { name: 'Count' }).selectOption('4');
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.');
+  await lightToo(page, 'the cell picker with the soft 17 refusal');
+  expect(await dialog.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => e.clientWidth && e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX !== 'visible' && !e.matches('select, .sr-only')).map((e) => e.className))).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+  for (const name of ['Save rule', 'Cancel rule']) expect((await dialog.getByRole('button', { name }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await dialog.getByRole('combobox', { name: 'Count' }).selectOption('5');
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(dialog.locator('.rules li span')).toHaveText(['At +5 or more, double']);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await save(page);
+  await expect.poll(() => api.strategyPuts.length).toBe(1);
+  const saved = api.strategyPuts[0].body.countRules.split(',').filter((r) => r.startsWith('h10vA'));
+  expect(saved).toEqual(['h10vAg5D']);
 });
 
 test('the simulator runs a preset beside basic strategy at a flat bet on the same shoes (#252)', async ({ page }) => {

@@ -104,7 +104,12 @@ const picker = () => screen.getByRole("radiogroup", { name: "Strategy" });
 const picked = () => within(picker()).getAllByRole("radio").filter((r) => r.getAttribute("aria-checked") === "true").map((r) => r.textContent);
 const unload = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
 const edit = (name) => press(`Edit ${name}`);
-const savable = () => button("Save").getAttribute("aria-disabled") === "false";
+// The editor's draft is saved by the page's one save bar (#256): there only while something is unsaved.
+const bar = () => screen.queryByRole("region", { name: "Unsaved changes" });
+const save = () => press("Save changes");
+const savable = () => screen.queryByRole("button", { name: "Save changes" })?.getAttribute("aria-disabled") === "false";
+const note = () => document.querySelector(".s-note")?.textContent ?? "";
+const NOT_SAVED = "Your strategy isn't saved yet.";
 
 describe("a new strategy", () => {
   it("is a copy of basic strategy for the current rules, saved under a new id and then listed", async () => {
@@ -119,7 +124,7 @@ describe("a new strategy", () => {
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull(); // nothing on the server yet
     expect(savable()).toBe(true); // unchanged, but never saved
 
-    await press("Save");
+    await save();
     const [put] = of("PUT");
     expect(put.path).toMatch(/^\/strategies\/[0-9a-f-]{36}$/);
     const chart = basicChart(ctx.state.settings);
@@ -128,8 +133,7 @@ describe("a new strategy", () => {
     expect(names()).toEqual(["My strategy"]);
     expect(screen.getByText("Saved")).toBeTruthy();
     expect(button("Delete")).toBeTruthy();
-    expect(savable()).toBe(false);
-    await press("Save");
+    expect(bar()).toBeNull(); // nothing left to send
     expect(of("PUT")).toHaveLength(1);
   });
 
@@ -144,9 +148,9 @@ describe("a new strategy", () => {
     expect(screen.getByLabelText("Units at true count 5 or more").value).toBe("999");
     expect(cell("h5v2").dataset.code).toBe("S");
     expect(cell("h5v2").hasAttribute("data-differs")).toBe(true);
-    expect(savable()).toBe(false);
+    expect(bar()).toBeNull(); // opened as stored: nothing unsaved
     fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
-    await press("Save");
+    await save();
     expect(of("PUT")[0].body).toEqual({ name: "Mine", chart: saved.chart, deviations: false, betRamp: "10:0,2,3,4,999" });
   });
 
@@ -156,11 +160,11 @@ describe("a new strategy", () => {
     type("Name", "   ");
     expect(screen.getByText("Give the strategy a name.")).toBeTruthy();
     expect(nameBox().getAttribute("aria-invalid")).toBe("true");
-    await press("Save");
+    await save();
     expect(of("PUT")).toHaveLength(0);
     expect(nameBox().maxLength).toBe(40);
     type("Name", "  Trimmed  ");
-    await press("Save");
+    await save();
     expect(of("PUT")[0].body.name).toBe("Trimmed");
   });
 
@@ -174,17 +178,17 @@ describe("a new strategy", () => {
       type("Unit", unit);
       type("Units at true count 4", four);
       expect(screen.getByText(/The unit is a whole number/)).toBeTruthy();
-      await press("Save");
+      await save();
     }
     expect(of("PUT")).toHaveLength(0);
     type("Unit", "5");
     type("Units at true count 4", "6");
     type("Units at true count 1 or less", "0");
     expect(screen.queryByText(/The unit is a whole number/)).toBeNull();
-    await press("Save");
+    await save();
     expect(of("PUT")[0].body.betRamp).toBe("5:0,1,2,6,8");
     fireEvent.click(screen.getByRole("switch", { name: /Suggest a bet/ }));
-    await press("Save");
+    await save();
     expect(of("PUT")[1].body.betRamp).toBeNull();
   });
 });
@@ -372,7 +376,7 @@ describe("the builder (#252)", () => {
     expect([cell("h16vA").dataset.code, live()]).toEqual(["S", "Hard 16 vs A set to Stand"]);
     fireEvent.click(cell("h20v2")); // already stands: said, not a change
     expect(differs()).toEqual(["h11v6", "h16vA"]);
-    await press("Save");
+    await save();
     const { chart } = of("PUT")[0].body;
     expect([...chart].filter((code, i) => code !== CHART[i])).toHaveLength(2);
   });
@@ -434,13 +438,13 @@ describe("the builder (#252)", () => {
     expect(screen.getByText(/: 0 in all\./)).toBeTruthy();
     expect([radio(/^Hard/).textContent, radio(/^Pairs/).textContent]).toEqual(["Hard 0 differ", "Pairs 0 differ"]);
     expect(resetChart().getAttribute("aria-disabled")).toBe("true");
-    await press("Save");
+    await save();
     expect(of("PUT")[0].body.chart).toBe(CHART);
   });
 
   it.each([
     ["stands on soft 17", false, { h11vA: "+1", h12v6: "<-1", h10vA: "+4" }],
-    ["hits soft 17", true, { h11vA: undefined, h12v6: undefined, h10vA: undefined }],
+    ["hits soft 17", true, { h11vA: "<-1", h12v6: "<-3", h10vA: "+3" }],
   ])("marks the count plays of a table that %s, in the cell, its name and its dialog", async (_, dealerHitsSoft17, marks) => {
     await open({ dealerHitsSoft17, surrender: "late" });
     fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
@@ -505,7 +509,7 @@ describe("Duplicate, Close and the discard question", () => {
     expect(cell("h5v2").dataset.code).toBe("S");
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
     expect(document.activeElement.textContent).toBe("Strategy editor");
-    await press("Save");
+    await save();
     expect(of("PUT")[0].path).not.toContain(ID(1));
     expect(names()).toEqual(["Alpha", "Alpha copy", "Zulu"]);
     await edit("Alpha");
@@ -545,14 +549,23 @@ describe("Duplicate, Close and the discard question", () => {
     expect(of("PUT")).toHaveLength(0);
   });
 
-  it("does nothing on Edit of the one already open", async () => {
+  // #256: the button that opened the editor closes it again, through the same question as Close.
+  it("asks on Edit of the one already open before closing it, and keeps the edits if told to", async () => {
     two();
     await mount();
     await edit("Alpha");
     type("Name", "Changed");
     await edit("Alpha");
-    expect(dialog()).toBeNull();
+    expect(dialog("Discard your changes?")).toBeTruthy();
+    await inDialog("Keep editing");
     expect(nameBox().value).toBe("Changed");
+    expect(button("Edit Alpha").getAttribute("aria-expanded")).toBe("true");
+    await edit("Alpha");
+    await inDialog("Discard");
+    expect(editor()).toBeNull();
+    expect(button("Edit Alpha").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(button("Edit Alpha"));
+    expect(of("PUT")).toHaveLength(0);
   });
 });
 
@@ -570,8 +583,10 @@ describe("a refused save keeps the edits on screen", () => {
     await press("New strategy");
     type("Name", "Kept");
     await pickCode("h5v2", "Stand");
-    await press("Save");
+    await save();
     expect(error()).toBe(message);
+    expect(note()).toBe(NOT_SAVED); // never "Saved"
+    expect(bar().textContent).toContain("1 unsaved change");
     expect(of("PUT")).toHaveLength(1);
     expect(nameBox().value).toBe("Kept");
     expect(cell("h5v2").dataset.code).toBe("S");
@@ -586,7 +601,7 @@ describe("a refused save keeps the edits on screen", () => {
     server.put = no(409, CLASH);
     await mount();
     await press("New strategy");
-    await press("Save");
+    await save();
     expect(of("PUT")).toHaveLength(1);
     await tick(499);
     expect(of("PUT")).toHaveLength(1);
@@ -606,7 +621,7 @@ describe("a refused save keeps the edits on screen", () => {
     server.put = () => (calls++ ? reply(200, {}) : reply(409, { message: CLASH }));
     await mount();
     await press("New strategy");
-    await press("Save");
+    await save();
     await tick(500);
     expect(screen.getByText("Saved")).toBeTruthy();
     expect(names()).toEqual(["My strategy"]);
@@ -619,8 +634,9 @@ describe("a refused save keeps the edits on screen", () => {
     await mount();
     await edit("Alpha");
     type("Name", "Beta");
-    await press("Save");
-    await press("Saving...");
+    await save();
+    expect(savable()).toBe(false); // the bar is held until the answer
+    await save();
     expect(of("PUT")).toHaveLength(1);
     expect(button("Delete").getAttribute("aria-disabled")).toBe("true");
     await press("Delete");
@@ -639,7 +655,7 @@ describe("a refused save keeps the edits on screen", () => {
     server.put = () => held.promise;
     await mount();
     await press("New strategy");
-    await press("Save");
+    await save();
     type("Name", "Typed since");
     held.resolve(reply(200, {}));
     await flush();
@@ -654,7 +670,7 @@ describe("a refused save keeps the edits on screen", () => {
     await mount();
     await edit("Alpha");
     type("Name", "Beta");
-    await press("Save");
+    await save();
     await edit("Zulu");
     await inDialog("Discard");
     held.resolve(reply(500, { message: "Boom" }));
@@ -783,7 +799,7 @@ describe("a write still in flight (#238)", () => {
     const ctx = await mount();
     await edit("Alpha");
     type("Name", "Beta");
-    if (kind === "save") await press("Save");
+    if (kind === "save") await save();
     else {
       await press("Delete");
       await inDialog("Delete strategy");
@@ -812,7 +828,7 @@ describe("a write still in flight (#238)", () => {
     server.put = server.del = slow;
     await mount();
     const write = async () => {
-      if (kind === "save") await press("Save");
+      if (kind === "save") await save();
       else {
         await press("Delete");
         await inDialog("Delete strategy");
@@ -836,8 +852,9 @@ describe("a write still in flight (#238)", () => {
 
   it("allows one write per strategy: another save or delete of it sends nothing and resolves false", async () => {
     const { ctx, held } = await start("save");
-    expect(button("Saving...")).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+    expect(savable()).toBe(false);
+    await save();
+    expect(of("PUT")).toHaveLength(1);
     expect(ctx.strategies.writing).toEqual({ [ID(1)]: "save" });
     expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toBe(false);
     expect(await call(() => ctx.strategies.remove(ID(1)))).toBe(false);
@@ -849,7 +866,7 @@ describe("a write still in flight (#238)", () => {
     held.resolve(reply(200, {}));
     await flush();
     expect(ctx.strategies.writing).toEqual({});
-    expect(button("Save")).toBeTruthy();
+    expect(bar()).toBeNull(); // the draft's save went through
     expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toBe(true);
     expect(of("PUT")).toHaveLength(3);
   });
@@ -858,7 +875,8 @@ describe("a write still in flight (#238)", () => {
     const { ctx, held } = await start("delete");
     expect(within(dialog()).getByRole("button", { name: "Deleting..." })).toBeTruthy();
     expect(ctx.strategies.writing).toEqual({ [ID(1)]: "delete" });
-    expect(button("Save")).toBeTruthy(); // not "Saving...": nothing is being saved
+    expect(bar().textContent).toContain("1 unsaved change"); // the edit under the delete
+    expect(savable()).toBe(false); // and it can't be sent while the delete is out
     expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toBe(false);
     expect(await call(() => ctx.strategies.remove(ID(1)))).toBe(false);
     expect([of("PUT").length, of("DELETE").length]).toEqual([0, 1]);
@@ -882,12 +900,32 @@ describe("a write still in flight (#238)", () => {
     expect(nameBox().value).toBe("Beta");
   });
 
-  it("leaves Duplicate usable: the copy saves while the first save is still out", async () => {
+  it("leaves Duplicate usable: the copy waits in the bar for the first answer, then saves", async () => {
     const { held } = await start("save");
     server.put = ok({});
     await press("Duplicate");
+    expect(nameBox().value).toBe("Beta copy");
+    expect(savable()).toBe(false);
+    await save();
+    expect(of("PUT")).toHaveLength(1);
+    held.resolve(reply(200, {}));
+    await flush();
+    expect(screen.queryByText("Saved")).toBeNull(); // the copy is still unsaved
+    await save();
+    expect(of("PUT")).toHaveLength(2);
+    expect(of("PUT")[1].path).not.toContain(ID(1));
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(names()).toEqual(["Beta", "Beta copy", "Zulu"]);
+  });
+
+  it("the copy is not held by the first save's lock: on a page opened again it saves while the first is still out", async () => {
+    const { ctx, held } = await start("save");
+    server.put = ok({});
+    await press("Duplicate");
+    await away(ctx);
+    await back(ctx);
     expect(savable()).toBe(true);
-    await press("Save");
+    await save();
     expect(of("PUT")).toHaveLength(2);
     expect(of("PUT")[1].path).not.toContain(ID(1));
     expect(screen.getByText("Saved")).toBeTruthy();
@@ -901,17 +939,16 @@ describe("a write still in flight (#238)", () => {
     await away(ctx);
     await back(ctx);
     expect(nameBox().value).toBe("Beta");
-    expect(off("Saving...")).toBe(true);
+    expect(savable()).toBe(false);
     expect(off("Delete")).toBe(true);
     expect(off("Edit Alpha")).toBe(true);
-    await press("Saving...");
+    await save();
     expect(of("PUT")).toHaveLength(1);
     held.resolve(reply(200, {}));
     await flush();
-    expect(screen.getByText("Saved")).toBeTruthy();
     expect(off("Delete")).toBe(false);
     expect(off("Edit Beta")).toBe(false);
-    expect(savable()).toBe(false); // saved: nothing left to send
+    expect(bar()).toBeNull(); // saved: nothing left to send
   });
 
   it("keeps them during a delete too, and the delete then removes the draft", async () => {
@@ -920,11 +957,11 @@ describe("a write still in flight (#238)", () => {
     await back(ctx);
     expect(nameBox().value).toBe("Beta");
     expect(dialog()).toBeNull();
-    expect(off("Save")).toBe(true);
+    expect(savable()).toBe(false);
     expect(off("Deleting...")).toBe(true);
     expect(screen.queryByRole("button", { name: "Delete" })).toBeNull(); // the label says it is working
     expect(off("Edit Alpha")).toBe(true);
-    await press("Save");
+    await save();
     await press("Deleting...");
     expect(dialog()).toBeNull();
     expect([of("PUT").length, of("DELETE").length]).toEqual([0, 1]);
@@ -968,7 +1005,7 @@ describe("unsaved edits", () => {
     type("Name", "Draft");
     expect(dot().closest("button")).toBe(head());
     expect(unload()).toBe(true);
-    await press("Save");
+    await save();
     expect(dot()).toBeNull();
     expect(unload()).toBe(false);
   });
@@ -994,11 +1031,18 @@ describe("unsaved edits", () => {
     expect(listGets()).toBe(1); // loaded once per sign-in
   });
 
-  it("are named in the Log out question, and only then", async () => {
-    await changed();
+  it("are named in the Log out question once /stats is left, and only then; on /stats the discard question comes first (#256)", async () => {
+    const ctx = await changed();
+    await press("Nav Log out");
+    expect(dialog("Log out?")).toBeNull();
+    expect(dialog("Discard your changes?")).toBeTruthy();
+    await inDialog("Keep editing");
+    expect(nameBox().value).toBe("Draft");
+    await ctx.go("/settings");
     await press("Nav Log out");
     expect(dialog("Log out?").textContent).toContain("Your balance stays on your account. Unsaved strategy changes will be lost.");
     await inDialog("Stay logged in");
+    await ctx.go("/stats#strategy");
     type("Name", "Alpha");
     await press("Nav Log out");
     expect(dialog("Log out?").textContent).not.toContain("Unsaved");
@@ -1052,9 +1096,9 @@ describe("loading", () => {
     expect(screen.queryByText("None of your own yet")).toBeNull();
     await press("New strategy");
     type("Name", "Early");
-    await press("Save");
+    await save();
     await press("Duplicate");
-    await press("Save");
+    await save();
     await press("Delete");
     await inDialog("Delete strategy");
     const [early, copy] = of("PUT").map((r) => r.path.split("/").pop());
@@ -1072,12 +1116,15 @@ describe("picking a custom strategy", () => {
     const ctx = await mount();
     fireEvent.click(radio("Alpha"));
     await flush();
+    expect(picked()).toEqual(["Alpha"]);
+    expect([settingsSaves(), ctx.state.strategy]).toEqual([[], STRATEGIES.basic]); // a draft until the bar saves it (#256)
+    await save();
     expect(settingsSaves()).toEqual([expect.objectContaining({ strategyId: ID(1) })]);
     expect(ctx.state.strategy).toEqual(saved);
     await edit("Alpha");
     await pickCode("h5v2", "Hit");
     expect(ctx.state.strategy.chart[0]).toBe("S"); // not before it is saved
-    await press("Save");
+    await save();
     expect(ctx.state.strategy.chart[0]).toBe("H");
     expect(error()).toBe("");
   });
@@ -1087,11 +1134,14 @@ describe("picking a custom strategy", () => {
     await mount();
     fireEvent.click(radio("Basic + deviations"));
     await flush();
-    expect(error()).toBe("Couldn't save to your account. The strategy applies here until you reload.");
+    await save();
+    expect(note()).toBe("Couldn't save your strategy settings to your account. They apply here until you reload.");
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(bar().textContent).toContain("1 unsaved change");
     server.saveSettings = ok({});
     fireEvent.click(radio("Basic strategy"));
     await flush();
-    expect(error()).toBe("");
+    expect(note()).toBe("");
   });
 
   it("says the settings have not loaded when that is why (#238)", async () => {
@@ -1099,7 +1149,9 @@ describe("picking a custom strategy", () => {
     const ctx = await mount();
     fireEvent.click(radio("Basic + deviations"));
     await flush();
-    expect(error()).toBe("Your saved settings haven't loaded, so this wasn't saved. It applies here until they load.");
+    await save();
+    expect(note()).toBe("Your saved settings haven't loaded, so this wasn't saved. It applies here until they load.");
+    expect(settingsSaves()).toEqual([]);
     expect(ctx.state.strategy).toBe(STRATEGIES["basic-dev"]);
   });
 });
@@ -1121,6 +1173,8 @@ describe("another account on the same screen (#212)", () => {
     expect(dialog()).toBeNull();
     expect(error()).toBe("");
     expect(screen.queryByText("Saved")).toBeNull();
+    expect(bar()).toBeNull();
+    expect(note()).toBe("");
     expect(settingsSaves()).toEqual([]);
     expect(unload()).toBe(false);
     expect(ctx.state.strategy).toBe(STRATEGIES["basic-dev"]);
@@ -1156,7 +1210,7 @@ describe("another account on the same screen (#212)", () => {
     const ctx = await mount();
     await press("New strategy");
     type("Name", "Alice's");
-    await press("Save");
+    await save();
     await swap(ctx);
     clean(ctx);
     held.resolve(answer);
@@ -1189,7 +1243,7 @@ describe("another account on the same screen (#212)", () => {
     await edit("Alice's");
     if (kind === "save") {
       type("Name", "Alice's 2");
-      await press("Save");
+      await save();
     } else {
       await press("Delete");
       await inDialog("Delete strategy");
@@ -1201,12 +1255,13 @@ describe("another account on the same screen (#212)", () => {
     expect(button("Delete").getAttribute("aria-disabled")).toBe("false");
     type("Name", "Bob's 2");
     server.put = () => bobs.promise;
-    await press("Save");
+    await save();
     expect(of("PUT").at(-1).body.name).toBe("Bob's 2");
     alices.resolve(reply(200, {}));
     await flush();
     expect(ctx.strategies.writing).toEqual({ [ID(5)]: "save" }); // Bob's write is still out
-    expect(button("Saving...").getAttribute("aria-disabled")).toBe("true");
+    expect(bar().textContent).toContain("1 unsaved change");
+    expect(savable()).toBe(false);
     expect(button("Delete").getAttribute("aria-disabled")).toBe("true");
     bobs.resolve(reply(200, {}));
     await flush();
@@ -1219,7 +1274,7 @@ describe("another account on the same screen (#212)", () => {
     server.put = no(409, CLASH);
     const ctx = await mount();
     await press("New strategy");
-    await press("Save");
+    await save();
     await swap(ctx);
     await tick(10_000);
     expect(of("PUT")).toHaveLength(1);
@@ -1253,7 +1308,7 @@ describe("an unsaved draft across a sign-out (#238)", () => {
   it("is removed once the draft is no longer dirty: saved, typed back, discarded or deleted", async () => {
     await dirtyDraft();
     expect(kept()).not.toBeNull();
-    await press("Save");
+    await save();
     expect(sessionStorage.getItem(KEY)).toBeNull();
 
     type("Name", "Again");
@@ -1296,7 +1351,7 @@ describe("an unsaved draft across a sign-out (#238)", () => {
     expect(ctx.strategies.draft).toMatchObject({ id: ID(1), exists: true });
     expect(unload()).toBe(true);
     expect(savable()).toBe(true);
-    await press("Save");
+    await save();
     expect(of("PUT").at(-1).body.name).toBe("Draft");
     expect(sessionStorage.getItem(KEY)).toBeNull();
   });
@@ -1368,7 +1423,7 @@ describe("a write that fails after its draft was closed (#238)", () => {
     const ctx = await mount();
     await edit("Alpha");
     type("Name", "Beta");
-    await press("Save");
+    await save();
     await edit("Zulu");
     await inDialog("Discard");
     held.resolve(answer());
@@ -1392,7 +1447,7 @@ describe("a write that fails after its draft was closed (#238)", () => {
     const ctx = await mount();
     await edit("Alpha");
     type("Name", "Beta");
-    await press("Save");
+    await save();
     expect(error()).toBe(MSG);
     expect(ctx.strategies.lost).toBeNull();
     expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull();
@@ -1403,7 +1458,7 @@ describe("a write that fails after its draft was closed (#238)", () => {
     expect(ctx.strategies.lost).not.toBeNull();
     server.put = ok({});
     await press("New strategy"); // Zulu is open and clean
-    await press("Save");
+    await save();
     expect(of("PUT")).toHaveLength(2);
     expect(ctx.strategies.lost).toBeNull();
     expect(error()).toBe("");
@@ -1426,7 +1481,7 @@ describe("a write that fails after its draft was closed (#238)", () => {
     await edit("Alpha");
     if (kind === "save") {
       type("Name", "Beta");
-      await press("Save");
+      await save();
     } else {
       await press("Delete");
       await inDialog("Delete strategy");
@@ -1461,7 +1516,7 @@ describe("a write that fails after its draft was closed (#238)", () => {
     server.put = no(409, CLASH);
     const ctx = await mount();
     await press("New strategy");
-    await press("Save");
+    await save();
     await press("Close"); // the save waits out its retries; a new draft with no edits closes without asking
     expect(editor()).toBeNull();
     await tick(1_500);

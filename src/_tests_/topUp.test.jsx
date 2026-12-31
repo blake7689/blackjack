@@ -111,10 +111,11 @@ describe("The balance (TopBar): hidden taps", () => {
 describe("GameBoard tapEnabled", () => {
   const preDeal = { phase: GamePhases.PRE_DEAL, betCircle: 0, pendingBets: [] };
   const lowPlayer = { ...testPlayer, credits: 99 };
+  const tapSeven = (container) => { for (let i = 0; i < 7; i++) fireEvent.click(container.querySelector(".bal-lbl")); }; // the results dock also says Balance
   // Seven quick taps on the balance: does the prompt open?
   const opens = (game, player = lowPlayer) => {
     const { unmount, container } = renderUI(<GameBoard />, { game, player: { player } });
-    for (let i = 0; i < 7; i++) fireEvent.click(container.querySelector(".bal-lbl")); // the results dock also says Balance
+    tapSeven(container);
     const open = dialog() !== null;
     unmount();
     return open;
@@ -146,8 +147,41 @@ describe("GameBoard tapEnabled", () => {
     }
   });
 
-  it("not with chips in the bet circle", () => {
-    expect(opens({ ...preDeal, betCircle: 10 })).toBe(false);
+  // #256: chips in the circle have not reached the server, so the server's balance is the shown one plus them. A correct code is refused at 100 or
+  // more and counts toward the lockout, so the prompt must never open there.
+  it.each([
+    [74, 25, true], // 99
+    [0, 25, true],
+    [74.99, 25, true], // 99.99
+    [75, 25, false], // 100
+    [99, 10, false], // 109
+    [50, 500, false],
+  ])("chips in the bet circle count as balance: %s shown and %s in the circle opens: %s", (credits, betCircle, open) => {
+    expect(opens({ ...preDeal, betCircle }, { ...testPlayer, credits })).toBe(open);
+  });
+
+  it("the sum is rounded to the cent: 74.99999999999999 + 25 is 100, not under it", () => {
+    expect(74.99999999999999 + 25).toBeLessThan(100); // the float the rounding is for
+    expect(opens({ ...preDeal, betCircle: 25 }, { ...testPlayer, credits: 74.99999999999999 })).toBe(false);
+  });
+
+  it("not while auto deal is about to deal the chips; an unarmed circle still opens", () => {
+    const kept = { ...preDeal, betCircle: 25 };
+    const player = { ...testPlayer, credits: 50 };
+    expect(opens({ ...kept, autoDealPending: true }, player)).toBe(false);
+    expect(opens(kept, player)).toBe(true);
+  });
+
+  it("not while a ledger call is unanswered, asked at each tap (no render between)", () => {
+    let unanswered = true;
+    const hasUnpaidPayout = vi.fn(() => unanswered);
+    const { container } = renderUI(<GameBoard />, { game: preDeal, player: { player: lowPlayer, hasUnpaidPayout } });
+    tapSeven(container);
+    expect(dialog()).toBeNull();
+    expect(hasUnpaidPayout).toHaveBeenLastCalledWith(true); // any call, not only payouts
+    unanswered = false;
+    tapSeven(container);
+    expect(dialog()).not.toBeNull();
   });
 
   it("not while a bet awaits the server", () => {

@@ -7,6 +7,10 @@ import { expectNoSeriousA11y } from './a11y';
 const btn = (page, name) => page.getByRole('button', { name, exact: true });
 const line = (page) => page.locator('.tip-line .tip-text');
 const height = async (locator) => (await locator.boundingBox())?.height ?? 0;
+// The page's one save bar saves the choices and the editors' drafts (#256); its answer is told in the page head.
+const bar = (page) => page.getByRole('region', { name: 'Unsaved changes', exact: true });
+const save = (page) => btn(page, 'Save changes').click();
+const note = (page) => page.locator('.s-head .s-note');
 // Coach's line on a key: a background strip along its bottom, or null where the key has none.
 const underline = (key) => key.evaluate((el) => {
   const s = getComputedStyle(el);
@@ -31,7 +35,7 @@ async function nextHand(page) {
   await expect(page.getByText('Place your bets', { exact: true })).toBeVisible();
 }
 
-test('Strategy help is off until picked on /stats, which Settings links to; saved at once, it brings the line to the table (#3, #252)', async ({ page }) => {
+test('Strategy help is off until picked on /stats, which Settings links to; saved from the bar, it brings the line to the table (#3, #252, #256)', async ({ page }) => {
   const api = await sit(page, 'off');
   await expect(page.locator('.tip-line')).toBeEmpty();
   expect(await height(page.locator('.tip-line'))).toBe(0);
@@ -41,9 +45,14 @@ test('Strategy help is off until picked on /stats, which Settings links to; save
   await page.getByRole('link', { name: 'Strategy settings' }).click();
   await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
   await page.getByRole('radiogroup', { name: 'Strategy', exact: true }).getByRole('radio', { name: 'Basic + deviations' }).click();
-  await expectNoSeriousA11y(page, '/stats, Strategy settings');
+  await expect(bar(page)).toContainText('2 unsaved changes');
+  expect(api.saves).toEqual([]); // drafts until the bar saves them
+  await expectNoSeriousA11y(page, '/stats, Strategy settings with the save bar');
+  await save(page);
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyHelp: 'coach', strategyId: 'basic-dev' });
-  await expect(btn(page, 'Save changes')).toHaveCount(0);
+  await expect(note(page)).toHaveText('Saved');
+  await expect(bar(page)).toHaveCount(0);
+  await expectNoSeriousA11y(page, '/stats, Strategy settings saved');
   await btn(page, 'Table').click();
 
   await expect(line(page)).toHaveText('Suggested bet $25'); // the deviations ramp, before the deal
@@ -202,13 +211,14 @@ test('a new strategy, saved and picked, is what Coach plays; it survives a reloa
   await expect(cell).toHaveAccessibleName('Hard 14 vs 6: Hit. Changed from basic (Stand)');
   await page.locator('label.sw', { hasText: 'Suggest a bet' }).click(); // the checkbox sits under its track: tap the row
   await page.getByLabel('Unit', { exact: true }).fill('10');
-  await btn(page, 'Save').click();
-  await expect(page.locator('.ed-note')).toHaveText('Saved');
+  await save(page);
+  await expect(note(page)).toHaveText('Saved');
   const [{ id, body }] = api.strategyPuts;
   expect(body).toEqual({ name: 'My e2e strategy', chart: expect.stringMatching(/^[HSDdPpRrq]{340}$/), deviations: false, betRamp: '10:1,1,2,4,8' });
   expect(body.chart[94], 'hard 14 against a 6').toBe('H');
 
   await strategyRadio(page, 'My e2e strategy').click();
+  await save(page);
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyId: id });
   await btn(page, 'Table').click();
   await expect(line(page)).toHaveText('Suggested bet $10'); // its own ramp
@@ -235,6 +245,8 @@ test('a new strategy, saved and picked, is what Coach plays; it survives a reloa
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My e2e strategy');
   await expect(page.getByLabel('Unit', { exact: true })).toHaveValue('10');
   await strategyRadio(page, 'My e2e strategy').click(); // the stub's settings are the ones it started with
+  await save(page);
+  await expect.poll(() => api.saves.length).toBe(2);
   await btn(page, 'Delete').click();
   await page.getByRole('dialog', { name: 'Delete strategy?' }).getByRole('button', { name: 'Delete strategy' }).click();
   await expect(page.getByText('None of your own yet')).toBeVisible();
@@ -257,7 +269,7 @@ test('Post Round Tips grades against a saved strategy of the player\'s own (#3, 
   await expect(line(page)).toContainText(/ · 0% correct moves$/);
 });
 
-test('a slow save reads Saving... and the editor\'s buttons still fit 320 px (#238)', async ({ page }) => {
+test('a slow save holds the bar and the editor\'s buttons, which still fit 320 px (#238, #256)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   const mine = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'My e2e strategy', chart: 'H'.repeat(340), deviations: false, betRamp: null };
   const api = await stubApi(page, { strategies: [mine] });
@@ -271,25 +283,27 @@ test('a slow save reads Saving... and the editor\'s buttons still fit 320 px (#2
   await openStrategy(page);
   await btn(page, 'Edit My e2e strategy').click();
   await page.getByLabel('Name', { exact: true }).fill('Renamed');
-  await btn(page, 'Save').click();
+  await save(page);
 
-  await expect(btn(page, 'Saving...')).toHaveAttribute('aria-disabled', 'true');
+  await expect(btn(page, 'Save changes')).toHaveAttribute('aria-disabled', 'true');
+  await expect(bar(page)).toContainText('1 unsaved change');
   await expect(btn(page, 'Delete')).toHaveAttribute('aria-disabled', 'true');
   await expect(btn(page, 'Edit My e2e strategy')).toHaveAttribute('aria-disabled', 'true');
+  await btn(page, 'Save changes').click({ force: true }); // held: a second press sends nothing
   // Save was just pressed and a .btn grows back from scale(.97): measured mid-way, webkit once read 43.86 px of 44.
   await page.locator('.ed-act').evaluate((row) => Promise.allSettled(row.getAnimations({ subtree: true }).map((a) => a.finished)));
-  const keys = await page.locator('.ed-act button').evaluateAll((list) => list.map((el) => {
+  const keys = await page.locator('.ed-act button, .dirty button').evaluateAll((list) => list.map((el) => {
     const { left, right, height } = el.getBoundingClientRect();
     return { name: el.textContent, height, out: Math.max(el.scrollWidth - el.clientWidth, -left, right - document.documentElement.clientWidth) };
   }));
-  expect(keys.map((k) => k.name)).toEqual(['Saving...', 'Duplicate', 'Delete', 'Close']);
+  expect(keys.map((k) => k.name)).toEqual(['Duplicate', 'Delete', 'Close', 'Discard', 'Save changes']);
   expect(keys.filter((k) => k.out > 0 || k.height < 44)).toEqual([]);
   const over = await page.locator('.ed-act').evaluate((row) => Math.max(...[row, row.closest('.stats'), document.documentElement].map((el) => el.scrollWidth - el.clientWidth)));
   expect(over).toBe(0);
 
   answer();
-  await expect(page.locator('.ed-note')).toHaveText('Saved');
-  await expect(btn(page, 'Save')).toBeVisible();
+  await expect(note(page)).toHaveText('Saved');
+  await expect(bar(page)).toHaveCount(0);
   expect(api.strategyPuts).toHaveLength(1);
 });
 
@@ -323,7 +337,7 @@ test('an edit survives a session that expires on Save: signing in again as the s
   await openStrategy(page);
   await btn(page, 'Edit My e2e strategy').click();
   await page.getByLabel('Name', { exact: true }).fill('Renamed while expired');
-  await btn(page, 'Save').click();
+  await save(page);
   await expect(page.getByText('Please log in to see your stats.')).toBeVisible(); // the 401 signed the player out
   expect(await page.evaluate(() => sessionStorage.getItem('bj.token'))).toBeNull();
   expect(api.strategyPuts).toEqual([]);
@@ -336,11 +350,11 @@ test('an edit survives a session that expires on Save: signing in again as the s
   await openStrategy(page);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Renamed while expired');
   await expect(page.getByRole('button', { name: /^Strategy/ })).toContainText('unsaved changes');
-  await expect(btn(page, 'Save')).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(btn(page, 'Save changes')).not.toHaveAttribute('aria-disabled', 'true');
 
   await page.unroute('http://api.e2e.test/api/player/me/strategies/*', expired); // the new session saves it
-  await btn(page, 'Save').click();
-  await expect(page.locator('.ed-note')).toHaveText('Saved');
+  await save(page);
+  await expect(note(page)).toHaveText('Saved');
   expect(api.strategyPuts).toHaveLength(1);
   expect(api.strategyPuts[0]).toMatchObject({ id: mine.id, body: { name: 'Renamed while expired' } });
   await expect(page.getByRole('button', { name: /^Strategy/ })).not.toContainText('unsaved changes');
@@ -369,6 +383,7 @@ test('Suggested move: dimmed but focusable without Coach; "Tip bar only", saved,
     expect(box.right).toBeLessThanOrEqual(page.viewportSize().width);
   }
   await expectNoSeriousA11y(page, '/stats, Suggested move picked');
+  await save(page);
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ strategyHelp: 'coach', moveHint: 'tipbar' });
   await btn(page, 'Table').click();
   await deal(page);
@@ -684,6 +699,7 @@ test('Bet suggestions off on /stats: saved, still off after a reload, and Coach 
   const toggle = page.getByRole('switch', { name: /^Bet suggestions/ });
   await expect(toggle).toBeChecked();
   await toggle.press('Space');
+  await save(page);
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ suggestBets: false });
   // from here the stubbed API answers with what was saved, as the real one does
   await page.route('**/player/me/settings', (route) => (route.request().method() === 'GET'
@@ -711,3 +727,203 @@ for (const width of [320, 375]) {
     expect(await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector('.stats')].map((el) => el.scrollWidth - el.clientWidth)))).toBeLessThanOrEqual(0);
   });
 }
+
+// ---- #256 C16: the button that opened an editor closes it. C18: /stats > Strategy saves from one bar and asks before it is left. ----
+const ALPHA = { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'Alpha', chart: 'S'.repeat(340), deviations: false, betRamp: null };
+const LADDER = { id: '0f8fad5b-d9cb-469f-a165-70867728951e', name: 'Ladder', unit: 10, maxBet: 100, steps: '1,2', onWin: 'next', onLoss: 'first', atEnd: 'first' };
+const discardAsk = (page) => page.getByRole('dialog', { name: 'Discard your changes?' });
+const sectionHead = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
+const showOdds = (page) => page.getByRole('switch', { name: /^Show odds/ });
+const flipOdds = (page) => page.locator('label.sw', { hasText: 'Show odds' }).click(); // the checkbox sits under its track: tap the row
+const fromMenu = async (page, name) => {
+  await btn(page, 'Menu').click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name, exact: true }).click();
+};
+async function analytics(page, stub = {}) {
+  const api = await stubApi(page, { strategies: [ALPHA], bettingStrategies: [LADDER], ...stub });
+  await login(page);
+  await openStrategy(page);
+  return api;
+}
+
+for (const { create, group, item } of [
+  { create: 'New strategy', group: 'Strategy editor', item: 'Alpha' },
+  { create: 'New betting strategy', group: 'Betting strategy editor', item: 'Ladder' },
+]) test(`${create} and Edit close what they opened, asking first once it is changed; leaving closes a clean one (#256)`, async ({ page }) => {
+  const api = await analytics(page);
+  const editor = page.getByRole('group', { name: group });
+  for (const name of [create, `Edit ${item}`]) {
+    const opener = btn(page, name);
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+    await opener.click();
+    await expect(editor).toBeVisible();
+    await expect(opener).toHaveAttribute('aria-expanded', 'true');
+    await opener.click();
+    await expect(editor).toHaveCount(0);
+    await expect(opener).toHaveAttribute('aria-expanded', 'false');
+    await expect(opener).toBeFocused();
+    await expect(bar(page)).toHaveCount(0);
+
+    await opener.click();
+    await editor.getByLabel('Name', { exact: true }).fill('Changed');
+    await opener.click();
+    await discardAsk(page).getByRole('button', { name: 'Keep editing' }).click();
+    await expect(editor.getByLabel('Name', { exact: true })).toHaveValue('Changed');
+    await opener.click();
+    await discardAsk(page).getByRole('button', { name: 'Discard' }).click();
+    await expect(editor).toHaveCount(0);
+  }
+
+  await btn(page, `Edit ${item}`).click();
+  await sectionHead(page, 'Strategy').click(); // closed
+  await sectionHead(page, 'Strategy').click();
+  await expect(sectionHead(page, 'Strategy')).toHaveAttribute('aria-expanded', 'true');
+  await expect(editor).toHaveCount(0);
+  await btn(page, `Edit ${item}`).click();
+  await sectionHead(page, 'Overview').click();
+  await sectionHead(page, 'Strategy').click();
+  await expect(editor).toHaveCount(0);
+  await btn(page, `Edit ${item}`).click();
+  await btn(page, 'Table').click(); // nothing changed: no question
+  await expect(page).toHaveURL(/\/game$/);
+  await openStrategy(page);
+  await expect(btn(page, `Edit ${item}`)).toHaveAttribute('aria-expanded', 'false');
+  expect([api.strategyPuts, api.bettingPuts, api.saves]).toEqual([[], [], []]);
+});
+
+test('a choice and an edited strategy wait in the bar through a filter change and a closed section; one press saves both (#256)', async ({ page }) => {
+  const api = await analytics(page);
+  await flipOdds(page);
+  await btn(page, 'Edit Alpha').click();
+  await page.getByLabel('Name', { exact: true }).fill('Alpha two');
+  await expect(bar(page)).toContainText('2 unsaved changes');
+  await page.getByLabel('Range').selectOption('30');
+  await sectionHead(page, 'Strategy').click(); // closed: the bar and the dot stay
+  await expect(sectionHead(page, 'Strategy')).toContainText('unsaved changes');
+  await expect(bar(page)).toContainText('2 unsaved changes');
+  expect([api.saves, api.strategyPuts]).toEqual([[], []]);
+  for (const name of ['Discard', 'Save changes']) {
+    const box = await bar(page).getByRole('button', { name }).boundingBox();
+    expect(box.height).toBeGreaterThanOrEqual(44);
+    expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize().width);
+  }
+  await expectNoSeriousA11y(page, '/stats, the save bar with the section closed');
+  await save(page);
+  await expect(note(page)).toHaveText('Saved');
+  await expect(bar(page)).toHaveCount(0);
+  await expect.poll(() => api.saves.at(-1)).toMatchObject({ showOdds: true });
+  expect(api.strategyPuts.map((p) => p.body.name)).toEqual(['Alpha two']);
+});
+
+test('a choice the server refuses is named and kept while the strategy saves; never "Saved", and the next press sends it (#256)', async ({ page }) => {
+  const api = await analytics(page);
+  let refuse = true;
+  await page.route('**/player/me/settings', (route) => (refuse && route.request().method() === 'PUT'
+    ? route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, json: { message: 'Boom' } })
+    : route.fallback()));
+  await flipOdds(page);
+  await btn(page, 'Edit Alpha').click();
+  await page.getByLabel('Name', { exact: true }).fill('Alpha two');
+  await save(page);
+  await expect(note(page)).toHaveText("Couldn't save your strategy settings to your account. They apply here until you reload.");
+  await expect(bar(page)).toContainText('1 unsaved change');
+  expect(api.strategyPuts).toHaveLength(1);
+  expect(api.saves).toEqual([]);
+  refuse = false;
+  await save(page);
+  await expect(note(page)).toHaveText('Saved');
+  await expect(bar(page)).toHaveCount(0);
+  expect(api.saves).toHaveLength(1);
+  expect(api.strategyPuts).toHaveLength(1); // the part already saved is not sent again
+});
+
+for (const [link, leave, arrives] of [
+  ['the Table button', (page) => btn(page, 'Table').click(), (page) => expect(page).toHaveURL(/\/game$/)],
+  ['the Settings button', (page) => btn(page, 'Settings').click(), (page) => expect(page).toHaveURL(/\/settings$/)],
+  ['the menu\'s Settings', (page) => fromMenu(page, 'Settings'), (page) => expect(page).toHaveURL(/\/settings$/)],
+  ['the menu\'s Home', (page) => fromMenu(page, 'Home'), (page) => expect(page).toHaveURL(/\/$/)],
+  ['the menu\'s Log out', (page) => fromMenu(page, 'Log out'), (page) => expect(page.getByRole('dialog', { name: 'Log out?' })).toBeVisible()],
+  ['the rules sheet\'s Change rules', async (page) => {
+    await fromMenu(page, 'Table rules');
+    await page.getByRole('dialog').getByRole('link', { name: 'Change rules' }).click();
+  }, (page) => expect(page).toHaveURL(/\/settings#rules$/)],
+]) test(`leaving by ${link} with unsaved changes asks first (#256)`, async ({ page }) => {
+  const api = await analytics(page);
+  await flipOdds(page);
+  await btn(page, 'Edit Alpha').click();
+  await page.getByLabel('Name', { exact: true }).fill('Not kept');
+  await leave(page);
+  await expect(discardAsk(page)).toBeVisible();
+  await expect(page).toHaveURL(/\/stats/);
+  await discardAsk(page).getByRole('button', { name: 'Keep editing' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Not kept');
+  await expect(showOdds(page)).toBeChecked();
+  await leave(page);
+  await discardAsk(page).getByRole('button', { name: 'Discard and leave' }).click();
+  await arrives(page);
+  expect([api.saves, api.strategyPuts]).toEqual([[], []]);
+});
+
+test('the browser warns before a reload only while a change waits, and Back keeps an edited strategy (#256)', async ({ page }) => {
+  await analytics(page);
+  const warns = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; });
+  expect(await warns()).toBe(false);
+  await flipOdds(page);
+  expect(await warns()).toBe(true);
+  await btn(page, 'Discard').click();
+  expect(await warns()).toBe(false);
+  await btn(page, 'Edit Alpha').click();
+  await page.getByLabel('Name', { exact: true }).fill('Kept over Back');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/game$/);
+  expect(await warns()).toBe(true);
+  await openStrategy(page);
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Kept over Back');
+  await expect(bar(page)).toContainText('1 unsaved change');
+});
+
+// The bar lies over the foot of the page: on the two smallest screens nothing may stay under it, and the chart's tools sit above it.
+for (const [width, heightPx] of [[320, 568], [568, 320]]) test(`with the save bar up at ${width}x${heightPx}: no sideways scroll, the chart tools above the bar, the last button clear of it (#256)`, async ({ page }) => {
+  await page.setViewportSize({ width, height: heightPx });
+  await analytics(page);
+  await flipOdds(page);
+  await btn(page, 'Edit Alpha').click();
+  await page.getByLabel('Name', { exact: true }).fill('Renamed');
+  await expect(bar(page)).toBeVisible();
+  const box = await bar(page).boundingBox();
+  expect(box.x).toBeGreaterThanOrEqual(0);
+  expect(box.x + box.width).toBeLessThanOrEqual(width);
+  expect(box.y + box.height).toBeLessThanOrEqual(heightPx);
+  for (const name of ['Discard', 'Save changes']) expect((await bar(page).getByRole('button', { name }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector('.stats')].map((el) => el.scrollWidth - el.clientWidth)))).toBeLessThanOrEqual(0);
+
+  const clear = async (locator, what) => { // its bottom at or above the bar's top
+    const [a, b] = [await locator.boundingBox(), await bar(page).boundingBox()];
+    expect(a.y + a.height, what).toBeLessThanOrEqual(b.y + 0.5);
+  };
+  await page.locator('[data-cell="h12v2"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  await clear(page.locator('.ed-tools'), 'the chart tools');
+  await page.locator('[data-cell="h20v2"]').focus();
+  await clear(page.locator('[data-cell="h20v2"]'), 'a focused cell');
+  await page.locator('.stats').evaluate((el) => { el.scrollTop = el.scrollHeight; });
+  await clear(sectionHead(page, 'Simulator'), 'the last section header, scrolled to the end');
+});
+
+// The head's message grows to three lines on the narrowest phone; the chart's sticky column headings must stay below it.
+test('at 320 px a long save error in the head does not cover the chart\'s column headings (#256)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await analytics(page);
+  await page.route('**/player/me/**', (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, json: { message: 'Boom' } })
+    : route.fallback()));
+  await flipOdds(page);
+  await btn(page, 'New strategy').click();
+  await save(page);
+  await expect(note(page)).toHaveText("Your strategy isn't saved yet. Couldn't save your strategy settings to your account. They apply here until you reload.");
+  await page.locator('[data-cell="h16v2"]').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const headings = page.locator('.ed .chart .cr').first();
+  await expect.poll(async () => {
+    const [row, head] = [await headings.boundingBox(), await page.locator('.s-head').boundingBox()];
+    return Math.round(head.y + head.height - row.y); // px of the headings under the head
+  }, 'the column headings are under the page head').toBeLessThanOrEqual(0);
+});

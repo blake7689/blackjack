@@ -636,6 +636,10 @@ describe("Strategy", () => {
     expect(radio("Basic + deviations").getAttribute("aria-checked")).toBe("false");
     fireEvent.click(radio("Basic + deviations"));
     await flush();
+    expect(radio("Basic + deviations").getAttribute("aria-checked")).toBe("true");
+    expect(result.gameActions.changeSettings).not.toHaveBeenCalled(); // a draft until the bar saves it (#256)
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await flush();
     expect(result.gameActions.changeSettings.mock.calls).toEqual([[{ strategyId: "basic-dev" }]]);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(requests).toHaveLength(2); // no refetch: the history was graded when it was played
@@ -645,11 +649,12 @@ describe("Strategy", () => {
     const changeSettings = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue();
     await show({ actions: { changeSettings } });
     fireEvent.click(radio("Basic + deviations"));
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await flush();
-    expect(screen.getByRole("alert").textContent).toBe("Couldn't save to your account. The strategy applies here until you reload.");
+    expect(document.querySelector(".s-note.error").textContent).toBe("Couldn't save your strategy settings to your account. They apply here until you reload.");
     fireEvent.click(radio("Basic strategy"));
     await flush();
-    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.querySelector(".s-note")).toBeNull();
   });
 
   it("keeps the picker when the history fails", async () => {

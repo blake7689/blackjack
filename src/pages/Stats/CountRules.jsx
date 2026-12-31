@@ -8,13 +8,14 @@ const MOVES = { hit: "Hit", stand: "Stand", double: "Double", split: "Split", su
 
 const when = ({ index, below }) => (below ? `under ${signedCount(index)}` : `at ${signedCount(index)} or more`);
 const words = (rule) => `${when(rule)}, ${MOVES[rule.action].toLowerCase()}`;
+const storedText = (rule) => rule.stored ?? ruleText(rule); // the figure on show is not the stored one where the dealer hits soft 17
 
 // One cell's count rules (#252), or the insurance rule: listed, added, changed and removed. `countRules` as the strategy holds it (null = the
 // standard list); `onChange(text)` gets the whole list. `code` is the cell's letter in `chart`.
 export default function CountRules({ cell, chart, code, countRules, settings, onChange }) {
   const insurance = cell === INSURANCE.cell;
   const moves = insurance ? ["insurance"] : ["hit", "stand", "double", ...(cell[0] === "p" ? ["split"] : []), "surrender"];
-  const [form, setForm] = useState(null); // { old: the changed rule's text or null, index, below, action, error }
+  const [form, setForm] = useState(null); // { old: the changed rule's stored text or null, was: as shown, index, below, action, error }
   const [said, setSaid] = useState("");
   const ref = useRef(null);
   const toFocus = useRef(null); // a selector, once the next render has it
@@ -24,7 +25,7 @@ export default function CountRules({ cell, chart, code, countRules, settings, on
     toFocus.current = null;
   });
 
-  const { own, standard } = rulesFor(countRules);
+  const { own, standard } = rulesFor(countRules, settings);
   const rules = [...own, ...surrendersFirst(standard)].filter((r) => r.cell === cell); // the order they are tried in
   // a pair that is not split also follows its hard total's
   const total = cell[0] === "p" && cell[1] !== "A" ? cell.replace(/^p(\d+)/, (_, n) => `h${n * 2}`) : null;
@@ -36,7 +37,7 @@ export default function CountRules({ cell, chart, code, countRules, settings, on
     toFocus.current = "select";
     setSaid("");
     setForm(rule
-      ? { old: ruleText(rule), index: rule.index, below: !!rule.below, action: moves.includes(rule.action) ? rule.action : moves[0], error: "" }
+      ? { old: storedText(rule), was: ruleText(rule), index: rule.index, below: !!rule.below, action: moves.includes(rule.action) ? rule.action : moves[0], error: "" }
       : { old: null, index: 3, below: false, action: moves[0], error: "" });
   };
   const opener = (old) => (old === null ? "[data-add]" : `[data-change="${old}"]`);
@@ -46,15 +47,15 @@ export default function CountRules({ cell, chart, code, countRules, settings, on
   };
   const save = () => {
     const next = ruleText({ cell, index: form.index, below: form.below, action: form.action });
-    if (next === form.old) return close(opener(form.old)); // nothing changed: the standard list is not written out
-    const error = ruleProblem(countRules, form.old, next);
+    if (next === form.was) return close(opener(form.old)); // nothing changed: the standard list is not written out
+    const error = ruleProblem(countRules, form.old, next, settings);
     if (error) return setForm({ ...form, error });
     onChange(changeRules(countRules, form.old, next));
     setSaid(`Rule saved: ${words(form)}`);
     close(opener(next));
   };
   const remove = (rule) => {
-    onChange(changeRules(countRules, ruleText(rule), null));
+    onChange(changeRules(countRules, storedText(rule), null));
     setSaid(`Rule removed: ${words(rule)}`);
     close("[data-add]");
   };
@@ -72,7 +73,7 @@ export default function CountRules({ cell, chart, code, countRules, settings, on
       {rules.length > 0 && (
         <ul>
           {rules.map((rule, i) => {
-            const text = ruleText(rule);
+            const text = storedText(rule);
             const why = unusedRule(rule, cell, settings, chart) ?? (isCovered(rules, i, cell, settings, chart) ? "a rule above already covers it" : null);
             const after = rule.action !== "surrender" && standard.includes(rule) ? afterSurrender(cell, code, settings, countRules, chart) : "";
             return (

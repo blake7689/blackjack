@@ -1,4 +1,4 @@
-import { test, expect, stubApi, openTable } from './fixtures';
+import { test, expect, stubApi, openTable, placeBet, VEGAS } from './fixtures';
 
 // Hidden credits top-up (#90). The real code is never written here: every test types this arbitrary stand-in.
 const CODE = 'dummy-code-123';
@@ -138,4 +138,87 @@ test('the code dialog is styled like the other dialogs: surface, radius 22, Canc
   expect(colours.bg).toBe(colours.surf);
   expect(colours.btn).toBe(colours.accent);
   expect(colours.font).toContain(colours.display.split(',')[0].replace(/["']/g, '')); // the title is in the display face
+});
+
+// #256: on one line (900 px up, or 520 px high and less) only the digits and the label took clicks, not the gap between them or the rest of the bar.
+const ONE_LINE = [[1366, 768], [568, 320]];
+
+for (const [width, height] of ONE_LINE) {
+  test(`at ${width}x${height} seven clicks in the label-to-number gap and near the bar's edges open the prompt (#256)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await stubApi(page, { startCredits: 40 });
+    await openTable(page);
+    const bar = await page.locator('.top-in').boundingBox();
+    const label = await page.getByText('Balance', { exact: true }).boundingBox();
+    const number = await shown(page).boundingBox();
+    const gap = (label.x + label.width + number.x) / 2;
+    expect(number.x - (label.x + label.width)).toBeGreaterThan(4); // there is a gap to click
+    const points = {
+      gap: [gap, label.y + label.height / 2],
+      'above the label': [label.x + label.width / 2, bar.y + 2],
+      'below the label': [label.x + label.width / 2, bar.y + bar.height - 2],
+      'gap, top': [gap, bar.y + 2],
+      'gap, bottom': [gap, bar.y + bar.height - 2],
+      'above the number': [number.x + number.width / 2, bar.y + 2],
+      'below the number': [number.x + number.width / 2, bar.y + bar.height - 2],
+    };
+    for (const [name, [x, y]] of Object.entries(points)) {
+      for (let i = 0; i < 7; i++) await page.mouse.click(x, y);
+      await expect(page.getByRole('dialog', { name: 'Enter code' }), name).toBeVisible();
+      await page.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  });
+
+  // The widest balance pushes the label furthest towards the menu; the hit area must take nothing from the bar's other targets.
+  test(`at ${width}x${height} the menu, count and Settings keep their own clicks beside the balance's hit area (#256)`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await stubApi(page, { startCredits: 1234567.5, settings: { ...VEGAS, playTimeout: 250, showCardCount: true } });
+    await openTable(page);
+    const menu = page.getByRole('button', { name: 'Menu', exact: true });
+    const count = page.getByRole('group', { name: 'Card count' });
+    const settings = page.getByRole('button', { name: 'Settings', exact: true });
+    for (const target of [menu, count, settings]) {
+      await expect(target).toBeVisible();
+      const taken = await target.evaluate((el) => {
+        const { left, right, top, bottom } = el.getBoundingClientRect();
+        const points = [[left + 1, top + 1], [right - 1, top + 1], [(left + right) / 2, (top + bottom) / 2], [left + 1, bottom - 1], [right - 1, bottom - 1]];
+        // the buttons' corners are rounded, so a corner may hit the bar behind them: only the balance must never get it
+        return points.filter(([x, y]) => document.elementFromPoint(x, y)?.closest('.bal')).length + (el.contains(document.elementFromPoint(...points[2])) ? 0 : 1);
+      });
+      expect(taken).toBe(0);
+    }
+    await menu.click();
+    await expect(page.locator('.menu')).toBeVisible();
+    await menu.click();
+    await expect(page.locator('.menu')).toBeHidden();
+    await settings.click();
+    await expect(page).toHaveURL(/\/settings$/);
+  });
+}
+
+test('seven taps with a bet in the circle open the prompt, and the chips are still there after the top-up (#256)', async ({ page }) => {
+  const api = await stubApi(page, { startCredits: 40, topUps: [{ status: 200, credits: 10040 }] });
+  await openTable(page);
+  await placeBet(page);
+  await expect(shown(page)).toHaveText('$30');
+  await tapBalance(page);
+  const dialog = page.getByRole('dialog', { name: 'Enter code' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByLabel('Code').fill(CODE);
+  await dialog.getByRole('button', { name: 'Submit' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(shown(page)).toHaveText('$10,030'); // the server's 10040, less the $10 still in the circle
+  await expect(page.getByRole('button', { name: 'Deal', exact: true })).toBeEnabled();
+  expect(api.topups).toHaveLength(1);
+  expect(api.bets).toEqual([]); // nothing was dealt
+});
+
+test('seven taps open nothing when the shown balance and the bet in the circle come to $100 (#256)', async ({ page }) => {
+  await stubApi(page, { startCredits: 100 });
+  await openTable(page);
+  await placeBet(page);
+  await expect(shown(page)).toHaveText('$90');
+  await tapBalance(page, 14);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

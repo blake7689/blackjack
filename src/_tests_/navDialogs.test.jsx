@@ -120,16 +120,16 @@ describe("Log out?", () => {
     expect(danger.className).toContain("danger-o");
   });
 
-  it("warns that a payout still being sent can be lost, in place of saying the balance stays", () => {
+  it("says a payout still being sent goes out at the next sign-in, in place of saying the balance stays", () => {
     renderUI(<NavButtons />, { path: "/game", player: { hasUnpaidPayout: () => true } });
     fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
     const dialog = screen.getByRole("dialog", { name: "Log out?" });
-    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("A payout is still being sent. Logging out now can lose it.");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("A payout is still being sent. It will be sent when you sign in again, if you don't reload or close this page first.");
   });
 
   it.each([
     [GamePhases.PRE_DEAL, ""],
-    [GamePhases.RESULTS, " This hand ends and any bets on it are lost."], // the payout can't be sent once signed out
+    [GamePhases.RESULTS, ""], // decided: Log out sends the payout, or keeps it for the next sign-in (#256)
     [GamePhases.POST_ROUND, ""],
   ])("in %s names the stake only while a hand is unsettled", (phase, words) => {
     renderUI(<NavButtons />, { path: "/game", game: { phase } });

@@ -10,6 +10,7 @@ import { simulate } from "../sim/simulate";
 import { RULE_PRESETS } from "../rulePresets";
 import { suggestedBet } from "../strategy/advice";
 import { basicChart } from "../strategy/charts";
+import { STANDARD_RULES } from "../strategy/deviations";
 import { minimumBet, playRun, SERIES_POINTS } from "../sim/driver";
 import { cleanParams, MAX_BANKROLL, MAX_BET, SIM_ROUNDS } from "../sim/params";
 import { figures, fit, readSummary, runSimulation, SUMMARY_LIMIT } from "../sim/summary";
@@ -252,17 +253,26 @@ describe("the driver's rules", () => {
   });
 
   // Figures taken from the driver before #238 (1bbd3d7^): the session as played must not have moved.
+  // Then no standard figure against an ace, nor 12 v 6, was played where the dealer hits soft 17: the capped run leaves them out.
+  const asThen = STANDARD_RULES.split(",").filter((rule) => !/vA|h12v6/.test(rule)).join(",");
   it.each([
     ["broke, flat bet", { bankroll: 100 },
       { rounds: 42, dealt: 42, hands: 42, net: -100, staked: 420, wins: 14, losses: 23, pushes: 5, blackjacks: 0, drawdown: 100, brokeAt: 42 }, [11, -100]],
     ["broke, three spots and a ramp that sits out", { spots: 3, bankroll: 600, seed: 11, rules: { ...RULE_PRESETS.Europe, deckCount: 1 }, strategy: ramped("10:0,1,2,4,8") },
       { rounds: 18, dealt: 96, hands: 56, net: -599.99, staked: 2184.99, wins: 15, losses: 36, pushes: 5, blackjacks: 3, drawdown: 699.99, brokeAt: 96 }, [24, -600]],
-    ["capped but never broke", { bankroll: 600, seed: 2, rules: oneDeck, strategy: ramped("5:1,2,4,8,40") },
+    ["capped but never broke", { bankroll: 600, seed: 2, rules: oneDeck, strategy: { ...ramped("5:1,2,4,8,40"), countRules: asThen } },
       { rounds: 800, dealt: 800, hands: 820, net: -497.5, staked: 13372.5, wins: 366, losses: 395, pushes: 59, blackjacks: 40, drawdown: 2240, brokeAt: null }, [200, -497]],
   ])("keeps the session as it was: %s", (_, patch, figuresThen, [points, last]) => {
     const tally = playRun(params(patch));
     expect(tally).toMatchObject(figuresThen);
     expect([tally.series.length, tally.series.at(-1)]).toEqual([points, last]);
+  });
+
+  // the four rules left out of the capped run above are played today: the same run with the whole list is another session
+  it("plays the H17 figures where the dealer hits soft 17", () => {
+    const run = (countRules) => playRun(params({ bankroll: 600, seed: 2, rules: oneDeck, strategy: { ...ramped("5:1,2,4,8,40"), ...countRules } }));
+    expect(oneDeck.dealerHitsSoft17).toBe(true);
+    expect(run().net).not.toBe(run({ countRules: asThen }).net);
   });
 
   it("covers the whole length in the summary's EV, SD, differences and comparison, and in the progress", () => {

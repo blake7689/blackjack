@@ -71,12 +71,14 @@ describe("countRulesAt (#252): the count marks of a chart cell", () => {
     expect(countRulesAt("h16v10", "H", false, rules())).toEqual([]);
   });
 
-  it("follows the soft 17 rule: the indexes against an ace and 12 v 6 are for a dealer who stands", () => {
+  it("follows the soft 17 rule: the figures against an ace and 12 v 6 differ when the dealer hits it", () => {
     expect(marks("h11vA", "H", rules())).toEqual(["+1 at count +1 or more, double"]);
     expect(marks("h12v6", "S", rules())).toEqual(["<-1 under count -1, hit"]);
-    for (const [cell, code] of [["h11vA", "H"], ["h12v6", "S"], ["h15vA", "H"], ["h10vA", "H"]]) {
-      expect(marks(cell, code, rules({ dealerHitsSoft17: true })), cell).toEqual([]);
-    }
+    const h17 = rules({ dealerHitsSoft17: true });
+    expect(marks("h11vA", "D", h17)).toEqual(["<-1 under count -1, hit"]);
+    expect(marks("h12v6", "S", h17)).toEqual(["<-3 under count -3, hit"]);
+    expect(marks("h10vA", "H", h17)).toEqual(["+3 at count +3 or more, double"]);
+    expect(marks("h15vA", "R", h17)).toEqual(["<-1 under count -1, hit"]);
   });
 
   it("follows the surrender rule", () => {

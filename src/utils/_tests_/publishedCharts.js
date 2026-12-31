@@ -5,8 +5,10 @@
 //   bj_euro.gif (/games/blackjack/strategy/european/: 6 decks, S17, double 9-11, DAS, no hole card, all bets lost)
 // Cross-checked against the calculator, https://wizardofodds.com/games/blackjack/strategy/calculator/
 // Early surrender (Singapore): https://wizardofodds.com/games/blackjack/surrender/
-// NOT covered by a second source: Europe at 1 and 2 decks against a ten or an ace (there is no chart image; those cells are the
-// calculator's no-hole-card columns only).
+// Europe at 1 and 2 decks against a ten or an ace has no chart image: those cells are the calculator's no-hole-card columns, and a second
+// source agrees, Ken Smith's BlackjackInfo engine ("No peek", S17, DAS; numdecks=1 and numdecks=2):
+// https://www.blackjackinfo.com/blackjack-basic-strategy-engine/?numdecks=1&soft17=s17&dbl=9-11&das=yes&surr=ns&peek=no
+// (its label reads "double any 2"; it doubles nothing against a ten or an ace, so that changes no cell).
 // Chart letters: H hit, S stand, D double else hit, d double else stand, P split, p split if double after split else hit,
 // y same else double, z same else stand, R surrender else hit, r surrender else stand, q surrender else split,
 // Q surrender only without double after split, else split.

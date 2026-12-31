@@ -142,7 +142,7 @@ jobs:
     needs: build_and_deploy_job
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     # One run at a time: two pushes to main would race on the test account's balance.
     concurrency:
       group: live-smoke
@@ -158,7 +158,7 @@ jobs:
       - run: npm ci
       # Chromium shell only, no browser cache (same as the e2e job in ci.yml).
       - run: bash scripts/install-playwright-browser.sh
-        timeout-minutes: 4
+        timeout-minutes: 6
       # SWA swaps the new build in after the deploy job ends, so the smoke test could run against the old one (#190).
       # The build is deterministic (same hash as the live site), so building here tells us which entry script to wait for.
       - name: Build, to learn the hash the deploy serves

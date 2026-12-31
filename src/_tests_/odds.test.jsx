@@ -2,6 +2,7 @@
 // figures come from the round's stored answers (utils/_tests_/askOdds.js: the worker's own code); GameProvider's asking is in oddsAnswers.test.jsx.
 // /stats still asks the worker itself: a fake that records the job and answers when a test says so.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { useState } from "react";
 import { screen, fireEvent, act, render, waitFor } from "@testing-library/react";
 import GameBoard from "../components/GameBoard/GameBoard";
 import Dock from "../components/Dock/Dock";
@@ -242,20 +243,24 @@ describe("the tip line's figures", () => {
 
 describe("/stats > Strategy: Show odds", () => {
   const noRounds = () => Promise.resolve(null);
-  const open = (phase = GamePhases.PRE_DEAL) => renderUI(<Strategy scope={noRounds} preset="" />, { game: { phase } });
+  // The page holds the pick until its save bar (#256): `onPick` is what the section hands up.
+  function Page({ onPick }) {
+    const [edits, setEdits] = useState({});
+    return <Strategy scope={noRounds} preset="" edits={edits} onPick={(patch) => { onPick(patch); setEdits((e) => ({ ...e, ...patch })); }} />;
+  }
 
-  it("is off by default, saves only that key at once, even mid-round", () => {
-    const view = open(GamePhases.PLAYER_TURN);
+  it("is off by default, hands up only that key, even mid-round, and saves nothing itself", () => {
+    const onPick = vi.fn();
+    const view = renderUI(<Page onPick={onPick} />, { game: { phase: GamePhases.PLAYER_TURN } });
     const toggle = screen.getByRole("switch", { name: /^Show odds/ });
     expect(toggle.checked).toBe(false);
     // the "i" text, then the line that says what the chosen state does (#252)
     const described = () => toggle.getAttribute("aria-describedby").split(" ").map((id) => document.getElementById(id).textContent);
     expect(described()).toEqual(["Each move's chance of winning", "No figures on the moves."]);
     fireEvent.click(toggle);
-    expect(view.gameActions.changeSettings).toHaveBeenCalledWith({ showOdds: true });
+    expect(onPick.mock.calls).toEqual([[{ showOdds: true }]]);
+    expect(view.gameActions.changeSettings).not.toHaveBeenCalled();
     expect(screen.queryByRole("dialog")).toBeNull();
-    Object.assign(view.gameState, { settings: { ...view.gameState.settings, showOdds: true } });
-    view.rerender(<Strategy scope={noRounds} preset="" />);
     expect(described()).toEqual(["Each move's chance of winning", "Each move shows your chance of winning. A push (tie) is not a win. Split is per hand."]);
     expect(document.getElementById("nt-showOdds").className).toBe("note");
   });

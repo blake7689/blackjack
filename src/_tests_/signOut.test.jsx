@@ -36,13 +36,17 @@ async function fakeFetch(url, { method, headers, body }) {
       return reply(200, {});
     case "PUT /player/me": // the session was revoked
       return reply(401, { message: "Unauthorized" });
+    case "PUT /player/me/settings": // as the API: no token, no save
+      return name ? reply(204, null) : reply(401, { message: "Unauthorized" });
     case "PUT /player/me/password":
-    case "PUT /player/me/settings":
     case "DELETE /player/me":
       return reply(204, null);
     case "POST /ledger/bet":
       server.ledger.push(sent);
       server.balances[name] -= sent.amount;
+      return reply(200, { credits: server.balances[name] });
+    case "POST /ledger/settle":
+      server.balances[name] += sent.payout;
       return reply(200, { credits: server.balances[name] });
     default:
       throw new Error(`no fake for ${method} ${path}`);
@@ -195,13 +199,16 @@ describe("a refused payout and sign-out (#196)", () => {
   });
 });
 
-// #238 S3: the reducer settles the decided round, but the player is gone before the event is applied: nothing goes out, least of all to the next account.
+// #256 D2 (reverses #238 S3, where nothing went out): the decided round's payout goes with the player who won it, never with the next account.
 describe("Log out while the results show", () => {
   afterEach(() => { shoes.next = null; });
 
-  it("sends no payout (the dialog says the bets are lost), and the next account's balance and table are clean", async () => {
-    const calls = [];
-    vi.stubGlobal("fetch", (url, init) => { calls.push(url); return fakeFetch(url, init); });
+  it("sends the payout once with that player's token, and the next account's balance and table are clean", async () => {
+    const settles = [];
+    vi.stubGlobal("fetch", (url, init) => {
+      if (url.endsWith("/ledger/settle")) settles.push([init.headers.Authorization, JSON.parse(init.body).payout]);
+      return fakeFetch(url, init);
+    });
     shoes.next = stackedShoe(["10", "10", "9", "6", "K"]);
     const ctx = await setup();
     act(() => ctx.actions.addBet(10));
@@ -215,9 +222,51 @@ describe("Log out while the results show", () => {
     await flush();
     await ctx.signIn("bob");
     await advance();
-    expect(calls.filter((url) => url.endsWith("/ledger/settle"))).toEqual([]);
+    expect(settles).toEqual([["Bearer alice", 20]]);
+    expect(server.balances).toEqual({ alice: 1010, bob: 500 });
     expect(ctx.player.player).toMatchObject({ userName: "bob", credits: 500 });
     expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, payoutNotice: null, session: { rounds: 0, net: 0 } });
+  });
+});
+
+// #256 C2: the Settings page's Save, with the real providers.
+describe("saving settings on the Settings page (#256)", () => {
+  const asks = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+  const save = async () => {
+    fireEvent.click(screen.getByRole("button", { name: /^Gameplay/ }));
+    fireEvent.click(screen.getByRole("switch", { name: /hand totals/i }));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save changes" })); });
+    await flush();
+  };
+
+  it("with the token gone from storage it is sent, answered 401 and signs out: it never says Saved", async () => {
+    const calls = [];
+    vi.stubGlobal("fetch", (url, init) => { calls.push([init.method, url.replace(/^.*?\/player/, "/player"), init.headers.Authorization]); return fakeFetch(url, init); });
+    const ctx = await setup({ at: "/settings" });
+    sessionStorage.removeItem("bj.token");
+    await save();
+    expect(calls.filter(([method, url]) => method === "PUT" && url === "/player/me/settings")).toEqual([["PUT", "/player/me/settings", undefined]]);
+    expect(ctx.player.player).toBeNull();
+    expect(ctx.player.notice).toBe("You were signed out.");
+    expect(screen.queryByText("Saved")).toBeNull();
+  });
+
+  it("closing the tab after Save asks until the server answers, then says Saved and lets go", async () => {
+    let answer;
+    vi.stubGlobal("fetch", async (url, init) => {
+      if (init.method === "PUT" && url.endsWith("/player/me/settings")) await new Promise((resolve) => { answer = resolve; });
+      return fakeFetch(url, init);
+    });
+    await setup({ at: "/settings" });
+    expect(asks()).toBe(false);
+    await save();
+    expect(screen.queryByText("Saved")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Unsaved changes" })).toBeNull(); // the draft is gone, so only the unsent save can ask
+    expect(asks()).toBe(true);
+    await act(async () => { answer(); });
+    await flush();
+    expect(screen.getByText("Saved")).toBeTruthy();
+    expect(asks()).toBe(false);
   });
 });
 

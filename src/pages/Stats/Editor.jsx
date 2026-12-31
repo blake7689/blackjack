@@ -3,7 +3,7 @@ import { useGameState } from "../../hooks/useGame";
 import { useBetting, useStrategies } from "../../hooks/useStrategies";
 import { newRequestId } from "../../utils/ledgerCall";
 import { basicChart } from "../../utils/strategy/charts";
-import { draftOf, rampInvalid, recordOf } from "../../utils/strategy/draft";
+import { draftOf, rampInvalid } from "../../utils/strategy/draft";
 import ChartGrid from "./ChartGrid";
 import { COUNTS } from "./codes";
 import ItemEditor from "./ItemEditor";
@@ -18,7 +18,7 @@ export default function Editor() {
   const blank = () => draftOf({ id: newRequestId(), name: "My strategy", chart: basicChart(settings), deviations: false, betRamp: null }, false);
 
   return (
-    <ItemEditor store={store} words={WORDS} kind={{ prefix: "ed", attr: "data-strategy", draftOf, recordOf, blank, invalid: rampInvalid }}>
+    <ItemEditor store={store} words={WORDS} kind={{ prefix: "ed", attr: "data-strategy", draftOf, blank }}>
       {(draft, edit) => {
         const badRamp = rampInvalid(draft);
         return (

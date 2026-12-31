@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import { createPortal } from "react-dom";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { useNavActions } from "../../hooks/useNavActions";
 import { usePlayer } from "../../hooks/usePlayer";
 import { houseEdge, formatEdge } from "../../utils/houseEdge";
 import { focusTarget, giveFocusBack } from "../../utils/opener";
@@ -17,6 +18,16 @@ export default function RulesSheet({ settings, onClose }) {
   const ref = useRef(null);
   const latest = useRef(onClose);
   const titleId = useId();
+  const { pathname } = useLocation();
+  const { goSettings } = useNavActions();
+
+  // Through goSettings, so a page holding unsaved changes asks first. Not on Settings, which the link stays on, its draft with it.
+  const changeRules = (e) => {
+    onClose();
+    if (pathname === "/settings" || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    goSettings("rules");
+  };
 
   useEffect(() => { latest.current = onClose; });
   useEffect(() => {
@@ -51,7 +62,7 @@ export default function RulesSheet({ settings, onClose }) {
               <ul>{items.map((text) => <li key={text}>{text}</li>)}</ul>
             </div>
           ))}
-          {player && <div className="sheet-act"><Link className="btn primary" to="/settings#rules" onClick={onClose}>Change rules</Link></div>}
+          {player && <div className="sheet-act"><Link className="btn primary" to="/settings#rules" onClick={changeRules}>Change rules</Link></div>}
         </div>
       </div>
     </div>,

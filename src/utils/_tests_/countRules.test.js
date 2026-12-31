@@ -181,12 +181,9 @@ describe("precedence: the player's own rule, then a moved standard one, the stan
   });
 
   it("a moved rule is no longer switched off by the table's rules; the identical one still is", () => {
-    const h17 = table({ dealerHitsSoft17: true, surrender: SurrenderOptions.NONE, dealerHoleBehaviour: DealerHoleOptions.US_PEEK });
-    // hard 10 v A: the chart hits under H17? the standard index (+4) assumes S17
-    const identical = own(STANDARD_RULES);
-    const moved = own("h10vAg5S");
-    expect(recommend(hand("6", "4"), up("A"), NO_SURRENDER, identical, 9, h17).deviation).toBeUndefined();
-    expect(recommend(hand("6", "4"), up("A"), NO_SURRENDER, moved, 9, h17).action).toBe("stand");
+    const enhc = table({ surrender: SurrenderOptions.NONE, dealerHoleBehaviour: DealerHoleOptions.EU, noHoleCardLoss: "all" });
+    expect(recommend(hand("6", "4"), up("A"), NO_SURRENDER, own(STANDARD_RULES), 9, enhc).deviation).toBeUndefined();
+    expect(recommend(hand("6", "4"), up("A"), NO_SURRENDER, own("h10vAg5S"), 9, enhc).action).toBe("stand");
   });
 
   it("a moved surrender keeps 'none below': under it the chart's late surrender is not made", () => {
@@ -287,14 +284,25 @@ describe("the editor's working copy", () => {
     expect(why("h16v10g1R", table({ surrender: SurrenderOptions.EARLY }))).toBe("against this card surrender is offered before you play, from the chart alone");
     expect(why("h16vAg1R", table({ surrender: SurrenderOptions.EARLY_NO_ACE }))).toBe("your table has no surrender against an ace");
     expect(why("h12v4g1R", table())).toBeNull();
-    const h17 = table({ dealerHitsSoft17: true });
-    expect(unusedRule(DEVIATIONS.find((d) => d.cell === "h11vA"), "h11vA", h17)).toBe("this standard figure doesn't hold under your table's rules");
-    expect(unusedRule(rulesFor("h11vAg3D").standard[0], "h11vA", h17)).toBeNull(); // moved: it applies
+    const enhc = table({ dealerHoleBehaviour: DealerHoleOptions.EU, noHoleCardLoss: "all" });
+    expect(unusedRule(DEVIATIONS.find((d) => d.cell === "h11vA"), "h11vA", enhc)).toBe("this standard figure doesn't hold under your table's rules");
+    expect(unusedRule(rulesFor("h11vAg3D").standard[0], "h11vA", enhc)).toBeNull(); // moved: it applies
     // soft hands and pairs make real two-card hands too
     expect(why("s18v3g1D", table())).toBeNull();
     expect(why("p5v3g1D", table())).toBeNull();
     expect(why("pAv3g1P", table())).toBeNull();
     expect(why("pAv6g1D", table({ doubleOn: "9-11" }))).toBe("your table doesn't allow doubling this hand");
+  });
+
+  it("H17: shows its own figure under the stored text, and refuses a count that would be stored as the standard rule", () => {
+    const h17 = table({ dealerHitsSoft17: true });
+    const shown = rulesFor(null, h17).standard.find((r) => r.cell === "h10vA");
+    expect([ruleText(shown), shown.stored]).toEqual(["h10vAg3D", "h10vAg4D"]);
+    expect(rulesFor("h10vAg5D", h17).standard[0]).toEqual({ cell: "h10vA", index: 5, action: "double", own: true });
+    expect(rulesFor(null, table())).toBe(rulesFor(null));
+    expect(ruleProblem(null, "h10vAg4D", "h10vAg5D", h17)).toBeNull();
+    expect(ruleProblem(null, "h10vAg4D", "h10vAg4D", h17)).toMatch("Pick another count");
+    expect(ruleProblem(null, null, "h10vAg3H", h17)).toBe("There is already a rule for that count.");
   });
 
   // "Not used: a rule above already covers it." is a claim: taking a covered rule out must change no answer, at any count or choice of moves.
@@ -641,5 +649,98 @@ describe("a changed square beats the standard count figures (#252)", () => {
     const figures = (over) => playRun(raw(over)).net;
     expect(figures({})).toBe(figures({ countRules: "insg3I" }));
     expect(figures({ chart: basic })).not.toBe(figures({ chart: basic, countRules: "insg3I" })); // the control: unchanged, the figures are played
+  });
+});
+
+// The four figures that differ when the dealer hits soft 17 (#256): what Coach says, the count label, the "why", grading and the round's tip.
+describe("the H17 figures, followed everywhere", () => {
+  const dev = STRATEGIES["basic-dev"];
+  const h17 = table({ dealerHitsSoft17: true });
+  // [hand, dealer's cards as dealt, H17 figure, S17 figure]; a figure is [index, move at it, move one below, the "why" of the one the count changes]
+  const FIGURES = [
+    ["10 v A", ["6", "A", "4", "7", "2"], [3, "double", "hit", "At count +3 or more, double."], [4, "double", "hit", "At count +4 or more, double."]],
+    ["11 v A", ["6", "A", "5", "7", "2"], [-1, "double", "hit", "Under count -1, hit."], [1, "double", "hit", "At count +1 or more, double."]],
+    ["15 v A", ["10", "A", "5", "7", "2"], [-1, "surrender", "hit", "Under count -1, hit."], [1, "surrender", "hit", "At count +1 or more, surrender."]],
+    ["12 v 6", ["10", "6", "2", "7", "2"], [-3, "stand", "hit", "Under count -3, hit."], [-1, "stand", "hit", "Under count -1, hit."]],
+  ];
+  const TYPES = { hit: "HIT", stand: "STAND", double: "DOUBLE", surrender: "SURRENDER" };
+  const word = (action) => action[0].toUpperCase() + action.slice(1);
+
+  describe.each([["hits soft 17", true, 2], ["stands on soft 17", false, 3]])("a dealer who %s", (_, dealerHitsSoft17, column) => {
+    const at = (codes, count) => ({ ...dealt(codes, dev, { dealerHitsSoft17, insurance: false }), runningCount: count });
+
+    it.each(FIGURES)("%s: Coach, the count label, the why and grading turn at the figure", (...row) => {
+      const codes = row[1];
+      const [index, from, under, why] = row[column];
+      const said = [];
+      for (const [count, wanted] of [[index, from], [index - 1, under]]) {
+        const state = at(codes, count);
+        const line = tip(state);
+        expect([line.text, line.rec], `count ${count}`).toEqual([word(wanted), [wanted]]);
+        const [right] = act(state, TYPES[wanted]).decisions;
+        expect(gradeDecision(right, dev, state.settings), `count ${count}`).toEqual({ match: true, wanted });
+        const [wrong] = act(state, TYPES[wanted === from ? under : from]).decisions;
+        expect(gradeDecision(wrong, dev, state.settings).match, `count ${count}`).toBe(false);
+        if (line.label?.kind === "count") {
+          expect(line.label.text).toBe(`Count ${count > 0 ? "+" : ""}${count}`);
+          said.push(line.why);
+        }
+      }
+      expect(said).toHaveLength(1); // the count changes the move on one side of the figure only
+      expect(said[0]).toContain(why);
+    });
+  });
+
+  it.each([
+    ["10 v A", ["6", "4"], "ace", 3, "hit", "from count +3, double 10 against an ace"],
+    ["11 v A", ["6", "5"], "ace", -2, "double", "under count -1, hit 11 against an ace"],
+    ["15 v A", ["10", "5"], "ace", -2, "surrender", "under count -1, hit 15 against an ace"],
+    ["12 v 6", ["10", "2"], "6", -4, "stand", "under count -3, hit 12 against a 6"],
+  ])("the round's tip for %s names the H17 count", (_, ranks, against, tc, made, words) => {
+    const legal = { hit: true, stand: true, double: true, split: false, surrender: true };
+    const round = {
+      n: 0, strategy: dev, settings: h17, hands: [{ tag: 1, spot: 0, cards: ranks.map(card), bet: 10, payout: 0, result: "Lose" }],
+      dealer: { cards: [against, "10"].map(card), total: 19 }, decisions: [{ tag: 1, spot: 0, phase: "play", action: made, ranks, up: against, tc, legal, stake: 10 }],
+    };
+    expect(roundTip(round, {}).toLowerCase()).toContain(words);
+  });
+
+  it("moved and own rules act at the player's count, as written", () => {
+    const moved = "h10vAg5D,h11vAg2S,h12v6b2H,h15vAg3R";
+    const at = (ranks, against, tc) => move(ranks, against, own(moved), tc, ALL, h17);
+    expect(rulesFor(moved, h17).standard.map((r) => [r.cell, r.index])).toEqual([["h10vA", 5], ["h12v6", 2], ["h15vA", 3]]);
+    expect([at(["6", "4"], "A", 4), at(["6", "4"], "A", 5)]).toEqual(["hit", "double"]);
+    expect([at(["6", "5"], "A", 1), at(["6", "5"], "A", 2)]).toEqual(["double", "stand"]); // the player's own stand; below it the chart doubles
+    expect([at(["10", "2"], "6", 1), at(["10", "2"], "6", 2)]).toEqual(["hit", "stand"]);
+    // a moved 15 v A surrender still means "not under it": the H17 chart would surrender
+    expect([at(["10", "5"], "A", 2), at(["10", "5"], "A", 3)]).toEqual(["hit", "surrender"]);
+  });
+
+  it.each([
+    ["10 v A", "h10vA", ["6", "4"], "A", "S"], ["11 v A", "h11vA", ["6", "5"], "A", "S"],
+    ["15 v A", "h15vA", ["10", "5"], "A", "S"], ["12 v 6", "h12v6", ["10", "2"], "6", "D"],
+  ])("a changed chart cell beats the H17 figure: %s", (_, id, ranks, against, code) => {
+    const [, row, value] = /^h(\d+)v(\w+)$/.exec(id);
+    const place = (Number(row) - 5) * 10 + (value === "A" ? 11 : Number(value)) - 2;
+    const basic = basicChart(h17);
+    const mine = own(null, { chart: basic.slice(0, place) + code + basic.slice(place + 1) });
+    for (let tc = -6; tc <= 6; tc++) {
+      expect(recommend(hand(...ranks), up(against), ALL, mine, tc, h17), `count ${tc}`).toEqual({ action: code === "S" ? "stand" : "double", cell: id });
+    }
+    expect(unusedRule(rulesFor(null, h17).standard.find((r) => r.cell === id), id, h17, mine.chart)).toMatch("you changed this hand on your chart");
+  });
+
+  it.each(["h10vA", "h11vA"])("with no hole card and every bet lost, the %s figure needs a double that is not safe: not used", (id) => {
+    const enhc = table({ dealerHitsSoft17: true, dealerHoleBehaviour: DealerHoleOptions.EU, noHoleCardLoss: "all" });
+    const rule = rulesFor(null, enhc).standard.find((r) => r.cell === id);
+    expect(unusedRule(rule, id, enhc)).toBe("this standard figure doesn't hold under your table's rules");
+    expect(countRulesAt(id, "H", true, enhc, null)).toEqual([]);
+    for (let tc = -6; tc <= 6; tc++) expect(move(id === "h10vA" ? ["6", "4"] : ["6", "5"], "A", STRATEGIES["basic-dev"], tc, ALL, enhc), `count ${tc}`).toBe("hit");
+  });
+
+  it.each(["h10vAg4D", "h11vAg1D", "h15vAg1R", "h12v6b-1H"])("%s, the stands-on-17 figure, is refused only where the dealer hits soft 17", (text) => {
+    const refused = "That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.";
+    expect(ruleProblem("", null, text, h17)).toBe(refused);
+    expect(ruleProblem("", null, text, table())).toBeNull();
   });
 });

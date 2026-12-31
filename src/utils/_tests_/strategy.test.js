@@ -152,9 +152,16 @@ describe("count deviations", () => {
     expect(action("4 5", "2", { strategy: counting, settings: enhc, tc: 1 })).toBe("double"); // no dealer blackjack behind a 2
   });
 
-  it("leaves the ace and 12 vs 6 indexes out when the dealer hits soft 17", () => {
-    expect(action("6 4", "ace", { strategy: counting, settings: noSurrender, tc: 9 })).toBe("hit");
-    expect(action("10 2", "6", { strategy: counting, settings: noSurrender, tc: -9 })).toBe("stand");
+  it.each([
+    ["6 4", "ace", 3, "double", "hit"], ["6 5", "ace", -1, "double", "hit"], ["10 2", "6", -3, "stand", "hit"],
+  ])("H17: %s against %s turns at TC %i", (ranks, up, index, atOrAbove, under) => {
+    expect(action(ranks, up, { strategy: counting, settings: noSurrender, tc: index })).toBe(atOrAbove);
+    expect(action(ranks, up, { strategy: counting, settings: noSurrender, tc: index - 1 })).toBe(under);
+  });
+
+  it("H17: 15 vs ace surrenders from -1 and hits under it", () => {
+    expect(action("10 5", "ace", { strategy: counting, tc: -1 })).toBe("surrender");
+    expect(ask("10 5", "ace", { strategy: counting, tc: -2 })).toMatchObject({ action: "hit", deviation: { cell: "h15vA", index: -1, below: true } });
   });
 
   it("uses a surrender index against a ten or an ace with late surrender only, against a 9 with any", () => {
@@ -168,14 +175,8 @@ describe("count deviations", () => {
   const europeanAll = [{ dealerHoleBehaviour: "drawAfter", noHoleCardLoss: "all" }, { dealerHoleBehaviour: "drawEarly_NoCheck", noHoleCardLoss: "all" }];
   const nothingExtraLost = [{}, { noHoleCardLoss: "all" }, { dealerHoleBehaviour: "drawAfter", noHoleCardLoss: "original" }];
 
-  it.each(["h11vA", "h10vA", "h15vA", "h12v6"])("the %s index needs a dealer who stands on soft 17", (cell) => {
-    const move = cell === "h15vA" ? "surrender" : cell === "h12v6" ? "hit" : "double";
-    expect(gate(cell, move, {})).toBe(true);
-    expect(gate(cell, move, { dealerHitsSoft17: true })).toBe(false);
-  });
-
-  it("H17 leaves every other index in", () => {
-    for (const d of DEVIATIONS.filter((x) => !/vA$|h12v6/.test(x.cell))) expect([d.cell, gate(d.cell, d.action, { dealerHitsSoft17: true })]).toEqual([d.cell, true]);
+  it("H17 leaves every index in", () => {
+    for (const d of DEVIATIONS) expect([d.cell, gate(d.cell, d.action, { dealerHitsSoft17: true })]).toEqual([d.cell, true]);
   });
 
   it.each(["h14v10", "h15v10", "h15vA"])("the %s surrender index needs late surrender", (cell) => {

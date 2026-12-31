@@ -13,7 +13,7 @@ jobs:
   live_smoke:
     name: Live smoke test (on demand)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     # One run at a time: two runs would race on the test account's balance.
     concurrency:
       group: live-smoke
@@ -27,7 +27,7 @@ jobs:
       - run: npm ci
       # Chromium shell only, no browser cache (same as the e2e job in ci.yml).
       - run: bash scripts/install-playwright-browser.sh
-        timeout-minutes: 4
+        timeout-minutes: 6
       # The login secrets are set on this step only, so no other step can read them.
       - run: npx playwright test -c playwright.live.config.js
         timeout-minutes: 6

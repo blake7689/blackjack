@@ -60,6 +60,8 @@ describe.skipIf(!bashWithTimeout)('install-playwright-browser.sh', () => {
         PW_INSTALL_CMD: cmd,
         PW_ATTEMPT_TIMEOUT: limit,
         PW_RETRY_SLEEP: '0',
+        // Never the machine's own list: a Linux CI runner has a real one (#256).
+        PW_MIRROR_FILE: posix(file('mirrors.txt')),
         ...env,
       },
     });
@@ -87,6 +89,71 @@ describe.skipIf(!bashWithTimeout)('install-playwright-browser.sh', () => {
     expect(r.elapsed).toBeLessThan(15000);
     expect(warnings(r.stdout)).toHaveLength(2);
   }, 30000);
+
+  // #256: a slow mirror is no error to apt, so the retry drops the Azure one from the runner's mirror list.
+  describe('the Azure mirror', { timeout: 30000 }, () => {
+    // The GitHub runner's /etc/apt/apt-mirrors.txt.
+    const AZURE = 'http://azure.archive.ubuntu.com/ubuntu/\tpriority:1\n';
+    const OTHERS = 'https://archive.ubuntu.com/ubuntu/\tpriority:2\nhttps://security.ubuntu.com/ubuntu/\tpriority:3\n';
+    const list = () => readFileSync(file('mirrors.txt'), 'utf8');
+    const seen = (attempt) => readFileSync(file(`seen-${attempt}`), 'utf8');
+
+    // Each attempt keeps a copy of the list as it found it, then fails the first `failures` times.
+    const attempts = (failures, env = {}, pathDirs = []) => {
+      writeFileSync(
+        file('mirror.sh'),
+        `n=$(($(cat "${posix(dir)}/mirror-count" 2>/dev/null || echo 0) + 1))
+echo "$n" > "${posix(dir)}/mirror-count"
+cat "${posix(dir)}/mirrors.txt" > "${posix(dir)}/seen-$n" 2>/dev/null
+[ "$n" -gt ${failures} ]
+`,
+      );
+      return run(`bash ${posix(dir)}/mirror.sh`, '5', env, pathDirs);
+    };
+
+    beforeEach(() => {
+      for (const name of ['mirrors.txt', 'mirror-count', 'seen-1', 'seen-2']) rmSync(file(name), { force: true });
+    });
+
+    it('is removed before the retry, and the other mirrors are kept', () => {
+      writeFileSync(file('mirrors.txt'), AZURE + OTHERS);
+      const r = attempts(1);
+      expect(r.status).toBe(0);
+      expect(seen(1)).toBe(AZURE + OTHERS);
+      expect(seen(2)).toBe(OTHERS);
+    });
+
+    it('stays when the first attempt succeeds', () => {
+      writeFileSync(file('mirrors.txt'), AZURE + OTHERS);
+      expect(attempts(0).status).toBe(0);
+      expect(list()).toBe(AZURE + OTHERS);
+    });
+
+    it.each([['alone', AZURE], ['with only blank lines', `${AZURE}\n  \n`]])('stays when it is %s: apt must keep a mirror', (_, content) => {
+      writeFileSync(file('mirrors.txt'), content);
+      expect(attempts(1).status).toBe(0);
+      expect(seen(2)).toBe(content);
+    });
+
+    it('a missing list is left missing and the retry still runs', () => {
+      const r = attempts(1);
+      expect(r.status).toBe(0);
+      expect(warnings(r.stdout)).toHaveLength(1);
+      expect(existsSync(file('mirrors.txt'))).toBe(false);
+    });
+
+    it('an edit that fails does not stop the retry', () => {
+      // The sed is failed through sudo: Git Bash puts /usr/bin ahead of the stubs, so a `sed` stub would not be found there.
+      mkdirSync(file('badsed'), { recursive: true });
+      writeFileSync(join(file('badsed'), 'sudo'), `#!/bin/sh\n[ "$1" = "-n" ] && shift\n[ "$1" != sed ] && exec "$@"\necho called >> "${posix(dir)}/sed.log"\nexit 1\n`);
+      chmodSync(join(file('badsed'), 'sudo'), 0o755);
+      writeFileSync(file('mirrors.txt'), AZURE + OTHERS);
+      const r = attempts(1, {}, [file('badsed')]);
+      expect(r.status).toBe(0);
+      expect(readFileSync(file('sed.log'), 'utf8')).toContain('called'); // the failing sed was the one run
+      expect(seen(2)).toBe(AZURE + OTHERS);
+    });
+  });
 
   // #159: timeout kills only npx; the apt-get it started lives on and holds the dpkg lock until clear_apt stops it.
   describe.skipIf(!hasPgrep)('apt lock left behind by a timed-out attempt', () => {

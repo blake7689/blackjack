@@ -129,6 +129,9 @@ export function usePlayerItems(kind, chosenId) {
     return true;
   }), [kind, once, put, changeSettings, fail]);
 
+  // Leaving the editor (#256): a draft with nothing unsaved is closed, one with edits stays.
+  const closeClean = useCallback(() => setDraft((d) => (kind.isDirty(d) ? d : null)), [kind]);
+
   const custom = signedIn ? store.custom : NONE;
   const status = signedIn ? store.status : "loaded"; // signed out there is no list to wait for (#238)
   const shownDraft = signedIn ? draft : null;
@@ -156,7 +159,7 @@ export function usePlayerItems(kind, chosenId) {
   }, [dirty]);
 
   return useMemo(
-    () => ({ all, custom, status, draft: shownDraft, dirty, writing, lost, dismissLost: () => setLost(null), setDraft, save, remove }),
-    [all, custom, status, shownDraft, dirty, writing, lost, save, remove],
+    () => ({ all, custom, status, draft: shownDraft, dirty, writing, lost, dismissLost: () => setLost(null), setDraft, closeClean, save, remove }),
+    [all, custom, status, shownDraft, dirty, writing, lost, closeClean, save, remove],
   );
 }

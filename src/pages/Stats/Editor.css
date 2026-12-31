@@ -15,7 +15,6 @@
 .ed .inputs select { box-sizing: border-box; width: 100%; min-width: 0; min-height: 48px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--surf); color: var(--tx); font: 500 16px var(--font-ui); }
 .ed .inputs select:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
 .ed-act { margin-top: 16px; }
-.ed-note { min-height: 20px; margin: 8px 0 0; font-size: 14px; font-weight: 600; color: var(--win-tx); }
 
 /* the chart: a row label and ten narrow cells, 44 px high. It reaches into the section's padding so a 320 px screen has no sideways scroll. */
 .ed .chart { display: grid; gap: 2px; margin: 8px -12px 0; }
@@ -53,6 +52,18 @@
 @media (min-width: 560px) { .settings-screen.stats:has(.ed-tools) { scroll-padding-bottom: calc(82px + var(--safe-b)); } }
 .ed-tools { position: sticky; bottom: 0; z-index: 3; margin: 0 -12px; padding: 4px 0 calc(4px + var(--safe-b)); border-top: 1px solid var(--line-2); background: var(--sec-body); }
 .ed-tools p { margin: 0 0 4px; overflow: hidden; font-size: 13px; line-height: 18px; white-space: nowrap; text-overflow: ellipsis; text-align: center; color: var(--tx-2); }
+/* the page's save bar (#256) lies over the foot: the tools stick above it, and a focused cell clears both */
+.settings-screen.stats:has(> .dirty) .ed-tools { bottom: 76px; }
+.settings-screen.stats:has(> .dirty):has(.ed-tools) { scroll-padding-bottom: calc(204px + var(--safe-b)); }
+@media (min-width: 560px) { .settings-screen.stats:has(> .dirty):has(.ed-tools) { scroll-padding-bottom: calc(158px + var(--safe-b)); } }
+/* the narrowest phones: the bar is two lines */
+@media (max-width: 359px) {
+  .settings-screen.stats:has(> .dirty) .ed-tools { bottom: 104px; }
+  .settings-screen.stats:has(> .dirty):has(.ed-tools) { scroll-padding-bottom: calc(232px + var(--safe-b)); }
+}
+/* the head's message makes it taller by as many lines as it wraps to (--note-h, Stats.jsx): the headings and a focused cell stay under it */
+.settings-screen.stats:has(.s-note) .ed .chart .cr:first-child { top: calc(var(--s-head-h) + var(--note-h)); }
+.settings-screen.stats:has(.s-note):has(.ed-tools) { scroll-padding-top: calc(var(--s-head-h) + var(--note-h) + 28px); }
 .ed-pal { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }
 @media (min-width: 560px) { .ed-pal { grid-template-columns: repeat(11, minmax(0, 1fr)); } }
 .ed-pal button { box-sizing: border-box; min-width: 0; min-height: 44px; padding: 0; border: 3px solid transparent; border-radius: var(--r1); background: var(--mv, var(--surf-3)) padding-box; color: var(--mv-ink, var(--tx)); font: 700 12px var(--font-ui); }

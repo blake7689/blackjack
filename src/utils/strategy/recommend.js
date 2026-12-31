@@ -56,7 +56,7 @@ function fallback(code, can, settings) {
 function byCount({ cell, code, pair, soft, total, up }, can, basic, strategy, tc, settings) {
   // A pair that is not being split (fives, or "p" without double after split) is also its hard total.
   const cells = pair && !soft && basic !== "split" ? [cell, `h${total}v${up}`] : [cell];
-  const { own, standard } = rulesFor(strategy.countRules);
+  const { own, standard } = rulesFor(strategy.countRules, settings);
   // the player's own rules come before the standard ones and the chart, surrender included
   const mine = cells.flatMap((c) => own.filter((r) => r.cell === c)).find((r) => holds(r, tc) && can[r.action]);
   if (mine) return { action: mine.action, rule: mine };
