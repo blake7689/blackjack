@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act, screen, fireEvent } from "@testing-library/react";
+import { render, act, screen, fireEvent, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { NavButtons } from "./testUtils";
 import { GameStateContext, GameActionsContext } from "../context/GameContext";
@@ -2269,5 +2269,102 @@ describe("a sign-up whose answer was lost (#256)", () => {
     const { ctx } = setup();
     expect((await attempt(ctx)).message).toBe(takenText);
     expect(engine.loginPlayer).not.toHaveBeenCalled();
+  });
+});
+
+describe("a top-up still unanswered warns before a reload and on Log out (#256)", () => {
+  const event = (mark) => Object.assign(new Event("beforeunload", { cancelable: true }), mark);
+  const warns = (mark) => { const e = event(mark); window.dispatchEvent(e); return e.defaultPrevented; };
+  const both = () => [warns(), warns({ autoReload: true })]; // the browser's own leave, and lazyReload's question
+  const submit = (ctx) => act(async () => { ctx.topUp("dummy-code-123"); });
+  const NOTE = "A top-up is still being sent and may not go through.";
+
+  it.each([
+    ["paid", (gate) => gate.resolve({ credits: 10000 })],
+    ["refused", (gate) => gate.reject(refusal(400))],
+    ["locked out", (gate) => gate.reject(refusal(429))],
+  ])("until it is %s", async (_, end) => {
+    const { ctx } = await signedIn();
+    const gate = deferred();
+    engine.topUp.mockReturnValue(gate.promise);
+    expect([ctx.hasUnpaidTopUp(), ...both()]).toEqual([false, false, false]);
+    await submit(ctx);
+    expect([ctx.hasUnpaidTopUp(), ...both()]).toEqual([true, true, true]);
+    await act(async () => { end(gate); });
+    await settleQueue();
+    expect([ctx.hasUnpaidTopUp(), ...both()]).toEqual([false, false, false]);
+  });
+
+  it("still warns once a payout ahead of it is answered", async () => {
+    const { ctx } = await signedIn();
+    const [settle, topUp] = [deferred(), deferred()];
+    engine.settleRound.mockReturnValue(settle.promise);
+    engine.topUp.mockReturnValue(topUp.promise);
+    act(() => ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 25 }, vi.fn()));
+    await submit(ctx);
+    await act(async () => { settle.resolve({ credits: 1025 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(), ...both()]).toEqual([false, true, true]);
+  });
+
+  it("not after Log out; the old one's answer leaves the next sign-in's own top-up warned about", async () => {
+    const { ctx } = await signedIn();
+    const [first, second] = [deferred(), deferred()];
+    engine.topUp.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await submit(ctx);
+    act(() => ctx.logout());
+    expect([ctx.hasUnpaidTopUp(), ...both()]).toEqual([false, false, false]);
+    await act(async () => { await ctx.login({}); });
+    expect([ctx.hasUnpaidTopUp(), ...both()]).toEqual([false, false, false]);
+    await submit(ctx); // waits behind the first
+    await act(async () => { first.resolve({ credits: 10000 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidTopUp(), ...both()]).toEqual([true, true, true]);
+    await act(async () => { second.resolve({ credits: 10000 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidTopUp(), ...both()]).toEqual([false, false, false]);
+  });
+
+  it("is said by the Log out confirm only while it is out", async () => {
+    const ctx = {};
+    const Probe = () => { Object.assign(ctx, usePlayer()); return null; };
+    render(
+      <MemoryRouter>
+        <PlayerProvider>
+          <GameActionsContext.Provider value={{ getPhase: () => "", resetGame: vi.fn() }}>
+            <GameStateContext.Provider value={{ phase: GamePhases.NONE }}><Probe /><NavButtons /></GameStateContext.Provider>
+          </GameActionsContext.Provider>
+        </PlayerProvider>
+      </MemoryRouter>,
+    );
+    await act(async () => { await ctx.login({}); });
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
+    const dialog = () => screen.getByRole("dialog", { name: "Log out?" });
+    const words = () => document.getElementById(dialog().getAttribute("aria-describedby")).textContent;
+    const press = (name) => fireEvent.click(within(dialog()).getByRole("button", { name }));
+    const stays = "Your balance stays on your account.";
+
+    open();
+    expect(words()).toBe(stays);
+    expect(document.body.textContent).not.toContain("top-up");
+    press("Stay logged in");
+
+    const gate = deferred();
+    engine.topUp.mockReturnValue(gate.promise);
+    await submit(ctx);
+    open();
+    expect(words()).toBe(`${stays} ${NOTE}`);
+    await act(async () => { gate.resolve({ credits: 10000 }); });
+    await settleQueue();
+    expect(words()).toBe(stays); // the open dialog follows the answer
+    press("Stay logged in");
+
+    engine.topUp.mockReturnValue(deferred().promise);
+    await submit(ctx);
+    open();
+    press("Log out");
+    await act(async () => { await ctx.login({}); });
+    open();
+    expect(words()).toBe(stays);
   });
 });

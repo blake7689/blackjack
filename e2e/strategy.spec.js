@@ -1098,3 +1098,36 @@ for (const [width, heightPx] of [[375, 667], [320, 568], [568, 320]]) {
     await expect(note).toHaveCount(0, { timeout: 35_000 }); // the next retry: 1, 2, 4, 8, 16 s apart
   });
 }
+
+// #256 C4: a deploy while a draft waits. The draft is kept (sessionStorage), so it must not stand in the way of the one reload that gets the new chunk.
+// The failing tab is a fresh one, handed the first tab's kept copy: WebKit answers a reload from its memory cache, past page.route, so it must never have had the chunk.
+for (const [kind, item, key] of [['strategy', 'Alpha', 'bj.strategyDraft'], ['betting strategy', 'Ladder', 'bj.bettingDraft']]) {
+  test(`the Analytics chunk failing with a kept ${kind} draft reloads with no browser question, and the draft is back (#256 C4)`, async ({ page, context }) => {
+    await analytics(page);
+    await btn(page, `Edit ${item}`).click();
+    await page.getByLabel('Name', { exact: true }).fill('Kept draft');
+    await expect(bar(page)).toContainText('1 unsaved change');
+    const kept = await page.evaluate((k) => sessionStorage.getItem(k), key);
+
+    const tab = await context.newPage();
+    await stubApi(tab, { strategies: [ALPHA], bettingStrategies: [LADDER] });
+    await login(tab);
+    await tab.evaluate(([k, v]) => sessionStorage.setItem(k, v), [key, kept]);
+    await tab.reload(); // the restored session hands the draft back
+
+    // The chunk is gone until the app has reloaded by itself (Vite preloads it, then imports it).
+    let reloads = 0;
+    const asked = [];
+    tab.on('request', (request) => { if (request.isNavigationRequest()) reloads += 1; });
+    tab.on('dialog', (dialog) => { asked.push(dialog.type()); dialog.accept(); });
+    await tab.route(/\/assets\/Stats-[^/]*\.js$/, (route) => (reloads ? route.continue() : route.abort()));
+
+    await fromMenu(tab, 'Analytics');
+    await expect.poll(() => reloads, { timeout: 15_000 }).toBe(1);
+    await expect(tab).toHaveURL(/\/stats$/);
+    await sectionHead(tab, 'Strategy').click();
+    await expect(tab.getByLabel('Name', { exact: true })).toHaveValue('Kept draft');
+    await expect(bar(tab)).toContainText('1 unsaved change');
+    expect(asked).toEqual([]);
+  });
+}

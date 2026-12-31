@@ -300,6 +300,19 @@ describe("round summary on the settle event", () => {
     expect(over).toMatchObject({ kind: "settle", amount: 95 });
   });
 
+  // #256 D1: the history must show the round as the player was coached through it.
+  it("is graded by the strategy the round was dealt with, not one chosen mid-round", () => {
+    const standing = { ...STRATEGIES.basic, id: "stands", chart: "S".repeat(340), deviations: false }; // Basic hits this 12
+    let s = dealt(["10", "10", "2", "8", "5"]);
+    s = run(s, { type: "SET_STRATEGY", strategy: standing });
+    s = act(s, "HIT");
+    s = act(s, "STAND");
+    while (s.phase !== GamePhases.POST_ROUND) s = run(s, { type: nextAutoAction(s) });
+    const { round } = settleOf(s);
+    expect([round.decisions, round.misses]).toEqual([2, 0]);
+    expect(round.detail.hands[0].d[0]).toMatchObject({ a: "hit", want: "hit" });
+  });
+
   it("is left off when building it fails, and the settle still goes out", () => {
     const { state } = bigRound();
     const event = finish(state, { strategy: null, roundStrategy: null });

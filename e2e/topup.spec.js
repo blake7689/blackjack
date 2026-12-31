@@ -239,9 +239,16 @@ test('the top-up window closes while its code is out; no second one opens until 
     await dialog.getByRole('button', { name: 'Submit' }).click();
     await expect(dialog.getByRole('button', { name: 'Submit' })).toBeDisabled();
   };
+  const warns = () => page.evaluate(() => { const e = new Event('beforeunload', { cancelable: true }); dispatchEvent(e); return e.defaultPrevented; });
   await send();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(await warns()).toBe(true); // #256: a reload now could lose it
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Log out', exact: true }).click();
+  const logOut = page.getByRole('dialog', { name: 'Log out?' });
+  await expect(logOut).toContainText('A top-up is still being sent and may not go through.');
+  await logOut.getByRole('button', { name: 'Stay logged in' }).click();
   await tapBalance(page);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
@@ -250,5 +257,6 @@ test('the top-up window closes while its code is out; no second one opens until 
   release();
   await expect(shown(page)).toHaveText('$10,030');
   await expect(page.locator('.delta')).toHaveText('+$10,000');
+  expect(await warns()).toBe(false);
   expect(api.topups).toHaveLength(1);
 });
