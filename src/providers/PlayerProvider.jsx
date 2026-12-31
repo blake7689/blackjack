@@ -21,7 +21,7 @@ async function signUp(payload, lost) {
     if (err.accepted || !err.status || err.status >= 500) lost.add(details);
     if (err.status !== 400 || !lost.has(details) || !err.message.includes("already taken")) throw err;
     return loginPlayer({ usernameOrEmail: payload.userName.trim(), password: payload.password }).catch((refused) => {
-      throw new Error(refused.status === 401 ? `${err.message} If your last try got through, log in with the password you used then.` : "Your account may have been created. Try logging in.");
+      throw new Error(refused.status === 401 ? `${err.message} If your last try got through, log in with the password you used then.` : `${err.message} Your account may have been created. Try logging in.`);
     });
   }
 }

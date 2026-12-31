@@ -2246,7 +2246,7 @@ describe("a sign-up whose answer was lost (#256)", () => {
   it.each([["no answer", noAnswer()], ["a 500", refusal(500)], ["a 429", refusal(429)]])("when the log-in gets %s, says the account may exist", async (_, failure) => {
     engine.loginPlayer.mockRejectedValue(failure);
     const { ctx, error } = await lostThenTaken(noAnswer());
-    expect(error.message).toBe("Your account may have been created. Try logging in.");
+    expect(error.message).toBe(`${takenText} Your account may have been created. Try logging in.`);
     expect(ctx.player).toBeNull();
   });
 
