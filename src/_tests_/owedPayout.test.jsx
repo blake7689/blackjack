@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { StrictMode } from "react";
-import { render, act, screen } from "@testing-library/react";
+import { render, act, screen, fireEvent } from "@testing-library/react";
 import { MemoryRouter, Routes, Route, useNavigate } from "react-router-dom";
 import { PlayerProvider } from "../providers/PlayerProvider";
 import { GameProvider } from "../providers/GameProvider";
@@ -38,7 +38,7 @@ function ledger(account, path, sent) {
   } else if (path === "settle") {
     if (!account.stakes.delete(sent.roundId)) return reply(400, { message: "No open round to settle." });
     account.balance += sent.payout;
-  }
+  } else if (path === "topup") account.balance += 10000;
   const answer = { credits: account.balance, openStake: 0 };
   account.applied.set(sent.requestId, answer);
   return reply(200, answer);
@@ -349,6 +349,77 @@ describe("nothing owed: nothing is kept (#256)", () => {
     await tick();
     expect(server.sent).toHaveLength(before);
     expect(guarded()).toBe(false);
+  });
+});
+
+// The hidden top-up (#90) on the real table. The API refuses a correct code at 100 or more and counts it toward the lockout, so the prompt must never
+// open while the server's balance may be that.
+describe("the hidden top-up and the ledger (#256)", () => {
+  const prompt = () => screen.queryByRole("dialog", { name: "Enter code" });
+  const tapBalance = async () => {
+    for (let i = 0; i < 7; i++) fireEvent.click(document.querySelector(".bal-lbl"));
+    await flush();
+  };
+
+  it("a bet unanswered after the table was cleared keeps it shut; refused, the balance is 105 again and it stays shut", async () => {
+    alice().balance = 105;
+    const ctx = await setup({ board: true });
+    server.faults.bet.push("hold");
+    act(() => { ctx.actions.addBet(10); });
+    act(() => { ctx.actions.deal(); });
+    await flush();
+    act(() => { ctx.actions.resetGame(); }); // Leave game, then Play again: the table forgets the bet, the ledger has not
+    act(() => { ctx.actions.startGame(); });
+    await flush();
+    expect([ctx.state.phase, ctx.state.pendingBets, ctx.state.betCircle, ctx.player.player.credits]).toEqual([GamePhases.PRE_DEAL, [], 0, 95]);
+
+    await tapBalance();
+    expect(prompt()).toBeNull();
+
+    await release(400);
+    await tick();
+    expect([alice().balance, ctx.player.player.credits]).toEqual([105, 105]);
+    await tapBalance();
+    expect(prompt()).toBeNull();
+  });
+
+  it.each([[105, 115, false], [50, 60, true]])("from %s: a kept payout being re-sent after sign-in keeps it shut; paid, the balance is %s and it opens: %s", async (start, paid, opens) => {
+    alice().balance = start;
+    const ctx = await setup({ board: true });
+    await ctx.owe(); // a $10 stake, its $20 payout unanswered
+    await ctx.logOut();
+    server.faults.settle.push("hold");
+    await ctx.login();
+    await tick(1000); // the old session's retry wait ends: the re-send is on the wire
+    expect([settles().length, ctx.state.phase, ctx.player.player.credits]).toEqual([2, GamePhases.PRE_DEAL, start - 10]);
+
+    await tapBalance();
+    expect(prompt()).toBeNull();
+
+    await release();
+    await tick();
+    expect(ctx.player.player.credits).toBe(paid);
+    await tapBalance();
+    expect(prompt() !== null).toBe(opens);
+  });
+
+  it("with chips in the circle the top-up adds to the server's balance, the chips stay in place and the round is dealt with them", async () => {
+    alice().balance = 50;
+    const ctx = await setup({ board: true });
+    act(() => { ctx.actions.addBet(25); });
+    await flush();
+    expect(ctx.player.player.credits).toBe(25);
+
+    await tapBalance();
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: "dummy-code-123" } });
+    fireEvent.click(screen.getByRole("button", { name: "Submit" }));
+    await flush();
+
+    expect(prompt()).toBeNull();
+    expect([alice().balance, ctx.player.player.credits, ctx.state.betCircle]).toEqual([10050, 10025, 25]);
+    act(() => { ctx.actions.deal(); });
+    await flush();
+    expect([alice().balance, ctx.player.player.credits]).toEqual([10025, 10025]);
   });
 });
 

@@ -521,6 +521,44 @@ describe("a payout still being sent", () => {
     expect([ctx.hasUnpaidPayout(), guarded()]).toEqual([false, false]);
   });
 
+  // The hidden top-up asks with `true` (#256): the shown balance may be under the server's while any bet or settle is unanswered.
+  it.each([
+    ["a bet", engine.placeBet, { seq: 1, kind: "bet", amount: 10, newRound: true, alreadyDeducted: false, handTag: null }],
+    ["a lost round's settle of nothing", engine.settleRound, { seq: 1, kind: "settle", amount: 0 }],
+  ])("asked for any call, says so while %s is unanswered, answered or refused; asked for payouts only, never", async (_, mock, event) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { ctx } = await signedIn();
+    for (const end of [(gate) => gate.resolve({ credits: 990, openStake: 0 }), (gate) => gate.reject(refusal(422))]) {
+      const gate = deferred();
+      mock.mockReturnValueOnce(gate.promise);
+      expect(ctx.hasUnpaidPayout(true)).toBe(false);
+      act(() => ctx.applyCreditEvent(event, vi.fn()));
+      await settleQueue();
+      expect([ctx.hasUnpaidPayout(true), ctx.hasUnpaidPayout(), guarded()]).toEqual([true, false, false]);
+      await act(async () => { end(gate); });
+      await settleQueue();
+      expect(ctx.hasUnpaidPayout(true)).toBe(false);
+    }
+  });
+
+  it("asked for any call, says so while a kept payout is being re-sent", async () => {
+    const { ctx } = await signedIn();
+    const [late, resent] = [deferred(), deferred()];
+    engine.settleRound.mockReturnValueOnce(late.promise).mockReturnValueOnce(resent.promise);
+    settle(ctx, 1);
+    await settleQueue();
+    act(() => { ctx.logout(); });
+    expect(ctx.hasUnpaidPayout(true)).toBe(false); // kept, not out
+    await act(async () => { await ctx.login({}); });
+    await act(async () => { late.resolve({ credits: 1025, openStake: 0 }); }); // the old session's call: the re-send behind it goes out
+    await settleQueue();
+    expect(engine.settleRound).toHaveBeenCalledTimes(2);
+    expect([ctx.hasUnpaidPayout(true), ctx.hasUnpaidPayout()]).toEqual([true, true]);
+    await act(async () => { resent.resolve({ credits: 1025, openStake: 0 }); });
+    await settleQueue();
+    expect([ctx.hasUnpaidPayout(true), ctx.hasUnpaidPayout()]).toEqual([false, false]);
+  });
+
   it("takes its guard with it when the provider goes", async () => {
     const { ctx, unmount } = await signedIn();
     engine.settleRound.mockReturnValue(new Promise(() => {}));

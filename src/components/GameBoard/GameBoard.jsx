@@ -19,7 +19,7 @@ import { useLight } from "../../hooks/useLight";
 import { usePeek } from "../../hooks/usePeek";
 import { centrePrint } from "../../utils/centrePrint";
 import { discardCount } from "../../utils/cards";
-import { severalSpots } from "../../utils/blackjackLogic";
+import { cents, severalSpots } from "../../utils/blackjackLogic";
 import { tipFor } from "../../utils/strategy/advice";
 import { oddsRequest, oddsView } from "../../utils/odds/view";
 import { DEFAULT_CHIP, effectiveChip, visibleChips } from "../../utils/chips";
@@ -170,8 +170,9 @@ export default function GameBoard() {
     if (phase === GamePhases.POST_ROUND && !held && !e.target.closest(".seats.scroll")) continueRound();
   };
 
-  // The hidden top-up taps (#90) count only when idle, signed in, low, with no chips in the circle and nothing awaiting the server.
-  const tapEnabled = !!player && player.credits < TOP_UP_BELOW && phase === GamePhases.PRE_DEAL && betCircle === 0 && pendingBets.length === 0;
+  // The hidden top-up taps (#90) count only when idle, signed in, low and nothing awaiting the server. Chips in the circle have not reached the server, so
+  // they count as balance (#256). Not while auto deal is about to deal them: the round would run under the prompt and could end at 100 or more.
+  const tapEnabled = !!player && cents(player.credits + betCircle) < TOP_UP_BELOW && phase === GamePhases.PRE_DEAL && !autoDealPending && pendingBets.length === 0;
 
   const seatsClass = `seats${scroll ? " scroll" : ""}${tight ? " tight" : ""}${hands.length > 1 && asking ? " turns" : ""}`;
   const stageClass = `stage-in${seats.length > 1 ? " multi" : ""}${seats.length >= 4 ? " many" : ""}${several ? " spots" : ""}${phase === GamePhases.DEALING ? " dealing" : ""}${phase === GamePhases.END_ROUND ? " ending" : ""}`;

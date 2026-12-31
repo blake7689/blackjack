@@ -41,10 +41,10 @@ function useCountUp(credits) {
 }
 
 // The balance, centred on the bar. It is also the hidden top-up's tap target (#90): 7 taps within 3 s open the code prompt while `tapEnabled`
-// (set by GameBoard: idle, signed in, low). Nothing about that is in the page before then: plain text, no role, tabindex or aria on it. The
+// (set by GameBoard: idle, signed in, low) and no ledger call is unanswered (asked at each tap: it reads refs). Nothing about that is in the page before then: plain text, no role, tabindex or aria on it. The
 // change badge takes the label's place on phones and sits after the number on wide screens; the number never moves. `id="bal"` is the live smoke's hook. //
 const Balance = memo(function Balance({ player, tapEnabled }) {
-  const { creditChange } = usePlayer();
+  const { creditChange, hasUnpaidPayout } = usePlayer();
   const delta = creditChange?.delta;
   const [asking, setAsking] = useState(false);
   const taps = useRef([]);
@@ -61,7 +61,7 @@ const Balance = memo(function Balance({ player, tapEnabled }) {
   const amount = money(shown ?? 0);
 
   const handleTap = () => {
-    if (!tapEnabled) return;
+    if (!tapEnabled || hasUnpaidPayout(true)) return;
     const now = Date.now();
     taps.current = [...taps.current, now].filter((t) => now - t < TAP_WINDOW_MS).slice(-TAPS);
     if (taps.current.length === TAPS) {

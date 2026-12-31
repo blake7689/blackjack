@@ -54,7 +54,9 @@ export function PlayerProvider({ children }) {
     else window.removeEventListener("beforeunload", warnUnpaid);
   }, []);
   useEffect(() => () => window.removeEventListener("beforeunload", warnUnpaid), []);
-  const hasUnpaidPayout = useCallback(() => unpaidRef.current > 0, []);
+  // `orAnyCall` (the hidden top-up): also true while any bet or settle is unanswered. The shown balance may then be under the server's (a bet it may yet
+  // refuse, which a cleared table no longer lists).
+  const hasUnpaidPayout = useCallback((orAnyCall) => unpaidRef.current > 0 || (!!orAnyCall && openRef.current.size > 0), []);
 
   const setCredits = useCallback((credits) => {
     playerRef.current = { ...playerRef.current, credits };

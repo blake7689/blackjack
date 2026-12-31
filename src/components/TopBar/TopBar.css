@@ -10,7 +10,7 @@
 .icon-btn svg { width: 22px; height: 22px; }
 
 /* the balance: label over the number on phones, one line on wide screens and landscape; the hidden top-up listens here (#90) */
-.bal { position: relative; display: grid; justify-items: center; user-select: none; touch-action: manipulation; }
+.bal { position: relative; display: grid; justify-items: center; align-self: stretch; align-content: center; user-select: none; touch-action: manipulation; } /* the bar's whole height (#256): the digits alone are too small to hit */
 .bal-top { position: relative; display: grid; place-items: center; height: 14px; }
 .bal-lbl { font-size: 12px; color: var(--tx-3); letter-spacing: .1em; text-transform: uppercase; line-height: 14px; transition: opacity var(--t-ui); }
 .bal.changing .bal-lbl { opacity: 0; } /* the change badge takes the label's place for a moment: nothing moves */
@@ -47,6 +47,11 @@
   .delta { left: auto; right: calc(100% + 8px); top: 50%; translate: 0 -50%; } /* #238: on the label's side (it hides meanwhile): the right side is the count's, 29 px from the number at 568 wide */
   .bal.changing .bal-lbl { opacity: 0; }
   .count { flex-direction: row; gap: 12px; }
+}
+
+/* one line (the two rules above): the label's hit area covers it and the gap to the number, as high as the bar's row (44 px at least: the buttons'); nothing is drawn (#256) */
+@media (min-width: 900px), (max-height: 520px) {
+  .bal-lbl::after { content: ""; position: absolute; left: 0; right: -8px; top: calc(50% - max(var(--top), 44px) / 2); height: max(var(--top), 44px); }
 }
 
 /* the menu */
