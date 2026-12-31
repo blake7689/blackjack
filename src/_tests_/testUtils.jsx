@@ -17,7 +17,7 @@ export function fakePlayer(overrides = {}) {
   return {
     player: testPlayer, creditChange: null, refusedResend: null, reconnecting: false,
     login: vi.fn(), addPlayer: vi.fn(), updatePlayer: vi.fn(), deletePlayer: vi.fn(), logout: vi.fn(),
-    getCredits: vi.fn(() => 100), applyCreditEvent: vi.fn(), changePassword: vi.fn(), topUp: vi.fn(), hasUnpaidPayout: vi.fn(() => false), holdUnsettled: vi.fn(),
+    getCredits: vi.fn(() => 100), applyCreditEvent: vi.fn(), changePassword: vi.fn(), topUp: vi.fn(), hasUnpaidPayout: vi.fn(() => false), hasUnpaidTopUp: vi.fn(() => false), holdUnsettled: vi.fn(),
     ...overrides,
   };
 }

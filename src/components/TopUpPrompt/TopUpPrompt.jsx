@@ -26,7 +26,8 @@ export default function TopUpPrompt({ onClose }) {
   const inputId = useId();
 
   // Focus the input, give focus back on close, close on Escape and keep Tab inside the dialog. Closing is always allowed, also while a code is
-  // out (#256): the call goes on by itself, and the 7 taps open nothing until it is answered (hasUnpaidPayout).
+  // out (#256): the call stays queued for this sign-in only (a sign-out or a reload can drop it; Log out and the browser warn first), and the 7 taps
+  // open nothing until it is answered (hasUnpaidPayout).
   useEffect(() => {
     alive.current = true;
     const previous = focusTarget();

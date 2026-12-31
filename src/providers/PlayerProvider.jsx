@@ -69,18 +69,20 @@ export function PlayerProvider({ children }) {
   }, []);
   const changingRef = useRef(false); // a password change is running (`changePassword`)
   const signingInRef = useRef(false); // a log-in or sign-up is running (`signInOnce`)
-  // Payouts sent or queued and not answered yet. A reload or a closed tab loses them, and any kept ones, so it warns.
+  // Payouts sent or queued and not answered yet. A reload or a closed tab loses them, any kept ones and an unanswered top-up, so it warns.
   const unpaidRef = useRef(0);
   const topUpsRef = useRef(0); // top-ups unanswered: not reset by a sign-out, the server may still apply one (#256)
+  const ownTopUpsRef = useRef(0); // this sign-in's: what a reload or a Log out would drop
   const countUnpaid = useCallback((n) => {
     unpaidRef.current = n;
-    if (n > 0 || owedRef.current.size) window.addEventListener("beforeunload", warnUnpaid);
+    if (n > 0 || owedRef.current.size || ownTopUpsRef.current > 0) window.addEventListener("beforeunload", warnUnpaid);
     else window.removeEventListener("beforeunload", warnUnpaid);
   }, []);
   useEffect(() => () => window.removeEventListener("beforeunload", warnUnpaid), []);
   // `orAnyCall` (the hidden top-up): also true while any bet, settle or top-up is unanswered. The shown balance may then be under the server's (a bet it
   // may yet refuse, which a cleared table no longer lists; a top-up whose prompt was closed, #256).
   const hasUnpaidPayout = useCallback((orAnyCall) => unpaidRef.current > 0 || (!!orAnyCall && (openRef.current.size > 0 || topUpsRef.current > 0)), []);
+  const hasUnpaidTopUp = useCallback(() => ownTopUpsRef.current > 0, []); // for the Log out confirm: a sign-out drops a queued one
 
   const setCredits = useCallback((credits) => {
     playerRef.current = { ...playerRef.current, credits };
@@ -219,6 +221,7 @@ export function PlayerProvider({ children }) {
       if (kept.length) owedRef.current.set(identityOf(leaving), kept);
     }
     openRef.current.clear();
+    ownTopUpsRef.current = 0;
     sessionRef.current += 1;
     countUnpaid(0);
     setRefusedResend(null);
@@ -396,14 +399,20 @@ export function PlayerProvider({ children }) {
       });
     };
     topUpsRef.current += 1;
+    ownTopUpsRef.current += 1;
+    countUnpaid(unpaidRef.current); // warns before a reload while it is unanswered
     enqueue({ quiet: true, optimistic: 0, call }, (_, outcome) => {
       topUpsRef.current -= 1;
+      if (sessionRef.current === session) {
+        ownTopUpsRef.current -= 1;
+        countUnpaid(unpaidRef.current);
+      }
       // enqueue reports a dropped call (sign-out, other player) as "confirmed" too, so check for that here: no badge then.
       const ok = outcome === "confirmed" && applied && !!playerRef.current && sessionRef.current === session;
       if (ok) showChange(confirmed() - before); // enqueue has already set the new balance
       resolve(ok ? { ok: true } : { ok: false, locked: locked !== null, retryAfter: locked?.retryAfter });
     });
-  }), [enqueue, getCredits, showChange]);
+  }), [enqueue, getCredits, showChange, countUnpaid]);
 
   // The +/- badge next to the balance fades after a moment. //
   useEffect(() => {
@@ -413,8 +422,8 @@ export function PlayerProvider({ children }) {
   }, [creditChange]);
 
   const value = useMemo(
-    () => ({ player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, holdUnsettled }),
-    [player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, holdUnsettled]
+    () => ({ player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, retryRestore: restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, hasUnpaidTopUp, holdUnsettled }),
+    [player, getShoeKey, creditChange, refusedResend, reconnecting, notice, restoring, restoreFailed, restore, skipRestore, login, addPlayer, updatePlayer, changePassword, changingPassword, deletePlayer, logout, getCredits, applyCreditEvent, topUp, hasUnpaidPayout, hasUnpaidTopUp, holdUnsettled]
   );
 
   return <PlayerContext.Provider value={value}>{children}</PlayerContext.Provider>;
