@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, act, within } from "@testing-library/react";
+import { scrolls } from "./setup";
 import ConfirmDialog from "../components/SettingsControls/ConfirmDialog";
 import { HintLayer, HintI, HintText, Section, Group, Row, Radio, Switch, Slider } from "../components/SettingsControls/Controls";
 
@@ -392,5 +393,38 @@ describe("ConfirmDialog", () => {
     fireEvent.keyDown(document, { key: "Escape" });
     expect(first).not.toHaveBeenCalled();
     expect(second).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #256 C11: Safari ignores scroll-padding when Tab moves the focus, so the layer asks for the scroll itself. Where it lands is e2e/settings.spec.js.
+describe("HintLayer brings what Tab reached into view (#256 C11)", () => {
+  const show = () => render(
+    <HintLayer>
+      <header className="s-head"><button type="button">in the head</button></header>
+      <button type="button">in the page</button>
+      <div className="dirty"><button type="button">in the save bar</button></div>
+      <div className="ed-tools"><button type="button">in the chart tools</button></div>
+      <div className="dlg"><button type="button">in a dialog</button></div>
+    </HintLayer>,
+  );
+  const release = (name, key) => fireEvent.keyUp(screen.getByRole("button", { name }), { key });
+
+  it("on the Tab key's release, the least it takes", () => {
+    show();
+    release("in the page", "Tab");
+    expect(scrolls).toEqual([{ el: screen.getByRole("button", { name: "in the page" }), options: { block: "nearest" } }]);
+  });
+
+  it("for no other key, and not for a click", () => {
+    show();
+    for (const key of ["Enter", " ", "ArrowDown", "Shift"]) release("in the page", key);
+    fireEvent.click(screen.getByRole("button", { name: "in the page" }));
+    expect(scrolls).toEqual([]);
+  });
+
+  it.each(["in the head", "in the save bar", "in the chart tools", "in a dialog"])("not for what shows already: a control %s", (name) => {
+    show();
+    release(name, "Tab");
+    expect(scrolls).toEqual([]);
   });
 });
