@@ -129,7 +129,7 @@ describe("Log out?", () => {
 
   it.each([
     [GamePhases.PRE_DEAL, ""],
-    [GamePhases.RESULTS, " This hand ends and any bets on it are lost."], // the payout can't be sent once signed out
+    [GamePhases.RESULTS, ""], // decided: Log out sends the payout, or keeps it for the next sign-in (#256)
     [GamePhases.POST_ROUND, ""],
   ])("in %s names the stake only while a hand is unsettled", (phase, words) => {
     renderUI(<NavButtons />, { path: "/game", game: { phase } });

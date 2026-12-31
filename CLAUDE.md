@@ -61,7 +61,9 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   sends ledger calls one at a time and shows server balance + chips still on the table + optimistic
   changes awaiting an answer. Any ledger error reloads the balance from `/me`. `getCredits()` never reads
   a stale balance.
-  A payout owed at a sign-out is kept in memory (#256, `openRef` / `owedRef`): the unanswered bets and settle of each round with a payout, under userName + email.
+  A payout owed at a sign-out is kept in memory (#256, `openRef` / `owedRef`): the unanswered bets and settle of each round with a settle, amount 0 included (it is the round's history; only payouts above 0 are called owed), under userName + email.
+  A round whose results are showing (phase RESULTS) is settled at the sign-out too (#256 D2): GameProvider registers `holdUnsettled` (runs `FINISH_RESULTS` purely) and `signIn(null)` keeps that settle. At Log out, with the token still there, it is also sent at once without waiting
+  (so `logout` signs out here before `logoutPlayer()`, and `api.js` awaits `swap` only when one runs, or the token would be read after it was cleared); a yes drops it unless a sign-in is running (that one re-sends and re-reads). A hand in play or the dealer still playing loses its stake, as does `SETTLING_HANDS` (no outcome computed yet).
   That player's next sign-in in this tab sends them before anything new, with the same `requestId`, and never for another player (a replayed bet would be charged to them).
   A rename answered after a sign-out moves the kept calls to the new userName + email, and sends them at once if that player is already signed back in.
   A re-send is the kept call followed by `getMe()`, retried as a pair, so the replayed answer's `credits` is never shown. The game is told only of a refused payout

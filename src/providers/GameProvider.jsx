@@ -25,7 +25,7 @@ const warnUnsaved = (e) => { e.preventDefault(); e.returnValue = ""; }; // its o
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(gameReducer, initialGameState, (s) => ({ ...s, settings: readLook(s.settings) })); // starts with the last look, so no flash before the saved settings load
-  const { player, getCredits, applyCreditEvent, refusedResend } = usePlayer();
+  const { player, getCredits, applyCreditEvent, refusedResend, holdUnsettled } = usePlayer();
   const signedIn = player != null;
   const { deckCount, includeCutCard, playTimeout, autoDealDelay } = state.settings;
   const { pathname } = useLocation();
@@ -110,6 +110,11 @@ export function GameProvider({ children }) {
       appliedSeq.current = event.seq;
     }
   }, [state.creditEvents, applyCreditEvent]);
+
+  // A sign-out asks for the settle it would lose (#256): the reducer is pure, so this is what paying the results on show would emit.
+  // At Log out stateRef still holds them: resetGame's render comes after logout() has asked.
+  useEffect(() => holdUnsettled?.(() => gameReducer(stateRef.current, { type: "FINISH_RESULTS" })
+    .creditEvents.find((event) => event.kind === "settle" && event.seq > appliedSeq.current)), [holdUnsettled]);
 
   // A payout kept over a sign-out and then refused (#256): an earlier round's notice. It survives START_GAME; SIGN_OUT clears it.
   useEffect(() => {

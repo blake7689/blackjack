@@ -200,6 +200,16 @@ const gate = () => {
 const auth = (call) => call.init.headers.Authorization;
 
 describe("password change token swap (#171)", () => {
+  // Log out sends the last settle and clears the token right after (#256).
+  it("with no swap running, a request goes out within the call, with the token held then", async () => {
+    const fetch = respond({});
+    setToken("mine");
+    const sent = apiPost("/ledger/settle", {});
+    clearToken();
+    expect(fetch.mock.calls.map(([, init]) => init.headers.Authorization)).toEqual(["Bearer mine"]);
+    await sent;
+  });
+
   it("makes requests wait while the swap runs, then sends them with the new token", async () => {
     const fetch = respond({});
     setToken("old");

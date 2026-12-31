@@ -46,7 +46,8 @@ export async function swapToken(run) {
 }
 
 async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated = false, retried = false) {
-  if (!ungated) await swap;
+  // Waits only while a swap runs: otherwise the token is read and the request sent at once, so Log out's last settle goes out before the token is cleared (#256).
+  if (!ungated && swap) await swap;
   const token = getToken();
   const session = signOuts;
   const res = await fetch(`${API_BASE}${url}`, {

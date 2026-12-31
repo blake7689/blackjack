@@ -45,6 +45,9 @@ async function fakeFetch(url, { method, headers, body }) {
       server.ledger.push(sent);
       server.balances[name] -= sent.amount;
       return reply(200, { credits: server.balances[name] });
+    case "POST /ledger/settle":
+      server.balances[name] += sent.payout;
+      return reply(200, { credits: server.balances[name] });
     default:
       throw new Error(`no fake for ${method} ${path}`);
   }
@@ -196,13 +199,16 @@ describe("a refused payout and sign-out (#196)", () => {
   });
 });
 
-// #238 S3: the reducer settles the decided round, but the player is gone before the event is applied: nothing goes out, least of all to the next account.
+// #256 D2 (reverses #238 S3, where nothing went out): the decided round's payout goes with the player who won it, never with the next account.
 describe("Log out while the results show", () => {
   afterEach(() => { shoes.next = null; });
 
-  it("sends no payout (the dialog says the bets are lost), and the next account's balance and table are clean", async () => {
-    const calls = [];
-    vi.stubGlobal("fetch", (url, init) => { calls.push(url); return fakeFetch(url, init); });
+  it("sends the payout once with that player's token, and the next account's balance and table are clean", async () => {
+    const settles = [];
+    vi.stubGlobal("fetch", (url, init) => {
+      if (url.endsWith("/ledger/settle")) settles.push([init.headers.Authorization, JSON.parse(init.body).payout]);
+      return fakeFetch(url, init);
+    });
     shoes.next = stackedShoe(["10", "10", "9", "6", "K"]);
     const ctx = await setup();
     act(() => ctx.actions.addBet(10));
@@ -216,7 +222,8 @@ describe("Log out while the results show", () => {
     await flush();
     await ctx.signIn("bob");
     await advance();
-    expect(calls.filter((url) => url.endsWith("/ledger/settle"))).toEqual([]);
+    expect(settles).toEqual([["Bearer alice", 20]]);
+    expect(server.balances).toEqual({ alice: 1010, bob: 500 });
     expect(ctx.player.player).toMatchObject({ userName: "bob", credits: 500 });
     expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, payoutNotice: null, session: { rounds: 0, net: 0 } });
   });

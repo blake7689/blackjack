@@ -1,4 +1,4 @@
-import { test, expect, stubApi, seedRandom, login, submitLogin, placeBet, ACCOUNT_PASSWORD } from './fixtures';
+import { test, expect, stubApi, seedRandom, login, submitLogin, placeBet, settleBody, ACCOUNT_PASSWORD, VEGAS } from './fixtures';
 
 // BlackJackAPI#71: changing the username or email, and deleting the profile, need the current password. The stub follows the API's rules and records
 // every body. Runs in all three projects: where the focused field ends up depends on the screen's size and engine.
@@ -366,6 +366,35 @@ test('a payout still being sent at Log out goes out, the very same, after signin
   expect(api.settles[0]).toEqual(JSON.parse(bodies[0]));
   expect(api.settles[0].payout).toBe(5);
   await expect(page.locator('#bal')).toHaveText('$995');
+});
+
+// The verdict shows one Rate of Play before the round is paid: the dialog is opened first, so its danger button can be pressed inside that step.
+test('Log out while the verdict shows, before the round is paid: the payout is sent at once, and only once (#256)', async ({ page }) => {
+  const api = await stubApi(page, { settings: { ...VEGAS, playTimeout: 3000 } });
+  await seedRandom(page, 183);
+  await login(page);
+  await placeBet(page);
+  await page.getByRole('button', { name: 'Deal', exact: true }).click();
+  await page.getByRole('button', { name: 'Surrender' }).click({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Menu' }).click();
+  await page.getByRole('button', { name: 'Log out' }).click();
+  const confirm = page.getByRole('dialog', { name: 'Log out?' }).getByRole('button', { name: 'Log out' });
+  await expect(page.locator('.msg .verdict')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Next hand' })).toHaveCount(0); // not yet paid
+  expect(api.settles).toEqual([]);
+  await confirm.click();
+  await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
+  // sent at Log out, before any sign-in, with the token it took with it
+  await expect.poll(() => api.settles.length).toBe(1);
+  expect(api.requests.find((r) => r.endpoint === 'POST /ledger/settle').auth).toBe('Bearer e2e-token');
+
+  await page.getByRole('link', { name: 'Log in' }).click(); // by hand: a reload would drop a kept payout
+  await page.getByPlaceholder('Username or Email').fill('tester');
+  await page.getByPlaceholder('Password').fill('not-a-real-password');
+  await page.getByRole('button', { name: 'Log in', exact: true }).click();
+
+  await expect(page.locator('#bal')).toHaveText('$995');
+  expect(api.settles).toEqual([settleBody(5)]); // once
 });
 
 test('a re-sent payout the server refuses is told on the table (#256)', async ({ page }) => {
