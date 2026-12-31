@@ -2,9 +2,12 @@ import { createElement, lazy, useEffect, useState } from "react";
 
 const KEY = "bj.chunkReload";
 
-// A reload is safe when the app itself would not warn about leaving (#256): its beforeunload listeners say so for a round in play, a payout not
-// answered or kept, and unsaved work. Offline it would land on the browser's offline page.
-const canReload = () => navigator.onLine && window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+// A reload is safe when the app itself would not warn about leaving (#256): its beforeunload listeners say so for a round in play, a payout or top-up
+// not answered and unsaved work. Offline it would land on the browser's offline page. `autoReload` marks the question as this module's: a strategy
+// draft that is handed back after the reload does not object to it (usePlayerItems).
+const canReload = () => navigator.onLine && window.dispatchEvent(Object.assign(new Event("beforeunload", { cancelable: true }), { autoReload: true }));
+// Set for good once this module reloads, so the browser's own question, asked next, is not raised for such a draft either.
+export let autoReloading = false;
 
 // A lazy chunk that will not load (a tab left open across a deploy, or offline) would white-screen the app (no error boundary). Reload once to get the
 // new build's chunk names; the flag in sessionStorage stops a second failure (still offline) from looping, and a successful load clears it (#169).
@@ -19,6 +22,7 @@ export function guardImport(load, stuck) {
       if (sessionStorage.getItem(KEY) !== "1") { sessionStorage.setItem(KEY, "1"); reload = true; }
     } catch { /* no flag can be kept, so a reload could loop: fail instead */ }
     if (!reload) throw failed;
+    autoReloading = true;
     window.location.reload();
     return new Promise(() => {}); // never settles: the page is reloading
   };
