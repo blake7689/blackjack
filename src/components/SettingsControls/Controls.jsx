@@ -68,8 +68,8 @@ export function HintLayer({ className, children }) {
   };
 
   // Safari ignores scroll-padding when Tab moves the focus, so it could stay behind the head or the save bar; scrollIntoView obeys it (#256 C11). On the
-  // key only, so a tap or a click never moves the page. Not for what is fixed or stuck: it shows already, and asking would move the page under it.
-  const onKeyUp = (e) => { if (e.key === "Tab" && !e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) e.target.scrollIntoView({ block: "nearest" }); };
+  // key only, so a tap or a click never moves the page. Not for what is fixed or stuck: it shows already, and asking would move the page under it. Nor on Ctrl+Tab (another browser tab).
+  const onKeyUp = (e) => { if (e.key === "Tab" && !e.ctrlKey && !e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) e.target.scrollIntoView({ block: "nearest" }); };
 
   return (
     <div className={className} onClickCapture={onClickCapture} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onFocus={onFocus} onBlur={hide} onKeyUp={onKeyUp}>
