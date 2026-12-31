@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { useGameActions, useGameState } from "./useGame";
 import { useBetting, useStrategies } from "./useStrategies";
-import { leaveGuard } from "../utils/leaveGuard";
+import { useLeaveGuard } from "./useLeaveGuard";
 import { UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { planInvalid, planOf } from "../utils/strategy/betting";
 import { rampInvalid, recordOf, writeFailure } from "../utils/strategy/draft";
@@ -26,7 +26,7 @@ async function saveItem({ draft, setDraft, save }, toRecord, noun) {
 
 // The unsaved work of Analytics > Strategy (#256), saved and discarded as one, like Settings: the choices (`edits`, only what differs from the
 // saved settings) and the two editors' drafts. Held by the page, so it outlives the section and the filters. `onRefused`: an editor's part did
-// not save. While anything is unsaved, the app's own links ask first (`leaving`).
+// not save. While anything is unsaved, the app's own links and the browser's Back ask first (`leaving`).
 export function useStrategyForm(onRefused) {
   const { settings, settingsUnloaded, savedSettings: account } = useGameState();
   const { changeSettings } = useGameActions();
@@ -102,14 +102,8 @@ export function useStrategyForm(onRefused) {
     editors.forEach((e) => e.pending && e.store.setDraft(null));
   };
 
-  const dirty = changed.length > 0 || strategies.dirty || betting.dirty;
-  useEffect(() => {
-    if (!dirty) return undefined;
-    leaveGuard.ask = (go) => setLeaving({ go });
-    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", warn);
-    return () => { leaveGuard.ask = null; window.removeEventListener("beforeunload", warn); };
-  }, [dirty]);
+  const askLeave = useCallback((go) => setLeaving({ go }), []);
+  useLeaveGuard(changed.length > 0 || strategies.dirty || betting.dirty, askLeave);
 
   const shownNotice = notice && (notice.length ? { text: notice.map((p) => p.text).join(" "), error: true } : { text: "Saved" });
   return { edits, pick, count, canSave, saving, save, discard, notice: shownNotice, leaving, stay: () => setLeaving(null) };
