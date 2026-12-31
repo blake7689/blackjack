@@ -1,6 +1,10 @@
+import { useId, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
+import { useDialogFocus } from "../../hooks/useDialogFocus";
 import Wordmark from "../Wordmark/Wordmark";
 import "../../pages/pages.css";
+import "../SettingsControls/Dialog.css";
 
 // The standalone screens (#87, DESIGN section 8): the page frame Home, Log in and Create an account share, Loading ("Shuffling up...", while a saved
 // session is restored, which can take a cold API start) and Error ("Can't reach the table"). Each screen puts the (decorative) wordmark first and names itself. //
@@ -52,5 +56,31 @@ export function ErrorScreen({ onRetry, onHome, crash = false }) {
         <Link className="btn" to="/" onClick={onHome}>Home</Link>
       </div>
     </Page>
+  );
+}
+
+// A lazy page or sheet that could not be loaded while a reload would cost something (#256, utils/lazyReload.js). //
+export function PageFailed() {
+  return (
+    <Page>
+      <Wordmark className="wm" />
+      <div role="alert"><h1>Couldn&apos;t load this page.</h1></div>
+      <Link className="btn primary" to="/game">Back to the table</Link>
+    </Page>
+  );
+}
+
+export function SheetFailed({ onClose }) {
+  const ref = useRef(null);
+  const titleId = useId();
+  useDialogFocus(ref, onClose);
+  return createPortal(
+    <div className="dlg-overlay">
+      <div ref={ref} className="dlg" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <h2 id={titleId}>Couldn&apos;t load the table rules.</h2>
+        <div className="dlg-act"><button type="button" className="btn plain" onClick={onClose}>Close</button></div>
+      </div>
+    </div>,
+    document.body,
   );
 }

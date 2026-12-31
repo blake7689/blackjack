@@ -2,12 +2,11 @@ import { Suspense, useEffect, useId, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useGameState, useGameActions } from "../../hooks/useGame";
 import { useNavActions } from "../../hooks/useNavActions";
-import { lazyReload } from "../../utils/lazyReload";
+import RulesSheet from "../RulesSheet/lazy";
 import { FELTS } from "../../utils/theme";
 import { selectArrows } from "../SettingsControls/radioArrows";
 import "./TopBar.css";
 
-const RulesSheet = lazyReload(() => import("../RulesSheet/RulesSheet")); // #169: loaded when first opened
 
 export const Icon = ({ id }) => <svg aria-hidden="true" focusable="false"><use href={`#${id}`} /></svg>;
 

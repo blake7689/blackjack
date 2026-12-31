@@ -1,6 +1,6 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { lazyReload } from "../../utils/lazyReload";
+import RulesSheet from "../RulesSheet/lazy";
 import { FlightContext } from "../../context/FlightContext";
 import { cardTiming, clearLanded, landed, queue, reserve, spots } from "../../utils/cardAnimation";
 import { sweepCards } from "../../utils/cardFx";
@@ -42,7 +42,6 @@ const NO_TIP = { text: "", rec: [] }; // Show odds with Strategy help off: the t
 const SETTINGS_UNLOADED = "Saved settings not loaded. Rules may differ. Retrying...";
 // FeltPrint calls centrePrint (layout reads) after every one of its own renders; memoized, that is when its settings or box change, not on every board render (#140).
 const FeltPrint = memo(FeltPrintBase);
-const RulesSheet = lazyReload(() => import("../RulesSheet/RulesSheet")); // #169: loaded when first opened
 const subscribeLanded = (l) => { landed.listeners.add(l); return () => landed.listeners.delete(l); };
 const ROUND_SOUND = { win: "win", bj: "win", even: "win", lose: "lose", bust: "lose", surrender: "lose" }; // verdict kind -> sound and buzz (a push has neither)
 

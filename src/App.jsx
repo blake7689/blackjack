@@ -2,15 +2,15 @@ import { Suspense } from "react";
 import { Routes, Route, Navigate } from "react-router-dom";
 import { lazyReload } from "./utils/lazyReload";
 import Sprite from "./components/Sprite/Sprite";
-import { ErrorScreen, LoadingScreen } from "./components/PageScreens/PageScreens";
+import { ErrorScreen, LoadingScreen, PageFailed } from "./components/PageScreens/PageScreens";
 import Home from "./pages/Home";
 import Login from "./pages/Login";
 import Game from "./pages/Game"
 import { usePlayer } from "./hooks/usePlayer";
 import "./App.css";
 
-const Settings = lazyReload(() => import("./pages/Settings")); // #169: the biggest page, off the first-paint chunk
-const Stats = lazyReload(() => import("./pages/Stats/Stats"));
+const Settings = lazyReload(() => import("./pages/Settings"), PageFailed); // #169: the biggest page, off the first-paint chunk
+const Stats = lazyReload(() => import("./pages/Stats/Stats"), PageFailed);
 
 export default function App() {
   const { restoring, restoreFailed, retryRestore, skipRestore } = usePlayer();
