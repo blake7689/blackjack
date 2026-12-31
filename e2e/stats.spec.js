@@ -254,6 +254,8 @@ test('the strategy picker on /stats saves the setting (#15)', async ({ page }) =
   const deviations = page.getByRole('radio', { name: 'Basic + deviations', exact: true }); // the betting choice is named after it (#252)
   await deviations.click();
   await expect(deviations).toBeChecked();
+  expect(api.saves).toEqual([]); // a draft until the bar saves it (#256)
+  await page.getByRole('button', { name: 'Save changes' }).click();
   await expect.poll(() => api.saves.at(-1)?.strategyId).toBe('basic-dev');
 });
 

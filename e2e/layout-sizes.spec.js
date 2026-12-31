@@ -495,7 +495,9 @@ for (const [w, h] of SIZES) {
       await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name: 'Strategy' }).click();
       await expect(page.locator('[data-pick-strategy]')).toHaveCount(22);
       await step('E2 /stats, the picker with 22 strategies');
-      await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click(); // saved at once
+      await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
+      await step('E2b the picker with the save bar'); // a draft until the bar saves it (#256)
+      await btn(page, 'Save changes').click();
       await btn(page, 'Table').click();
       await btn(page, 'Next hand').click();
       // the ramp asks for $99,899,001: the line suggests the balance instead (#250). Then the widest line it could write, put in as it stands.
@@ -534,11 +536,16 @@ for (const [w, h] of SIZES) {
       expect.soft(reset.x >= 0 && reset.y >= 0 && reset.x + reset.width <= w && reset.y + reset.height <= h, `${size}, reset question: ${JSON.stringify(reset)}`).toBe(true);
       await step('E5c the reset question');
       await btn(page, 'Keep my changes').click();
+      // The chart's tools are sticky inside the chart: while it is only just coming on screen they pass under the save bar (#256), as any content
+      // does under a bottom bar. Audit with the chart on screen, where the tools stick above the bar.
+      const chartOnScreen = () => page.locator('.ed .chart').evaluate((el) => el.scrollIntoView({ block: 'center' }));
       await part(/^Soft/).click();
+      await chartOnScreen();
       await step('E6 soft hands');
       await part(/^Pairs/).click();
       await page.getByLabel('Unit', { exact: true }).fill('0');
       await page.getByLabel('Name', { exact: true }).fill('');
+      await chartOnScreen();
       await step('E7 pairs, with both field errors');
 
       await page.locator('[data-cell="pAvA"]').click();
@@ -675,6 +682,8 @@ for (const [w, h] of SIZES) {
       await page.getByRole('button', { name: 'Insurance rule' }).click();
       await onScreen('B9 the insurance rule');
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+      // the insurance line low on the screen: the chart tools above it are then whole, not half way under the page head as the sheet's close leaves them
+      await page.getByRole('button', { name: 'Insurance rule' }).evaluate((el) => el.scrollIntoView({ block: 'end' }));
       await step('B10 the editor with its insurance line');
 
       await page.getByRole('button', { name: /^Overview/ }).click();

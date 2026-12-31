@@ -23,6 +23,15 @@ export function draftOf({ id, name, chart, deviations, betRamp, countRules = nul
 
 export const rampInvalid = ({ bet, unit, units }) => bet && !(/^\d{1,5}$/.test(unit) && Number(unit) >= 1 && units.every((u) => /^\d{1,3}$/.test(u)));
 
+// A refused save or delete in plain words. The edits stay on screen either way.
+export function writeFailure(err, verb, noun) {
+  if (!err.status) return `No connection, so this wasn't ${verb}d. Try again.`;
+  if (err.status === 429) return "Too many requests. Wait a moment, then try again.";
+  if (err.status === 404) return `This ${noun} can't be saved to your account. Use Duplicate to save a copy.`;
+  if (err.status === 400 || err.status === 409) return err.message;
+  return `Couldn't ${verb} the ${noun}. Try again.`;
+}
+
 // "<name> copy" in at most 40 UTF-16 units (what the server counts): the name is cut to 35, never ending on half a surrogate pair.
 export const copyName = (name) => `${name.trim().slice(0, 35).replace(/[\uD800-\uDBFF]$/, "")} copy`;
 

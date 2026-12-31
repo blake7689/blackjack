@@ -102,6 +102,8 @@ export function planDraftOf({ id, name, unit, maxBet, steps, onWin, onLoss, atEn
 
 export const isPlanDirty = (draft) => !!draft && JSON.stringify(planOf(draft)) !== draft.base;
 
+export const planInvalid = (draft) => Object.values(planProblems(draft)).some(Boolean);
+
 // Which of the editor's fields can't be saved.
 export function planProblems(draft) {
   const { steps } = planOf(draft);

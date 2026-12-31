@@ -54,11 +54,12 @@ export function GameProvider({ children }) {
   // section 8); a failed load starts it with the settings it has. The sign-in pages count as entry routes too: whereRef lags the route commit
   // (Login's nav("/") may not have rendered yet), so a player can still read "/login" here (#144). //
   const loadedRef = useRef(false);
-  const savesRef = useRef({}); // this sign-in's settings saves (`save`, below)
+  const savesRef = useRef({}); // this sign-in's settings saves (`save`, below) and `account`, what the account holds: loaded, then each accepted save
   const load = useCallback((saved) => {
     const settings = sanitizeSettings(saved);
     dispatch({ type: "LOAD_SETTINGS", saved, shoe: createShoe(settings.deckCount, settings.includeCutCard) });
     loadedRef.current = true;
+    savesRef.current.account = settings;
     return settings;
   }, []);
   // null: nothing wrong. {}: the first load failed, retrying. { saved }: a retry answered; it waits for a break between rounds.
@@ -180,9 +181,10 @@ export function GameProvider({ children }) {
       queue.waiting = null;
       // No token after a failed save: a 401 whose sign-out has not rendered yet. Otherwise send without one and get that 401 (#256).
       if (queue !== savesRef.current || (afterFailure && !getToken())) return false;
-      const sent = saveSettings({ v: SETTINGS_VERSION, ...queue.newest });
+      const body = queue.newest;
+      const sent = saveSettings({ v: SETTINGS_VERSION, ...body });
       const answered = () => { queue.sent = null; };
-      sent.then(answered, answered);
+      sent.then(() => { answered(); queue.account = body; }, answered);
       queue.sent = sent;
       return sent.catch((err) => queue.waiting ?? Promise.reject(err));
     };
@@ -234,6 +236,7 @@ export function GameProvider({ children }) {
       if (!signedInRef.current) return Promise.resolve(); // a guest keeps them here only
       return loadedRef.current ? warnWhileUnsaved(save(next)) : Promise.reject(new Error("Settings have not loaded yet"));
     },
+    getSavedSettings: () => savesRef.current.account, // undefined until the saved settings have loaded
     getPhase: () => stateRef.current.phase,
   }), [makeShoe, getCredits, save, warnWhileUnsaved]);
 

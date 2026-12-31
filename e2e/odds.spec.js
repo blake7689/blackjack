@@ -51,6 +51,7 @@ test('switched on under /stats > Strategy, the figures come to the table; off, t
   await toggle.press('Space');
   await expect(toggle).toBeChecked();
   await expectNoSeriousA11y(page, '/stats, Strategy with Show odds');
+  await btn(page, 'Save changes').click(); // a draft until the bar saves it (#256)
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ showOdds: true });
   await btn(page, 'Table').click();
   await expect(tip(page)).toHaveClass(/\bon\b/); // the height is kept before any decision

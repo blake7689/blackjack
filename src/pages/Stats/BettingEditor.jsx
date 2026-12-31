@@ -1,7 +1,7 @@
 import { Switch } from "../../components/SettingsControls/Controls";
 import { useBetting } from "../../hooks/useStrategies";
 import { newRequestId } from "../../utils/ledgerCall";
-import { planDraftOf, planOf, planProblems } from "../../utils/strategy/betting";
+import { planDraftOf, planProblems } from "../../utils/strategy/betting";
 import { COUNTS } from "./codes";
 import ItemEditor from "./ItemEditor";
 
@@ -17,9 +17,8 @@ const ERRORS = {
   steps: "1 to 10 whole numbers from 1 to 999, with commas between them.",
   count: "Each count takes a whole number from 0 to 999.",
 };
-const invalid = (draft) => Object.values(planProblems(draft)).some(Boolean);
 const blank = () => planDraftOf({ id: newRequestId(), name: "Custom", unit: 25, maxBet: 200, steps: "1,2,4", onWin: "next", onLoss: "first", atEnd: "first", count: null }, false);
-const KIND = { prefix: "bed", attr: "data-betting", draftOf: planDraftOf, recordOf: planOf, blank, invalid };
+const KIND = { prefix: "bed", attr: "data-betting", draftOf: planDraftOf, blank };
 
 // The player's own betting strategies and the editor (#252, ItemEditor).
 export default function BettingEditor() {
