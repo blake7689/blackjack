@@ -490,6 +490,71 @@ test('Analytics on a phone: no keyboard stop of the Strategy section is hidden b
   expect(up.found).toEqual([]);
 });
 
+// #256 C11: a refused save grows the head by the whole message, more than the one line "Saved" adds.
+async function failSaves(page) {
+  await page.route('http://api.e2e.test/api/player/me/settings', (route) => (route.request().method() === 'PUT'
+    ? route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: '{"message":"no"}' })
+    : route.fallback()));
+}
+async function expectWrappedError(page) {
+  const note = page.locator('.s-head .s-note.error');
+  await expect(note).toBeVisible();
+  const lines = await note.evaluate((el) => { const range = document.createRange(); range.selectNodeContents(el); return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size; });
+  expect(lines, 'lines of the error').toBeGreaterThanOrEqual(2);
+}
+
+for (const viewport of [{ width: 360, height: 740 }, { width: 320, height: 568 }]) {
+  test(`no keyboard stop is hidden under a head made taller by a two line error, ${viewport.width}x${viewport.height} (#256 C11)`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await stubApi(page);
+    await failSaves(page);
+    await openSettings(page);
+    await option(page, 'Deck size', '8').click();
+    await saveChanges(page).click();
+    await expectWrappedError(page);
+    await page.getByRole('button', { name: 'Delete profile' }).focus();
+    const up = await hiddenStops(page, 'Shift+Tab', '.s-head');
+    expect(up.stops).toBeGreaterThan(40);
+    expect(up.found, 'behind the page head').toEqual([]);
+  });
+}
+
+test('Analytics on a phone: nor under the two line error of its own save (#256 C11)', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await stubApi(page);
+  await failSaves(page);
+  await login(page);
+  await page.goto('/stats#strategy');
+  await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
+  await saveChanges(page).click();
+  await expectWrappedError(page);
+  await page.locator('#sec-simulator-h').focus();
+  const up = await hiddenStops(page, 'Shift+Tab', '.s-head');
+  expect(up.stops).toBeGreaterThan(10);
+  expect(up.found).toEqual([]);
+});
+
+// The scroll into view is for the Tab key alone (#256 C11): a pointer leaves the page where it is.
+test('a click or a tap on a control half under the head or the save bar does not move the page (#256 C11)', async ({ page, hasTouch }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await stubApi(page);
+  await openSettings(page);
+  await option(page, 'Deck size', '8').click(); // the save bar shows
+  const scroller = page.locator('.settings-screen');
+  for (const [target, bar, above] of [[option(page, 'Surrender', 'None'), page.locator('.s-head'), true], [option(page, 'Soft 17', 'Stands'), page.locator('.dirty'), false]]) {
+    const edge = await bar.boundingBox().then((b) => (above ? b.y + b.height : b.y));
+    const start = await target.boundingBox();
+    await scroller.evaluate((el, by) => { el.scrollTop += by; }, start.y - (edge - start.height / 2));
+    const was = await target.boundingBox();
+    expect(Math.abs(was.y + was.height / 2 - edge), 'half under the bar').toBeLessThan(2);
+    const [x, y] = [was.x + was.width / 2, edge + (above ? 1 : -1) * (was.height / 4)];
+    await (hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+    await expect(target).toHaveAttribute('aria-checked', 'true');
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(Math.abs((await target.boundingBox()).y - was.y), 'the page moved').toBeLessThan(2);
+  }
+});
+
 // Q6 (#238): the bar goes with its buttons.
 for (const name of ['Save changes', 'Discard']) {
   test(`${name} by keyboard puts the focus on the open section's header, on screen; by mouse the page does not move (Q6, #238)`, async ({ page }) => {

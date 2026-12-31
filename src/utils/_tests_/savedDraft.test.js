@@ -1,6 +1,6 @@
 // The strategy draft kept across a sign-out (#238): sessionStorage, read back only for the user name it was written under.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { dropDraft, keepDraft, takeDraft } from "../strategy/savedDraft";
+import { dropDraft, keepDraft, strategyDrafts, takeDraft } from "../strategy/savedDraft";
 import { basicChart } from "../strategy/charts";
 import { initialGameState } from "../gameReducer";
 import { draftOf } from "../strategy/draft";
@@ -71,6 +71,35 @@ describe("keepDraft / takeDraft", () => {
     expect(() => keepDraft("alice", draft)).not.toThrow();
     vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => { throw new Error("blocked"); });
     expect(() => dropDraft()).not.toThrow();
+  });
+});
+
+describe("holds (#256): whether this very draft would be handed back", () => {
+  const holds = (user = "alice", value = draft) => strategyDrafts.holds(user, value);
+
+  it("is true once it is kept, whatever its error or note says by then", () => {
+    keepDraft("alice", draft);
+    expect(holds()).toBe(true);
+    expect(holds("alice", { ...draft, error: "Boom", note: "Saved" })).toBe(true);
+  });
+
+  it("is false with nothing kept, an older edit kept, or another user's copy", () => {
+    expect(holds()).toBe(false);
+    keepDraft("alice", draft);
+    expect(holds("alice", { ...draft, name: "Edited again" })).toBe(false);
+    expect(holds("bob")).toBe(false);
+  });
+
+  it("is false for a draft that would be refused when read back", () => {
+    const bad = { ...draft, units: [] };
+    keepDraft("alice", bad);
+    expect(holds("alice", bad)).toBe(false);
+  });
+
+  it("is false when storage cannot be read", () => {
+    keepDraft("alice", draft);
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
+    expect(holds()).toBe(false);
   });
 });
 

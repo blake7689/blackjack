@@ -316,6 +316,36 @@ describe("the missed cells' cost on /stats (criterion 12)", () => {
     expect(list()).toEqual(lines(europe));
     expect(lines(europe)).not.toEqual(lines(current));
   });
+
+  // #256 D6: the Custom rounds were played under some table of the player's own, so no preset's rules may price them.
+  const customRounds = async (settings) => {
+    const view = renderUI(<Stats />, { path: "/stats", player: { player: me, getShoeKey: () => "key" }, game: { settings: { ...initialGameState.settings, ...settings } } });
+    fireEvent.click(screen.getByRole("button", { name: /^Strategy/ }));
+    await flush();
+    jobs.length = 0;
+    fireEvent.change(screen.getByLabelText("Rules"), { target: { value: "Custom" } });
+    await flush();
+    return view;
+  };
+
+  it("under the Custom filter prices with today's rules when they are Custom too", async () => {
+    const view = await customRounds({ blackjackPayout: "6:5" });
+    expect(jobs.at(-1).rules).toEqual(view.gameState.settings);
+    await reply();
+    expect(list()).toEqual(lines(view.gameState.settings));
+    expect(list()[0]).toContain("≈");
+  });
+
+  it("under the Custom filter shows no cost while today's rules are a preset's: not that preset's figures", async () => {
+    await customRounds({});
+    expect(list()).toHaveLength(4);
+    expect(jobs).toEqual([]); // nothing asked, so no figure can arrive
+    expect(list().join()).not.toContain("≈");
+    fireEvent.change(screen.getByLabelText("Rules"), { target: { value: "Vegas" } }); // and back: priced again
+    await flush();
+    await reply();
+    expect(list()[0]).toContain("≈");
+  });
 });
 
 // Round 1 (#250): best moves whose average returns are the same to the cent are all marked, and only Split reads as approximate.

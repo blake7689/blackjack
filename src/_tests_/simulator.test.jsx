@@ -429,6 +429,19 @@ describe("results", () => {
     check();
   });
 
+  const SKIPS = "The line skips some rounds, so a short dip may not show. Largest drawdown counts every round.";
+  it.each([
+    ["a line with fewer points than rounds says so", {}, true],
+    ["a line with one point to a round does not", { series: [10, -5, 20], dealt: 3, step: 1 }, false],
+    ["nor does a run that dealt nothing", { series: [], dealt: 0, brokeAt: 0 }, false],
+  ])("%s (#256 D7)", async (_, patch, shown) => {
+    await view();
+    set("Seed", "42");
+    await click("Run");
+    worker().say({ summary: summaryWith(patch) });
+    expect(screen.queryByText(SKIPS) !== null).toBe(shown);
+  });
+
   // The ramp bets only at a high count, so the run lasts; basic strategy, flat at the same $10, does not.
   it("say when only the basic comparison went broke", async () => {
     const summary = runSimulation(params({ rounds: 10000, bankroll: 200, seed: 7, strategy: { ...STRATEGIES.basic, betRamp: "10:0,0,0,0,1" } }));

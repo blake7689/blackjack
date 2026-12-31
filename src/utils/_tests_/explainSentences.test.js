@@ -27,7 +27,7 @@ const SENTENCES = [
   // offers
   "Blackjack pays only 6:5, so take the sure 1 to 1.",
   "Insurance loses money unless many tens are left.",
-  "Your blackjack earns more without it.",
+  "On average, your blackjack earns more without it.",
   "Playing on is worth more than half your bet.",
   // basic strategy's reasons
   "You'd lose this often, so taking half back is better.",
@@ -38,7 +38,7 @@ const SENTENCES = [
   "You have the edge: double against {dealer}.",
   "You can't bust, and the hand can get better.",
   "One card can't bust you.",
-  "Standing on {total} against {dealer} loses more than hitting.",
+  "On average, standing on {total} against {dealer} loses more than hitting.",
   "Soft {total} is strong enough.",
   "{total} is strong enough. Another card likely hurts.",
   "The dealer's {up} busts often. Don't bust first.",
@@ -63,7 +63,7 @@ function collect() {
       .replace(/([Aa]gainst) an? (?:\d+|ace)/g, "$1 {dealer}")
       .replace(/(dealer's) \d+/, "$1 {up}")
       .replace(/(count) [+-]?\d+/, "$1 {index}")
-      .replace(/(Standing on|Soft|best for) \d+/, "$1 {total}").replace(/^\d+ (is strong)/, "{total} $1");
+      .replace(/(standing on|Soft|best for) \d+/, "$1 {total}").replace(/^\d+ (is strong)/, "{total} $1");
     (seen.get(key) ?? seen.set(key, new Set()).get(key)).add(raw);
   };
   const ask = (hand, up, settings, strategy, tc, mine) => {
@@ -112,7 +112,7 @@ describe("every sentence explain() can say (#252)", () => {
       "Two hands beat one against an 8.",
       "Two hands beat one against an ace.",
       "You have the edge: double against an ace.",
-      "Standing on 16 against an 8 loses more than hitting.",
+      "On average, standing on 16 against an 8 loses more than hitting.",
     ]));
   });
 

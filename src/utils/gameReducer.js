@@ -6,7 +6,7 @@ import { BlackjackPayouts, DoubleOn, NoHoleCardLoss, SurrenderOptions } from "./
 import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranceStake, roundNet, spotHands } from "./blackjackLogic";
 import { cardsRemaining, shownTrueCount } from "./cards";
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
-import { gradeDecision, STRATEGIES, UNLOADED } from "./strategy/recommend";
+import { gradeDecision, STRATEGIES, strategyOf, UNLOADED } from "./strategy/recommend";
 import { nextStep, PRESETS, samePlan } from "./strategy/betting";
 import { roundSummary } from "./strategy/roundSummary";
 import { naturals, sessionMarks } from "./strategy/roundTips";
@@ -106,8 +106,8 @@ export const initialGameState = {
   // The odds worker's answers this round (#252), by the question asked (odds/view.js oddsRequest): {} until answered. Kept past the round's
   // end; the next DEAL, a table reset and sign-out clear them.
   answers: {},
-  strategy: STRATEGIES.basic, // the active strategy record (SET_STRATEGY); SIGN_OUT puts basic back
-  ungraded: false, // the saved strategy had not loaded at some time in this round (#238), so its decisions are not graded
+  strategy: STRATEGIES.basic, // the chosen strategy's record (SET_STRATEGY), in force from the next deal; SIGN_OUT puts basic back
+  ungraded: false, // the round was dealt before the saved strategy had loaded (#238), so its decisions are not graded
   // The chosen betting plan (SET_BETTING; null = none), the step it is on and the rounds won (above 0) or lost (below 0) in a row (#252): FINISH_RESULTS
   // moves both by the round's net. Session only.
   betting: null,
@@ -197,6 +197,7 @@ const emptyRound = {
   refusedSpots: [],
   autoDealBroke: false,
   decisions: [],
+  roundStrategy: null, // the strategy the round was dealt with (#256): the whole round is tipped and graded by it (strategyOf)
 };
 
 const total = (amounts) => cents(amounts.reduce((sum, a) => sum + a, 0));
@@ -485,13 +486,14 @@ function finishResults(state) {
   if (state.phase !== GamePhases.RESULTS) return state;
   // Always settle, even a total loss, so the server closes the round.
   const payout = cents(state.hands.reduce((sum, h) => sum + h.payout, 0));
-  const round = roundFor(state);
-  const { decisions, hands, dealer, strategy, settings } = state;
+  const played = { ...state, strategy: strategyOf(state) }; // a switch during the round is for the next one (#256)
+  const round = roundFor(played);
+  const { decisions, hands, dealer, strategy, settings } = played;
   const n = state.session.rounds + 1;
   const staked = stakedOn(hands);
   const net = roundNet(hands);
   const { beat, ...marks } = marksOf(state, net);
-  const session = { ...tallied(state.ungraded ? state.session : addToSession(state.session, state), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
+  const session = { ...tallied(state.ungraded ? state.session : addToSession(state.session, played), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
   return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: stepAfter(state.betting, state.betStep, net), stepBefore: state.betStep,
     lastRound: state.ungraded ? null : { n, decisions, hands, dealer, strategy, settings, marks: { beat, ...marks } } },
     { kind: "settle", amount: payout, ...(round && { round }) });
@@ -518,7 +520,7 @@ export function gameReducer(state, action) {
       return { ...resetTable(finishResults(state), action.shoe, action.phase), autoDealPaused: false };
 
     case "SET_STRATEGY":
-      return { ...state, strategy: action.strategy, ungraded: state.ungraded || action.strategy === UNLOADED };
+      return { ...state, strategy: action.strategy };
 
     case "SET_BETTING": // the step belongs to the way of betting: another one starts at its first
       return { ...state, betting: action.plan, ...(!samePlan(state.betting, action.plan) && { betStep: 0, stepBefore: null }) };
@@ -591,6 +593,7 @@ export function gameReducer(state, action) {
         autoDealPending: false,
         answers: {},
         lastRound: null,
+        roundStrategy: state.strategy,
         ungraded: state.strategy === UNLOADED,
         betTc: shownTrueCount(state.runningCount, cardsRemaining(state.shoe)),
         betShoe: state.shoeSeq,

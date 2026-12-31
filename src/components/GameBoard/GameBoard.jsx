@@ -1,6 +1,6 @@
 import { memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
-import { lazyReload } from "../../utils/lazyReload";
+import RulesSheet from "../RulesSheet/lazy";
 import { FlightContext } from "../../context/FlightContext";
 import { cardTiming, clearLanded, landed, queue, reserve, spots } from "../../utils/cardAnimation";
 import { sweepCards } from "../../utils/cardFx";
@@ -21,6 +21,7 @@ import { centrePrint } from "../../utils/centrePrint";
 import { discardCount } from "../../utils/cards";
 import { cents, severalSpots } from "../../utils/blackjackLogic";
 import { tipFor } from "../../utils/strategy/advice";
+import { useStrategies } from "../../hooks/useStrategies";
 import { oddsRequest, oddsView } from "../../utils/odds/view";
 import { DEFAULT_CHIP, effectiveChip, visibleChips } from "../../utils/chips";
 import TopBar from "../TopBar/TopBar";
@@ -42,7 +43,6 @@ const NO_TIP = { text: "", rec: [] }; // Show odds with Strategy help off: the t
 const SETTINGS_UNLOADED = "Saved settings not loaded. Rules may differ. Retrying...";
 // FeltPrint calls centrePrint (layout reads) after every one of its own renders; memoized, that is when its settings or box change, not on every board render (#140).
 const FeltPrint = memo(FeltPrintBase);
-const RulesSheet = lazyReload(() => import("../RulesSheet/RulesSheet")); // #169: loaded when first opened
 const subscribeLanded = (l) => { landed.listeners.add(l); return () => landed.listeners.delete(l); };
 const ROUND_SOUND = { win: "win", bj: "win", even: "win", lose: "lose", bust: "lose", surrender: "lose" }; // verdict kind -> sound and buzz (a push has neither)
 
@@ -135,7 +135,8 @@ export default function GameBoard() {
     vibrate(result);
   }, [kind]);
   // Strategy help (#3): the tip line's words and the keys Coach marks, worked out once for both. null when there is nothing of theirs to say.
-  const tip = tipFor(state, { credits: player ? player.credits : 0, busy });
+  const { status } = useStrategies();
+  const tip = tipFor(state, { credits: player ? player.credits : 0, busy, failed: status === "failed" });
   // Show odds (#15): GameProvider asks as soon as there is a decision (cards may still be flying); shown once the player can act.
   const { showOdds } = settings;
   const odds = showOdds ? oddsView(state, { credits: player ? player.credits : 0, busy }, state.answers[oddsRequest(state)]) : null;
@@ -152,7 +153,8 @@ export default function GameBoard() {
     seats.map((h) => [h.tag, h.cards.length, h.hiddenCards.length, h.bet, h.result, h.isDouble ? 1 : 0, h.baseStake ?? 0, h.insurance ?? 0, h.insurancePayout ?? 0].join(".")).join("|"),
     dealer.cards.length, dealerHole.cards.length, phase, !!offers, !!lineNotice, reconnecting, peek, verdict?.kind, !!shuf, settings.showTotals,
   ].join(",");
-  const [scroll, syncScroll] = useSeatsScroll(seatsRef, stageInRef, seats.length, asking ? selectedHandIndex : -1, layoutKey, !hands.length);
+  // `tight` too: its class change rewrites className, which drops the `under` the hook added by hand, so the hook measures again (#256 C8)
+  const [scroll, syncScroll] = useSeatsScroll(seatsRef, stageInRef, seats.length, asking ? selectedHandIndex : -1, `${layoutKey},${tight}`, !hands.length);
   useCentrePrint(stageInRef, `${layoutKey},${scroll},${tight}`); // scroll and tight change the seats' boxes too
 
   // With two or more hands the results are held for a moment (#252): a late tap on Stand lands on Next hand. The one hold rule: the key and the felt obey it.

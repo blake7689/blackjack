@@ -61,7 +61,7 @@
   .settings-screen.stats:has(> .dirty) .ed-tools { bottom: 104px; }
   .settings-screen.stats:has(> .dirty):has(.ed-tools) { scroll-padding-bottom: calc(232px + var(--safe-b)); }
 }
-/* the head's message makes it taller by as many lines as it wraps to (--note-h, Stats.jsx): the headings and a focused cell stay under it */
+/* the head's message makes it taller by as many lines as it wraps to (--note-h, PageHead): the headings and a focused cell stay under it */
 .settings-screen.stats:has(.s-note) .ed .chart .cr:first-child { top: calc(var(--s-head-h) + var(--note-h)); }
 .settings-screen.stats:has(.s-note):has(.ed-tools) { scroll-padding-top: calc(var(--s-head-h) + var(--note-h) + 28px); }
 .ed-pal { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 2px; }

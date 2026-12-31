@@ -36,6 +36,7 @@ function MistakeTile({ stats }) {
       {value}
       {note && <small>{note}</small>}
       {known > 0 && <small>What the strategy's moves were worth on average, less what yours were, on the cards seen at the time. Not money taken from you.</small>}
+      {known > 0 && mistakeCost === 0 && <small>On the cards seen, your moves were worth about as much as the strategy's, or more.</small>}
     </StatTile>
   );
 }

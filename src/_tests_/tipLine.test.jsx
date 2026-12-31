@@ -1,11 +1,12 @@
 // The tip line, Coach's ring and Check's announcement on the table (#3 phase 2; criteria 5-8).
 import { describe, it, expect, vi } from "vitest";
-import { screen, fireEvent, render, act } from "@testing-library/react";
+import { screen, fireEvent, render, act, cleanup } from "@testing-library/react";
 import TipLine from "../components/TipLine/TipLine";
 import Dock from "../components/Dock/Dock";
 import GameBoard from "../components/GameBoard/GameBoard";
 import { StrategyProvider } from "../providers/StrategyProvider";
-import { STRATEGIES } from "../utils/strategy/recommend";
+import { STRATEGIES, UNLOADED } from "../utils/strategy/recommend";
+import { StrategiesContext } from "../context/StrategiesContext";
 import { renderUI } from "./testUtils";
 import { gameReducer, initialGameState, nextAutoAction } from "../utils/gameReducer";
 import { RULE_PRESETS } from "../utils/rulePresets";
@@ -328,5 +329,27 @@ describe("StrategyProvider", () => {
   it.each(["basic", "0f8fad5b-d9cb-469f-a165-70867728950e", "constructor", "__proto__", "", undefined])("%s plays basic", (id) => {
     expect(mount(id).dispatch).not.toHaveBeenCalled();
     expect(mount(id, STRATEGIES["basic-dev"]).dispatch.mock.calls).toEqual([[{ type: "SET_STRATEGY", strategy: STRATEGIES.basic }]]);
+  });
+});
+
+describe("the table's tip line when the chosen strategy cannot be loaded (#256)", () => {
+  const NOTE = "Couldn't load your strategy. No tips yet, still trying.";
+  const board = (status) => {
+    const game = {
+      ...initialGameState, phase: GamePhases.PRE_DEAL, seenIds: ["x"], strategy: UNLOADED,
+      settings: { ...initialGameState.settings, strategyHelp: "coach", strategyId: "0f8fad5b-d9cb-469f-a165-70867728950e" },
+    };
+    const list = { all: Object.values(STRATEGIES), custom: [], status, dirty: false };
+    return renderUI(<StrategiesContext.Provider value={list}><GameBoard /></StrategiesContext.Provider>, { game });
+  };
+
+  it("says so while the load has failed, not while it is loading or once it is in", () => {
+    board("failed");
+    expect(document.querySelector(".tip-line").textContent).toContain(NOTE);
+    for (const status of ["loading", "loaded"]) {
+      cleanup();
+      board(status);
+      expect(screen.queryByText(NOTE)).toBeNull();
+    }
   });
 });

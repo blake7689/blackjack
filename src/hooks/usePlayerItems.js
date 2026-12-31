@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { autoReloading } from "../utils/lazyReload";
 import { retryWait } from "../utils/retryWait";
 import { useGameActions } from "./useGame";
 import { usePlayer } from "./usePlayer";
@@ -151,12 +152,18 @@ export function usePlayerItems(kind, chosenId) {
     }
   }, [kind, signedIn, dirty, shownDraft, user]);
 
+  // Except for the chunk reload (utils/lazyReload.js, #256) when the kept copy is this very draft: it comes back, and /stats, where it is saved, may
+  // be the page that needs the reload.
   useEffect(() => {
     if (!dirty) return undefined;
-    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
+    const warn = (e) => {
+      if ((e.autoReload || autoReloading) && kind.drafts.holds(user, shownDraft)) return;
+      e.preventDefault();
+      e.returnValue = "";
+    };
     window.addEventListener("beforeunload", warn);
     return () => window.removeEventListener("beforeunload", warn);
-  }, [dirty]);
+  }, [kind, dirty, user, shownDraft]);
 
   return useMemo(
     () => ({ all, custom, status, draft: shownDraft, dirty, writing, lost, dismissLost: () => setLost(null), setDraft, closeClean, save, remove }),

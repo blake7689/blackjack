@@ -21,11 +21,13 @@ const ENTRY_ROUTES = new Set(["/", "/login", "/signup"]);
 const REFUSED_PAYOUT_READ_MS = 4000;
 // The least auto deal shows each hand of the results before taking the cards (#252).
 const HAND_READ_MS = 1000;
+// The least a round's tip stays up under auto deal with Post Round Tips (#256). The deal's delay shows it too, so the results wait only for the rest.
+const TIP_READ_MS = 3000;
 const warnUnsaved = (e) => { e.preventDefault(); e.returnValue = ""; }; // its own function: a shared one would let one warning remove another's
 
 export function GameProvider({ children }) {
   const [state, dispatch] = useReducer(gameReducer, initialGameState, (s) => ({ ...s, settings: readLook(s.settings) })); // starts with the last look, so no flash before the saved settings load
-  const { player, getCredits, applyCreditEvent, refusedResend, holdUnsettled } = usePlayer();
+  const { player, getCredits, applyCreditEvent, refusedResend, holdUnsettled, giveUpRound } = usePlayer();
   const signedIn = player != null;
   const { deckCount, includeCutCard, playTimeout, autoDealDelay } = state.settings;
   const { pathname } = useLocation();
@@ -137,7 +139,7 @@ export function GameProvider({ children }) {
   }, [question]);
 
   // One timer drives the automatic steps (dealer, settle, results, next round), each after Rate of Play or, while a card is still moving, after it lands (stepWait).
-  // Auto deal's CONTINUE takes the cards, so it also waits at least the auto deal delay and a moment per hand (#252). Its cleanup cancels it
+  // Auto deal's CONTINUE takes the cards, so it also waits at least the auto deal delay and a moment per hand (#252), and longer for a tip (TIP_READ_MS). Its cleanup cancels it
   // whenever the state moves on or the provider unmounts, so a stale step can never fire into a new game.
   // Auto deal's own steps (CONTINUE, DEAL) wait while the player is off the game page; gating here clears the timer in the same commit.
   const next = nextAutoAction(state);
@@ -147,17 +149,19 @@ export function GameProvider({ children }) {
   const [autoBar, setAutoBar] = useState(null);
   const unread = auto === "DEAL" ? state.payoutNotice : null; // a dependency below: a refusal that arrives while the deal waits restarts the wait
   const toRead = auto === "CONTINUE" ? state.hands.length : 0;
+  const tipped = auto === "CONTINUE" && state.settings.strategyHelp === "check" && !!state.lastRound;
   useEffect(() => {
     if (!autoKey) return;
     const type = autoKey.split("|")[0];
-    const least = Math.max(unread ? REFUSED_PAYOUT_READ_MS : 0, toRead ? Math.max(Number(autoDealDelay), toRead * HAND_READ_MS) : 0);
+    const least = Math.max(unread ? REFUSED_PAYOUT_READ_MS : 0, toRead ? Math.max(Number(autoDealDelay), toRead * HAND_READ_MS) : 0,
+      tipped ? TIP_READ_MS - Number(autoDealDelay) : 0);
     const wait = Math.max(stepWait(Number(type === "DEAL" ? autoDealDelay : playTimeout)), least);
     const timer = setTimeout(() => {
       dispatch({ type, auto: true, refill: makeShoe, credits: getCredits(), shoe: type === "END_ROUND" ? makeShoe() : undefined });
     }, wait);
     if (type === "DEAL" || type === "CONTINUE") setAutoBar({ type, ms: wait, at: performance.now() });
     return () => { clearTimeout(timer); setAutoBar(null); };
-  }, [autoKey, unread, toRead, playTimeout, autoDealDelay, makeShoe, getCredits]);
+  }, [autoKey, unread, toRead, tipped, playTimeout, autoDealDelay, makeShoe, getCredits]);
 
   // A hand in play is lost by a reload (L2-12): the browser asks first. Between rounds (nothing dealt yet, or the round settled) it does not.
   const inPlay = ![GamePhases.NONE, GamePhases.PRE_DEAL, GamePhases.POST_ROUND, GamePhases.END_ROUND].includes(state.phase);
@@ -208,7 +212,10 @@ export function GameProvider({ children }) {
 
   const actions = useMemo(() => ({
     startGame: () => dispatch({ type: "START_GAME", shoe: makeShoe() }),
-    resetGame: (phase = GamePhases.NONE) => dispatch({ type: "RESET_GAME", shoe: makeShoe(), phase }),
+    resetGame: (phase = GamePhases.NONE) => {
+      giveUpRound?.(); // a round in play goes with the table
+      dispatch({ type: "RESET_GAME", shoe: makeShoe(), phase });
+    },
     addBet: (amount, spot = 0) => dispatch({ type: "ADD_BET", amount, spot, credits: getCredits() }),
     addSpots: (spots) => dispatch({ type: "ADD_BET", spots, credits: getCredits() }), // an amount per spot
     undoBet: () => dispatch({ type: "UNDO_BET" }),
@@ -234,12 +241,13 @@ export function GameProvider({ children }) {
       const next = { ...stateRef.current.settings, ...values };
       stateRef.current = { ...stateRef.current, settings: next }; // a second change before this one renders builds on it
       const shoe = Object.keys(values).some((k) => RESET_SETTINGS.includes(k)) ? createShoe(next.deckCount, next.includeCutCard) : undefined;
+      if (shoe) giveUpRound?.();
       dispatch({ type: "SET_SETTING", values, shoe });
       if (!signedInRef.current) return Promise.resolve(); // a guest keeps them here only
       return loadedRef.current ? warnWhileUnsaved(save(next)) : Promise.reject(new Error("Settings have not loaded yet"));
     },
     getPhase: () => stateRef.current.phase,
-  }), [makeShoe, getCredits, save, warnWhileUnsaved]);
+  }), [makeShoe, getCredits, save, warnWhileUnsaved, giveUpRound]);
 
   // `starting`: signed in but the table not started yet, so Home shows Loading instead of its Start Game button (a provider flag, not round state).
   const starting = signedIn && !started;

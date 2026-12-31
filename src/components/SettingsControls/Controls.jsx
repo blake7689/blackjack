@@ -67,8 +67,12 @@ export function HintLayer({ className, children }) {
     if (el && e.target.matches(":focus-visible")) show(el); else hide();
   };
 
+  // Safari ignores scroll-padding when Tab moves the focus, so it could stay behind the head or the save bar; scrollIntoView obeys it (#256 C11). On the
+  // key only, so a tap or a click never moves the page. Not for what is fixed or stuck: it shows already, and asking would move the page under it. Nor on Ctrl+Tab (another browser tab).
+  const onKeyUp = (e) => { if (e.key === "Tab" && !e.ctrlKey && !e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) e.target.scrollIntoView({ block: "nearest" }); };
+
   return (
-    <div className={className} onClickCapture={onClickCapture} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onFocus={onFocus} onBlur={hide}>
+    <div className={className} onClickCapture={onClickCapture} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onFocus={onFocus} onBlur={hide} onKeyUp={onKeyUp}>
       {children}
       {tip && <div className={`hint-tip${tip.below ? " below" : ""}`} aria-hidden="true" style={{ left: tip.left, top: tip.top }}>{tip.text}</div>}
     </div>
@@ -78,8 +82,11 @@ export function HintLayer({ className, children }) {
 // The sticky head of Settings and Analytics: the table's menu (`felt` / `onFelt`: TableMenu), back to the table, the page's name, then whatever
 // the page adds. //
 export function PageHead({ title, onBack, felt, onFelt, children }) {
+  // --note-h: the message under the head makes it taller by as many lines as it wraps to; the scroll padding and the chart's column headings follow (#256 C11).
+  // shortcut: measured at each render, not on a resize; a ResizeObserver if a rotated phone shows it
+  const measure = (head) => head?.parentElement.style.setProperty("--note-h", `${head.querySelector(".s-note")?.offsetHeight ?? 0}px`);
   return (
-    <header className="s-head">
+    <header className="s-head" ref={measure}>
       <TableMenu felt={felt} onFelt={onFelt} />
       <button type="button" className="back" onClick={onBack}><svg aria-hidden="true" focusable="false"><use href="#i-back" /></svg><span>Table</span></button>
       <h1 className="s-title">{title}</h1>

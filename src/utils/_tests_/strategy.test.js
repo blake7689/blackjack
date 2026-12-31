@@ -398,7 +398,7 @@ describe("explain", () => {
     [{ action: "split", cell: "p10v6", deviation: dev("p10v6", "split", 4) }, "At count +4 or more, split."],
     [{ action: "double", cell: "h9v7", deviation: dev("h9v7", "double", 6) }, "At count +3 or more, double."],
     [{ action: "decline", offer: "insurance", cell: "insurance" }, "Insurance loses money unless many tens are left."],
-    [{ action: "decline", offer: "evenMoney", cell: "insurance" }, "Your blackjack earns more without it."],
+    [{ action: "decline", offer: "evenMoney", cell: "insurance" }, "On average, your blackjack earns more without it."],
     [{ action: "decline", offer: "surrender", cell: "h12v10" }, "Playing on is worth more than half your bet."],
     [{ action: "evenMoney", offer: "evenMoney", cell: "insurance", sixToFive: true }, "Blackjack pays only 6:5, so take the sure 1 to 1."],
     [{ action: "surrender", cell: "h16v10" }, "You'd lose this often, so taking half back is better."],
@@ -415,7 +415,7 @@ describe("explain", () => {
     [{ action: "hit", cell: "pAv10" }, "You can't bust, and the hand can get better."],
     [{ action: "hit", cell: "h11v10" }, "One card can't bust you."],
     [{ action: "hit", cell: "p4v10" }, "One card can't bust you."],
-    [{ action: "hit", cell: "h16v10" }, "Standing on 16 against a 10 loses more than hitting."],
+    [{ action: "hit", cell: "h16v10" }, "On average, standing on 16 against a 10 loses more than hitting."],
     [{ action: "stand", cell: "s19v10" }, "Soft 19 is strong enough."],
     [{ action: "stand", cell: "h17vA" }, "17 is strong enough. Another card likely hurts."],
     [{ action: "stand", cell: "p9v7" }, "18 is strong enough. Another card likely hurts."],
@@ -429,7 +429,7 @@ describe("explain", () => {
     expect(explain({ action: "stand", cell: "h11v6" }, "double")).toBe("Your chart says stand.");
     expect(explain({ action: "decline", offer: "surrender", cell: "h16v10" }, "surrender")).toBe("Your chart says not to surrender.");
     expect(explain({ action: "surrender", offer: "surrender", cell: "p10v10" }, "decline")).toBe("Your chart says surrender.");
-    expect(explain({ action: "hit", cell: "h16v10" }, "hit")).toBe("Standing on 16 against a 10 loses more than hitting.");
+    expect(explain({ action: "hit", cell: "h16v10" }, "hit")).toBe("On average, standing on 16 against a 10 loses more than hitting.");
   });
 
   it("has a sentence for every two-card hand of every preset, at a low and a high count", () => {

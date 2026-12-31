@@ -93,6 +93,9 @@
   .spot-row:has(.ins) .dbl { transform: translateX(3px); }
   .spot-row:has(.dbl) .ins { transform: translateX(calc(-100% - 3px)); }
   .side-spot i { left: auto; right: 100%; top: 50%; transform: translateY(-50%); margin: 0 4px 0 0; }
+  /* #256 C8: the first hand's result would leave the felt's left edge (useSeatsScroll), so every result goes under its cards, on one line, from its circle's left edge to the right */
+  .board .stage-in .seats.under:not(.scroll) .seat > .amt { position: relative; top: calc((var(--ch) - var(--spot)) / 2 + 9px); justify-self: end; justify-content: flex-start; width: var(--spot); min-width: 0; flex-wrap: nowrap; }
+  .stage-in .seats.under .seat > .amt .tag { flex: none; max-width: none; white-space: nowrap; }
 }
 /* landscape phones: no room above the circle (the print and the verdict are there), so the side stacks go on its outer side; the circle's column
    grows to hold them (one seat: both outer columns, so the hand stays centred; several: the fan closes up) */
@@ -113,6 +116,11 @@
   .side-spot i { left: 50%; right: auto; top: 100%; transform: translateX(-50%); margin: 2px 0 0; }
   /* scrolling mid-round (#238): a hand scrolled partly out keeps its cards but not its bet circle, which the row's edge would cut in two (it is back at the results) */
   .seats.scroll.turns .seat:not(.active) .spot-row { visibility: hidden; }
+}
+/* #256 C8: under the shortest screens EVEN MONEY's two lines ran past the felt, so they sit closer and start right under the circle (the row keeps its height) */
+@media (max-height: 340px) {
+  .stage-in.spots .seat > .amt:has(.even) { margin: 0 0 1px; }
+  .stage-in.spots .tag.even { line-height: 1.05; }
 }
 /* three hands on a small one: nor under the cards, so the first word starts at the felt's edge; its end may lie on the blank corner of the first card (#238) */
 @media (max-height: 520px) and (max-width: 666px) {

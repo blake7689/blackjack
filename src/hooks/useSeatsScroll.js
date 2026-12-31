@@ -1,6 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { reducedMotion } from "../utils/cardAnimation";
 
+// Where an element starts inside the row, from offsets: a tag's pop-in scale must not change the answer.
+function leftIn(row, el) {
+  let left = 0;
+  for (let e = el; e && e !== row; e = e.offsetParent) left += e.offsetLeft;
+  return left;
+}
+
 // Whether the seats scroll one hand at a time (DESIGN section 4), and keeping the hand in play centred while they do.
 // Up to four hands share one centred row; five or more scroll, and so does a row that does not fit (four on a small landscape phone):
 // anything of a seat reaching past the row's edge. The decision is made once per hand count and stage width (a re-render never resets it),
@@ -43,6 +50,9 @@ export function useSeatsScroll(seatsRef, stageRef, count, active, layoutKey, bet
       if (on && was) { seats.classList.add("scroll"); seats.scrollLeft = left; } // turning it off lost the scroll position
     }
     seats.classList.toggle("scroll", on);
+    // A first hand's result that would leave the row's left edge (an insured hand's two tags, a long word) puts the results under the cards (#256 C8).
+    seats.classList.remove("under");
+    seats.classList.toggle("under", !on && [...seats.querySelectorAll(".seat:first-child .amt > .tag")].some((tag) => leftIn(seats, tag) < 0));
     setScroll(on);
   };
   const sync = () => { if (seatsRef.current && measured.current !== stamp) decide(); };

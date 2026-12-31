@@ -6,7 +6,7 @@ const DO = { hit: "hit", stand: "stand", double: "double", split: "split", surre
 
 const DECLINE = {
   insurance: "Insurance loses money unless many tens are left.",
-  evenMoney: "Your blackjack earns more without it.",
+  evenMoney: "On average, your blackjack earns more without it.",
   surrender: "Playing on is worth more than half your bet.",
 };
 
@@ -52,7 +52,7 @@ export function explain({ action, cell, offer, deviation, sixToFive }, basic) {
     if (soft) return "You can't bust, and the hand can get better.";
     return total <= 11
       ? "One card can't bust you."
-      : `Standing on ${total} against ${dealer} loses more than hitting.`;
+      : `On average, standing on ${total} against ${dealer} loses more than hitting.`;
   }
   if (total >= 17) {
     return soft

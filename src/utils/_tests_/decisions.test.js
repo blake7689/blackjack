@@ -189,7 +189,7 @@ describe("session accuracy", () => {
 
   it("is not touched by a grading failure, and the settle still goes out", () => {
     const s = miss();
-    const broken = gameReducer({ ...s, phase: GamePhases.RESULTS, strategy: null }, { type: "FINISH_RESULTS" });
+    const broken = gameReducer({ ...s, phase: GamePhases.RESULTS, strategy: null, roundStrategy: null }, { type: "FINISH_RESULTS" });
     const { decisions, misses, rounds, net, losses } = s.session;
     // the graded counts stay as they were; the round's money is still counted
     expect(broken.session).toMatchObject({ decisions, misses, rounds: rounds + 1, net: 2 * net, losses: losses + 1 });
@@ -300,9 +300,22 @@ describe("round summary on the settle event", () => {
     expect(over).toMatchObject({ kind: "settle", amount: 95 });
   });
 
+  // #256 D1: the history must show the round as the player was coached through it.
+  it("is graded by the strategy the round was dealt with, not one chosen mid-round", () => {
+    const standing = { ...STRATEGIES.basic, id: "stands", chart: "S".repeat(340), deviations: false }; // Basic hits this 12
+    let s = dealt(["10", "10", "2", "8", "5"]);
+    s = run(s, { type: "SET_STRATEGY", strategy: standing });
+    s = act(s, "HIT");
+    s = act(s, "STAND");
+    while (s.phase !== GamePhases.POST_ROUND) s = run(s, { type: nextAutoAction(s) });
+    const { round } = settleOf(s);
+    expect([round.decisions, round.misses]).toEqual([2, 0]);
+    expect(round.detail.hands[0].d[0]).toMatchObject({ a: "hit", want: "hit" });
+  });
+
   it("is left off when building it fails, and the settle still goes out", () => {
     const { state } = bigRound();
-    const event = finish(state, { strategy: null });
+    const event = finish(state, { strategy: null, roundStrategy: null });
     expect(event).not.toHaveProperty("round");
     expect(event).toMatchObject({ kind: "settle", amount: 95 });
   });

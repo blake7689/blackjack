@@ -394,3 +394,63 @@ test('opening Simulator below a long open Strategy leaves its header on screen, 
   const barEnd = await page.locator('.s-head').evaluate((el) => el.getBoundingClientRect().bottom);
   await expect.poll(async () => (await simulator.boundingBox()).y).toBeGreaterThanOrEqual(barEnd);
 });
+
+// #256 D6: the API filters by the preset's name as stored (RoundService: r.Preset == preset), the fake API the same.
+test('the Rules filter lists Custom and shows only those rounds (#256 D6)', async ({ page }) => {
+  const rounds = sampleRounds(8).map((r, i) => (i % 3 === 0 ? { ...r, preset: 'Custom' } : r)); // three of the eight
+  const api = await start(page, { rounds });
+  await page.getByLabel('Rules').selectOption('Custom');
+  await section(page, 'History').click();
+  await expect(page.locator('.rnd')).toHaveCount(3);
+  await section(page, 'Overview').click();
+  await expect(tile(page, 'Rounds')).toHaveText('3');
+  expect(api.history.map((r) => r.preset)).toEqual(api.history.map(() => 'Custom'));
+  await page.getByLabel('Rules').selectOption('');
+  await expect(tile(page, 'Rounds')).toHaveText('8');
+});
+
+// The words of `locator`, all on screen and inside the box that holds them, with nothing scrolling sideways.
+async function expectWhole(locator) {
+  await locator.scrollIntoViewIfNeeded();
+  await expect(locator).toBeInViewport({ ratio: 1 });
+  expect(await locator.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const host = el.closest('.tile, figure, .why-pop, .sec-b').getBoundingClientRect();
+    const scroller = el.closest('.settings-screen');
+    return {
+      cut: [...range.getClientRects()].filter((r) => r.width && (r.left < Math.max(0, host.left) - 1 || r.right > Math.min(innerWidth, host.right) + 1)).length,
+      sideways: document.documentElement.scrollWidth > innerWidth || (!!scroller && scroller.scrollWidth > scroller.clientWidth),
+    };
+  })).toEqual({ cut: 0, sideways: false });
+}
+
+// #256 D7: the approved words, on the two smallest phones.
+for (const viewport of [{ width: 320, height: 568 }, { width: 375, height: 667 }]) {
+  test.describe(`the new Analytics words at ${viewport.width}x${viewport.height} (#256 D7)`, () => {
+    test.use({ viewport });
+
+    test("the accuracy head, the $0 mistake cost and the simulator line's note are word for word and whole", async ({ page }) => {
+      await start(page, { rounds: sampleRounds(8).map((r) => ({ ...r, mistakeCost: r.misses ? 0 : null })) });
+
+      await section(page, 'Overview').click();
+      const nothing = page.getByText("On the cards seen, your moves were worth about as much as the strategy's, or more.", { exact: true });
+      await expectWhole(nothing);
+      await expect(tile(page, 'What mistakes cost')).toContainText('$0');
+
+      await section(page, 'Strategy').click();
+      const head = page.locator('figure', { has: page.getByRole('slider', { name: 'Accuracy by day' }) }).locator('figcaption');
+      await expect(head.locator('span')).toHaveText('Accuracy by day · last day');
+      await expect(head.locator('b')).toHaveText(/^\d+%$/);
+      await expectWhole(head);
+      const [words, figure] = [await head.locator('span').boundingBox(), await head.locator('b').boundingBox()];
+      expect(words.x + words.width <= figure.x || words.y + words.height <= figure.y, 'the figure lies on the words').toBe(true);
+
+      await section(page, 'Simulator').click();
+      await page.getByRole('button', { name: 'Run', exact: true }).click();
+      const skips = page.getByText('The line skips some rounds, so a short dip may not show. Largest drawdown counts every round.', { exact: true });
+      await expect(skips).toBeVisible({ timeout: 45_000 });
+      await expectWhole(skips);
+    });
+  });
+}

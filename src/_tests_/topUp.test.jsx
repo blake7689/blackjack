@@ -277,17 +277,18 @@ describe("TopUpPrompt", () => {
       expect(document.activeElement).toBe(input());
     });
 
-    it("while a request is out Submit and Cancel are disabled and skipped: Tab and shift-Tab keep focus on the input", async () => {
+    it("while a request is out Submit is disabled and skipped: Tab stays between the input and Cancel", async () => {
       topUp.mockReturnValue(new Promise(() => {}));
       show();
       await send();
+      const cancel = screen.getByRole("button", { name: "Cancel" });
       expect(screen.getByRole("button", { name: "Submit" }).disabled).toBe(true);
-      expect(screen.getByRole("button", { name: "Cancel" }).disabled).toBe(true);
-      expect(document.activeElement).toBe(input());
+      expect(cancel.disabled).toBe(false);
+      cancel.focus();
       expect(tab()).toBe(false);
       expect(document.activeElement).toBe(input());
       expect(tab(true)).toBe(false);
-      expect(document.activeElement).toBe(input());
+      expect(document.activeElement).toBe(cancel);
     });
   });
 
@@ -298,32 +299,11 @@ describe("TopUpPrompt", () => {
     };
     beforeEach(() => { topUp.mockReturnValue(new Promise(() => {})); });
 
-    it("Cancel is disabled and a click does nothing", async () => {
+    it("Cancel and Escape still close it (#256)", async () => {
       await busy();
-      const cancel = screen.getByRole("button", { name: "Cancel" });
-      expect(cancel.disabled).toBe(true);
-      fireEvent.click(cancel);
-      expect(onClose).not.toHaveBeenCalled();
-    });
-
-    it("Escape is ignored: the prompt stays open and onClose is not called", async () => {
-      await busy();
-      fireEvent.keyDown(document, { key: "Escape" });
-      expect(onClose).not.toHaveBeenCalled();
-      expect(dialog()).not.toBeNull();
-    });
-
-    it("after a refusal Cancel is enabled and Escape closes again", async () => {
-      const pending = deferred();
-      topUp.mockReturnValue(pending.promise);
-      await busy();
-      fireEvent.keyDown(document, { key: "Escape" });
-      expect(onClose).not.toHaveBeenCalled();
-      await act(async () => { pending.resolve({ ok: false, locked: false }); });
-      expect(screen.getByRole("button", { name: "Cancel" }).disabled).toBe(false);
-      fireEvent.keyDown(document, { key: "Escape" });
-      expect(onClose).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(onClose).toHaveBeenCalledTimes(1);
+      fireEvent.keyDown(document, { key: "Escape" });
       expect(onClose).toHaveBeenCalledTimes(2);
     });
 

@@ -18,8 +18,10 @@ const okPlan = ({ id, name, unit, maxBet, steps, onWin, onLoss, atEnd, byCount, 
   strings(id, name, unit, maxBet, steps, base) && STEP_MOVES.includes(onWin) && STEP_MOVES.includes(onLoss) && END_MOVES.includes(atEnd)
   && typeof byCount === "boolean" && Array.isArray(count) && count.length === 5 && strings(...count) && typeof exists === "boolean";
 
-// One kept draft: { keep(user, draft), take(user), drop() }. Storage can be blocked or full: a draft not kept is no worse than before.
+// One kept draft: { keep(user, draft), holds(user, draft), take(user), drop() }. Storage can be blocked or full: a draft not kept is no worse than
+// before, and `holds` says whether this very draft would be handed back.
 function keptAt(key, valid) {
+  const written = (user, draft) => JSON.stringify({ user, draft: { ...draft, error: "", note: "" } });
   const drop = () => {
     try {
       sessionStorage.removeItem(key);
@@ -29,8 +31,15 @@ function keptAt(key, valid) {
     drop,
     keep(user, draft) {
       try {
-        sessionStorage.setItem(key, JSON.stringify({ user, draft: { ...draft, error: "", note: "" } }));
+        sessionStorage.setItem(key, written(user, draft));
       } catch { /* nothing to do */ }
+    },
+    holds(user, draft) {
+      try {
+        return valid(draft) && sessionStorage.getItem(key) === written(user, draft);
+      } catch {
+        return false;
+      }
     },
     // The kept draft for `user`, or null. Anyone else's, or a damaged one, is deleted.
     take(user) {

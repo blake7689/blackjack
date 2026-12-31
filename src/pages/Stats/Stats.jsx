@@ -13,7 +13,7 @@ import { useBetting, useStrategies } from "../../hooks/useStrategies";
 import { useStrategyForm } from "../../hooks/useStrategyForm";
 import { leaveGuard } from "../../utils/leaveGuard";
 import { getSessionStart } from "../../utils/playerEngine";
-import { RULE_PRESETS } from "../../utils/rulePresets";
+import { CUSTOM, RULE_PRESETS } from "../../utils/rulePresets";
 import { RANGES, rangeStart } from "../../utils/stats";
 import History from "./History";
 import Overview from "./Overview";
@@ -68,13 +68,7 @@ function Analytics() {
     <HintLayer className="settings-screen stats">
       <PageHead title="Analytics" onBack={() => (leaveGuard.ask ? leaveGuard.ask(toTable) : toTable())}>
         <button type="button" className="icon-btn" aria-label="Settings" onClick={() => goSettings()}><Icon id="i-settings" /></button>
-        {form.notice && (
-          // --note-h: the chart's column headings stick under the head, which a wrapped message makes taller (Editor.css)
-          // shortcut: measured at each render, not on a resize; a ResizeObserver if a rotated phone shows it
-          <div role="status" className={`s-note${form.notice.error ? " error" : ""}`} ref={(el) => el?.closest(".stats").style.setProperty("--note-h", `${el.offsetHeight}px`)}>
-            {form.notice.text}
-          </div>
-        )}
+        {form.notice && <div role="status" className={`s-note${form.notice.error ? " error" : ""}`}>{form.notice.text}</div>}
       </PageHead>
       <div className="s-body">
         <div className="st-filters">
@@ -88,7 +82,7 @@ function Analytics() {
             <label htmlFor="st-rules">Rules</label>
             <select id="st-rules" value={preset} onChange={(e) => setPreset(e.target.value)}>
               <option value="">All</option>
-              {Object.keys(RULE_PRESETS).map((name) => <option key={name} value={name}>{name}</option>)}
+              {[...Object.keys(RULE_PRESETS), CUSTOM].map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
           </div>
         </div>

@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { usePlayer } from "../hooks/usePlayer";
 import { useGameState, useGameActions } from "../hooks/useGame";
@@ -6,6 +6,7 @@ import { useNavActions } from "../hooks/useNavActions";
 import LeaveWords from "../components/SettingsControls/LeaveWords";
 import { useTheme } from "../hooks/useTheme";
 import { useSections } from "../hooks/useSections";
+import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { SETTING_RANGES } from "../utils/gameReducer";
@@ -138,15 +139,10 @@ export default function Settings() {
   useEffect(() => { saved.current = settings; });
   useEffect(() => () => applyTheme(saved.current, !!window.matchMedia?.("(prefers-color-scheme: light)")?.matches), []);
 
-  // While there are unsaved changes: Table, Log out (and the table menu's Home / Settings / Log out) ask first (useNavActions / leaveGuard), and so does a page unload.
-  const dirty = changed.length > 0;
-  useEffect(() => {
-    if (!dirty) return undefined;
-    leaveGuard.ask = (go) => setAsking({ kind: "leave", go });
-    const warn = (e) => { e.preventDefault(); e.returnValue = ""; };
-    window.addEventListener("beforeunload", warn);
-    return () => { leaveGuard.ask = null; window.removeEventListener("beforeunload", warn); };
-  }, [dirty]);
+  // While there are unsaved changes: Table, Log out, the table menu's Home / Settings / Log out, the browser's Back and a page unload ask first.
+  // Not once signed out: there is nothing left to save, and no dialog to answer.
+  const askLeave = useCallback((go) => setAsking({ kind: "leave", go }), []);
+  useLeaveGuard(!!player && changed.length > 0, askLeave);
 
   if (!player) return <SignedOut notice={signInNotice} to="manage settings" />;
 
