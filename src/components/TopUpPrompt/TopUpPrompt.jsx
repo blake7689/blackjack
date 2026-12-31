@@ -22,17 +22,17 @@ export default function TopUpPrompt({ onClose }) {
   const dialogRef = useRef(null);
   const inputRef = useRef(null);
   const alive = useRef(true);
-  const busyRef = useRef(false); // read by the key handler, which must not re-subscribe (and refocus) when busy changes
   const titleId = useId();
   const inputId = useId();
 
-  // Focus the input, give focus back on close, close on Escape and keep Tab inside the dialog.
+  // Focus the input, give focus back on close, close on Escape and keep Tab inside the dialog. Closing is always allowed, also while a code is
+  // out (#256): the call goes on by itself, and the 7 taps open nothing until it is answered (hasUnpaidPayout).
   useEffect(() => {
     alive.current = true;
     const previous = focusTarget();
     inputRef.current.focus();
     const onKeyDown = (e) => {
-      if (e.key === "Escape") return busyRef.current ? undefined : onClose(); // not mid-flight: it would reopen a second top-up
+      if (e.key === "Escape") return onClose();
       if (e.key !== "Tab") return;
       const items = dialogRef.current.querySelectorAll("input, button:not(:disabled)");
       const first = items[0];
@@ -61,11 +61,9 @@ export default function TopUpPrompt({ onClose }) {
     setCode("");
     setError("");
     setBusy(true);
-    busyRef.current = true;
     const res = await topUp(sent);
     if (!alive.current) return; // closed while waiting
     if (res.ok) return onClose();
-    busyRef.current = false;
     setBusy(false);
     setError(res.locked ? lockedMessage(res.retryAfter) : FAILED);
     inputRef.current.focus();
@@ -94,7 +92,7 @@ export default function TopUpPrompt({ onClose }) {
         {error && <p className="ferr" role="alert">{error}</p>}
         {busy && reconnecting && <p role="status">Reconnecting...</p>}
         <div className="dlg-act">
-          <button type="button" className="btn plain" disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="button" className="btn plain" onClick={onClose}>Cancel</button>
           <button type="submit" className="btn primary" disabled={busy}>Submit</button>
         </div>
       </form>

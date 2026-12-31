@@ -56,15 +56,16 @@ export function PlayerProvider({ children }) {
   const signingInRef = useRef(false); // a log-in or sign-up is running (`signInOnce`)
   // Payouts sent or queued and not answered yet. A reload or a closed tab loses them, and any kept ones, so it warns.
   const unpaidRef = useRef(0);
+  const topUpsRef = useRef(0); // top-ups unanswered: not reset by a sign-out, the server may still apply one (#256)
   const countUnpaid = useCallback((n) => {
     unpaidRef.current = n;
     if (n > 0 || owedRef.current.size) window.addEventListener("beforeunload", warnUnpaid);
     else window.removeEventListener("beforeunload", warnUnpaid);
   }, []);
   useEffect(() => () => window.removeEventListener("beforeunload", warnUnpaid), []);
-  // `orAnyCall` (the hidden top-up): also true while any bet or settle is unanswered. The shown balance may then be under the server's (a bet it may yet
-  // refuse, which a cleared table no longer lists).
-  const hasUnpaidPayout = useCallback((orAnyCall) => unpaidRef.current > 0 || (!!orAnyCall && openRef.current.size > 0), []);
+  // `orAnyCall` (the hidden top-up): also true while any bet, settle or top-up is unanswered. The shown balance may then be under the server's (a bet it
+  // may yet refuse, which a cleared table no longer lists; a top-up whose prompt was closed, #256).
+  const hasUnpaidPayout = useCallback((orAnyCall) => unpaidRef.current > 0 || (!!orAnyCall && (openRef.current.size > 0 || topUpsRef.current > 0)), []);
 
   const setCredits = useCallback((credits) => {
     playerRef.current = { ...playerRef.current, credits };
@@ -365,18 +366,22 @@ export function PlayerProvider({ children }) {
     let applied = false;
     let locked = null;
     let before = 0;
+    // The server's balance as last heard: chips placed while the call is out (its prompt can be closed, #256) are not part of what it added.
+    const confirmed = () => getCredits() - unsentRef.current - pendingRef.current;
     const call = () => {
-      before = getCredits(); // the displayed balance, to show how far the top-up moved it
+      before = confirmed(); // to show how far the top-up moved it
       return topUpApi(code, requestId).then((res) => { applied = true; return res; }, (err) => {
         if (err.status !== 429) throw err;
         locked = { retryAfter: err.retryAfter };
         throw Object.assign(new Error("locked"), { status: 400 }); // a definite refusal: sendLedgerCall must not retry it
       });
     };
+    topUpsRef.current += 1;
     enqueue({ quiet: true, optimistic: 0, call }, (_, outcome) => {
+      topUpsRef.current -= 1;
       // enqueue reports a dropped call (sign-out, other player) as "confirmed" too, so check for that here: no badge then.
       const ok = outcome === "confirmed" && applied && !!playerRef.current && sessionRef.current === session;
-      if (ok) showChange(getCredits() - before); // enqueue has already set the new balance
+      if (ok) showChange(confirmed() - before); // enqueue has already set the new balance
       resolve(ok ? { ok: true } : { ok: false, locked: locked !== null, retryAfter: locked?.retryAfter });
     });
   }), [enqueue, getCredits, showChange]);

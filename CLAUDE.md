@@ -255,7 +255,8 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   (lockout, `Retry-After`) is a definite refusal, never retried. The prompt must never open when the server's balance is 100 or more: the API counts a correct code refused by a guard as a wrong entry toward the
   per-player lockout (5 wrong, then 10 min). So `tapEnabled` in GameBoard needs signed in, PRE_DEAL, shown balance + chips in the circle under 100 (to the cent; chips
   reach the server only at the deal), auto deal not armed, nothing pending, and the tap itself needs no unanswered ledger call (`hasUnpaidPayout(true)`: a re-sent
-  or cleared call is not in the shown figure). The tap area is the whole balance over the bar's height, label and gap included (#256).
+  or cleared call is not in the shown figure, and a top-up whose prompt was closed counts too). The prompt closes at any time, also while busy (#256): the queued
+  call goes on by itself. The tap area is the whole balance over the bar's height, label and gap included (#256).
   Nothing about the feature may be in the DOM before the 7 taps (no role/tabindex/aria on the balance, prompt not rendered). Every refusal shows one
   generic message. The real code is never in the repo, bundle, tests, logs or PR (tests use a dummy).
 - Auto deal (#88): settings `autoDeal` and `autoDealDelay` (0-10000 ms, default 3000; not in `RESET_SETTINGS` or the presets); `autoDealOn(state)` needs `autoDeal`,
