@@ -81,6 +81,8 @@ export function PlayerProvider({ children }) {
   // `resend`: a call kept over a sign-out (#256), sent again with the same requestId.
   const enqueue = useCallback(({ seq, quiet, newRound, optimistic, call, payout, roundId, resend }, report) => {
     const session = sessionRef.current;
+    // Only for this sign-in (#256): a call from before a sign-out must not put "Reconnecting..." on, or take it off, under the next.
+    const waiting = (on) => { if (sessionRef.current === session) setReconnecting(on); };
     const job = quiet ? null : { call, roundId, payout, newRound }; // quiet = the top-up: never kept over a sign-out
     if (job) openRef.current.add(job);
     if (payout) countUnpaid(unpaidRef.current + 1);
@@ -110,8 +112,8 @@ export function PlayerProvider({ children }) {
         let res;
         ({ outcome, res } = skipped && !stop()
           ? { outcome: "rejected" }
-          : await sendLedgerCall(send, { shouldStop: stop, onReconnecting: setReconnecting }));
-        setReconnecting(false);
+          : await sendLedgerCall(send, { shouldStop: stop, onReconnecting: waiting }));
+        waiting(false);
         if (outcome === "dropped" || stop()) return report(seq, "confirmed"); // balances were reset by the sign-out
         openRef.current.delete(job); // answered
         pendingRef.current -= held;
@@ -131,7 +133,7 @@ export function PlayerProvider({ children }) {
         // sendLedgerCall handles its own errors, so this ran after the server answered. The chain must never reject:
         // that would skip every later bet, settle and top-up. A confirmed call was applied, so report it as such.
         console.error("Ledger step failed", seq, err);
-        setReconnecting(false);
+        waiting(false);
         if (stop()) return report(seq, "confirmed"); // as above; the sign-out already reset the balances
         openRef.current.delete(job);
         pendingRef.current -= held;
@@ -205,6 +207,7 @@ export function PlayerProvider({ children }) {
     sessionRef.current += 1;
     countUnpaid(0);
     setRefusedResend(null);
+    setReconnecting(false);
     if (p) {
       setNotice(null);
       shoeKeyRef.current = newRequestId();
