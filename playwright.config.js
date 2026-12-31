@@ -23,11 +23,11 @@ export default defineConfig({
   },
   // E2E_CHANNEL=chrome uses the installed Google Chrome where Playwright's own download cannot run (e.g. blocked by security software).
   // 'phone' re-runs the smoke, top-up, a11y, split, layout, table-art, chips, animations, sound, screens, loop1, loop2, reauth, multihand, strategy, stats, odds, roundtips and betting tests at Pixel 7 size (touch, mobile viewport); `--project=phone` runs only it.
-  // 'webkit' (#167) runs the same specs in WebKit at iPhone 14 size (Safari's engine; no channel exists for it).
+  // 'webkit' (#167) runs the same specs in WebKit at iPhone 14 size (Safari's engine; no channel exists for it), and settings.spec.js for its keyboard stops (#256 C11).
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], channel: process.env.E2E_CHANNEL } },
     { name: 'phone', testMatch: narrowSpecs, use: { ...devices['Pixel 7'], channel: process.env.E2E_CHANNEL } },
-    { name: 'webkit', testMatch: narrowSpecs, use: { ...devices['iPhone 14'] } },
+    { name: 'webkit', testMatch: [narrowSpecs, /settings\.spec\.js/], use: { ...devices['iPhone 14'] } },
   ],
   webServer: {
     // Port 4174, so a local production preview on 4173 (real API) is never picked up.
