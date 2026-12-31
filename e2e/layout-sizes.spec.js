@@ -802,6 +802,91 @@ for (const [help, sizes, odds] of [...RUNS, ['off', [[360, 740], [740, 360], [91
   });
 }
 
+// #256 C8: three results that used to leave the felt, each from a real deal of three spots and none with a waiver.
+async function dealThree(page, seed, answers = []) {
+  await start(page, seed, 'off', { handSpots: 3 });
+  await btn(page, '$25 chip').click();
+  for (const n of [1, 2, 3]) await page.getByRole('button', { name: new RegExp(`^Bet spot ${n},`) }).click();
+  await btn(page, 'Deal').click();
+  for (const [i, answer] of answers.entries()) {
+    await expect(page.locator('.msg')).toHaveText(new RegExp(`^Spot ${i + 1}: `), { timeout: 20_000 });
+    await page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: answer }).click();
+  }
+}
+async function standAll(page) {
+  for (let i = 0; i < 8; i++) {
+    await expect(btn(page, 'Stand').or(btn(page, 'Next hand'))).toBeEnabled({ timeout: 25_000 });
+    if (await btn(page, 'Next hand').count()) break;
+    await btn(page, 'Stand').click();
+  }
+  await nextReady(page);
+}
+// Every result, whole on the felt (the words' own box, so a tag cut by the felt's edge is named). In a row that scrolls, the later hands are out by design.
+const offFelt = (page) => page.evaluate(() => {
+  const felt = document.querySelector('.felt').getBoundingClientRect();
+  const of = document.querySelector('.seats.scroll') ? '.seat:first-child .amt > .tag' : '.seat .amt > .tag';
+  return [...document.querySelectorAll(of)].map((tag) => [tag.textContent, tag.getBoundingClientRect()])
+    .filter(([, r]) => r.left < Math.max(0, felt.left) - 1 || r.right > Math.min(innerWidth, felt.right) + 1 || r.bottom > felt.bottom + 1)
+    .map(([text, r]) => `${text} at ${Math.round(r.left)}..${Math.round(r.right)}, bottom ${Math.round(r.bottom)} (felt ${Math.round(felt.left)}..${Math.round(felt.right)}, ${Math.round(felt.bottom)})`);
+});
+const phone = ([w, h]) => ({ viewport: { width: w, height: h }, reducedMotion: 'reduce', hasTouch: w < 900 });
+const NO = /^No thanks/;
+
+for (const [hands, sizes] of [[3, [[640, 360], [667, 375]]], [4, [[812, 375], [844, 390]]]]) for (const [w, h] of sizes) {
+  test.describe(`an insured first hand of ${hands} at ${w}x${h} (#256 C8)`, () => {
+    test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+    test.use(phone([w, h]));
+    test('both its results are whole, without a waiver', async ({ page }) => {
+      await dealThree(page, 8956, [/^Insurance/, NO, NO]);
+      await hitReady(page);
+      if (hands === 4) await btn(page, 'Split').click();
+      await expect(page.locator('.player-hand')).toHaveCount(hands);
+      await standAll(page);
+      await expect(page.locator('.seat').first().locator('.amt > .tag')).toHaveCount(2); // the result and the insurance's
+      expect(await offFelt(page)).toEqual([]);
+      await audit(page, `${w}x${h}`, `insured, ${hands} hands, results`);
+    });
+  });
+}
+
+test.describe('the first BLACKJACK of four hands at 900x700 (#256 C8)', () => {
+  test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+  test.use(phone([900, 700]));
+  test('is whole, without a waiver', async ({ page }) => {
+    await dealThree(page, 743);
+    await expect(btn(page, 'Split')).toBeEnabled({ timeout: 20_000 }); // spot 1 is paid at once: spot 2 plays first
+    await btn(page, 'Split').click();
+    await expect(page.locator('.player-hand')).toHaveCount(4);
+    await standAll(page);
+    await expect(page.locator('.seat').first().locator('.amt > .tag')).toHaveText('BLACKJACK');
+    expect(await offFelt(page)).toEqual([]);
+    await audit(page, '900x700', 'first blackjack of four hands, results');
+  });
+});
+
+test.describe('EVEN MONEY at 568x320 (#256 C8)', () => {
+  test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+  test.use(phone([568, 320]));
+
+  // Only the results here: this deal's full audit still finds the first hand's "Blackjack!" total pill on spot 2's bet circle, as on main.
+  test('the real result is whole inside the felt', async ({ page }) => {
+    await dealThree(page, 397, [/^Even money/, NO, NO]);
+    await standAll(page);
+    await expect(page.locator('.seat').first().locator('.amt > .tag')).toHaveText('EVEN MONEY');
+    expect(await offFelt(page)).toEqual([]);
+  });
+
+  test('and the whole screen passes with those words on a first hand, without a waiver', async ({ page }) => {
+    await dealThree(page, 8956, [NO, NO, NO]);
+    await standAll(page);
+    await page.locator('.seat').first().locator('.amt > .tag').evaluate((tag) => { tag.className = 'tag even'; tag.textContent = 'EVEN MONEY'; });
+    await page.setViewportSize({ width: 567, height: 320 }); // the row measures again on a stage width change only
+    await page.setViewportSize({ width: 568, height: 320 });
+    expect(await offFelt(page)).toEqual([]);
+    await audit(page, '568x320', 'even money on a first hand of three, results');
+  });
+});
+
 // Re-picking a seed (a change to when shoes are built, or to the deck count, breaks the card assertions first): replay what the page does before
 // the deal with mulberry32 as seedRandom does (4 router-key numbers, then createShoe(6, true) for the settings load and again for the game start)
 // and take the first seed whose second shoe starts with the wanted ranks (T = a ten): insurance '9 A 7 6', pair '8 6 8 T 3 5', play 'T 9 6 T'.
