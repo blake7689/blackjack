@@ -222,3 +222,33 @@ test('seven taps open nothing when the shown balance and the bet in the circle c
   await tapBalance(page, 14);
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
+
+test('the top-up window closes while its code is out; no second one opens until it is answered, and the badge is what was added (#256)', async ({ page }) => {
+  const api = await stubApi(page, { startCredits: 40, topUps: [{ status: 200, credits: 10040 }] });
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route('**/ledger/topup', async (route) => {
+    if (route.request().method() === 'POST') await held;
+    await route.fallback();
+  });
+  await openTable(page);
+  const dialog = page.getByRole('dialog', { name: 'Enter code' });
+  const send = async () => {
+    await tapBalance(page);
+    await dialog.getByLabel('Code').fill(CODE);
+    await dialog.getByRole('button', { name: 'Submit' }).click();
+    await expect(dialog.getByRole('button', { name: 'Submit' })).toBeDisabled();
+  };
+  await send();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await tapBalance(page);
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+
+  await placeBet(page); // a chip while the code is out
+  await expect(shown(page)).toHaveText('$30');
+  release();
+  await expect(shown(page)).toHaveText('$10,030');
+  await expect(page.locator('.delta')).toHaveText('+$10,000');
+  expect(api.topups).toHaveLength(1);
+});

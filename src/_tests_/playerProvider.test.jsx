@@ -2121,3 +2121,153 @@ describe("the notice after a 401 (#238)", () => {
     expect([ctx.player, ctx.notice]).toEqual([null, null]);
   });
 });
+
+describe("a top-up whose prompt may be closed, and Reconnecting over a sign-out (#256)", () => {
+  const tick = (ms) => act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+  });
+  const bet = { seq: 1, kind: "bet", amount: 10, newRound: true, alreadyDeducted: false, handTag: 1 };
+  beforeEach(() => vi.useFakeTimers());
+
+  it("counts as unanswered for the top-up's own question, also over a sign-out and the next sign-in, until it is answered", async () => {
+    const { ctx } = await signedIn();
+    const call = deferred();
+    engine.topUp.mockReturnValue(call.promise);
+    expect(ctx.hasUnpaidPayout(true)).toBe(false);
+    act(() => { ctx.topUp("dummy-code-123"); });
+    await tick(0);
+    expect(ctx.hasUnpaidPayout(true)).toBe(true);
+    expect(ctx.hasUnpaidPayout()).toBe(false); // no payout is owed: a log out says nothing about it
+    act(() => ctx.logout());
+    await act(async () => { await ctx.login({}); });
+    expect(ctx.hasUnpaidPayout(true)).toBe(true); // the server may still apply it
+    await act(async () => { call.resolve({ credits: 10000 }); });
+    await tick(0);
+    expect(ctx.hasUnpaidPayout(true)).toBe(false);
+  });
+
+  it("stops counting when it is dropped unsent by a sign-out", async () => {
+    const { ctx } = await signedIn();
+    const first = deferred();
+    engine.placeBet.mockReturnValue(first.promise);
+    act(() => ctx.applyCreditEvent(bet, vi.fn()));
+    act(() => { ctx.topUp("dummy-code-123"); }); // waits behind the bet
+    act(() => ctx.logout());
+    await act(async () => { first.resolve({ credits: 990 }); });
+    await tick(0);
+    expect(engine.topUp).not.toHaveBeenCalled();
+    expect(ctx.hasUnpaidPayout(true)).toBe(false);
+  });
+
+  it("badges what the server added, not the chips placed while the code was out", async () => {
+    engine.loginPlayer.mockResolvedValue({ ...player, credits: 40 });
+    const { ctx } = await signedIn();
+    const call = deferred();
+    engine.topUp.mockReturnValue(call.promise);
+    act(() => { ctx.topUp("dummy-code-123"); });
+    await tick(0);
+    act(() => ctx.applyCreditEvent({ seq: 1, kind: "local", amount: -10 }, vi.fn())); // the prompt is closed: a chip goes down
+    await act(async () => { call.resolve({ credits: 10040 }); });
+    await tick(0);
+    expect(ctx.player.credits).toBe(10030);
+    expect(ctx.creditChange.delta).toBe(10000);
+  });
+
+  it("Reconnecting is gone at the sign-out itself, not when the old retry next wakes", async () => {
+    const { ctx } = await signedIn();
+    engine.placeBet.mockRejectedValue(refusal(503));
+    act(() => ctx.applyCreditEvent(bet, vi.fn()));
+    await tick(0);
+    expect(ctx.reconnecting).toBe(true);
+    act(() => ctx.logout());
+    expect(ctx.reconnecting).toBe(false);
+    await act(async () => { await ctx.login({}); });
+    expect(ctx.reconnecting).toBe(false);
+  });
+
+  it("a call from before a sign-out that gets no answer afterwards puts no Reconnecting on the next sign-in", async () => {
+    const { ctx } = await signedIn();
+    const call = deferred();
+    engine.placeBet.mockReturnValue(call.promise);
+    act(() => ctx.applyCreditEvent(bet, vi.fn()));
+    await tick(0);
+    act(() => ctx.logout());
+    await act(async () => { await ctx.login({}); });
+    await act(async () => { call.reject(refusal(503)); });
+    expect(ctx.reconnecting).toBe(false);
+  });
+});
+
+describe("a sign-up whose answer was lost (#256)", () => {
+  const form = { userName: " Tester ", email: "T@Example.com ", password: "secret12", firstName: "T", lastName: "E" };
+  const takenText = "Username 'Tester' is already taken.";
+  const taken = () => refusal(400, takenText);
+  async function attempt(ctx, payload = form) {
+    let error;
+    await act(async () => { await ctx.addPlayer(payload).catch((e) => { error = e; }); });
+    return error;
+  }
+  // A first try that gets no usable answer, then one the server refuses as taken.
+  async function lostThenTaken(lost, second = form) {
+    engine.registerPlayer.mockRejectedValueOnce(lost).mockRejectedValueOnce(taken());
+    const { ctx } = setup();
+    expect(await attempt(ctx)).toBe(lost);
+    expect(engine.loginPlayer).not.toHaveBeenCalled();
+    return { ctx, error: await attempt(ctx, second) };
+  }
+  const noAnswer = () => new Error("No answer from the server.");
+
+  it.each([
+    ["no answer at all", noAnswer()],
+    ["a 500", refusal(500)],
+    ["a gateway's 502", refusal(502)],
+    ["registered, but the profile was not read", Object.assign(refusal(401), { accepted: true })],
+  ])("after %s, the same username and email sign in with this submit's password", async (_, lost) => {
+    const { ctx, error } = await lostThenTaken(lost, { ...form, password: "another12" });
+    expect(error).toBeUndefined();
+    expect(engine.loginPlayer).toHaveBeenCalledExactlyOnceWith({ usernameOrEmail: "Tester", password: "another12" });
+    expect(ctx.player).toEqual(player);
+  });
+
+  it("compares username and email as the server does: case and outer spaces aside", async () => {
+    const { ctx, error } = await lostThenTaken(noAnswer(), { ...form, userName: "TESTER", email: " t@example.com" });
+    expect(error).toBeUndefined();
+    expect(ctx.player).toEqual(player);
+  });
+
+  it("when that password is refused, keeps the server's words and says which password to log in with", async () => {
+    engine.loginPlayer.mockRejectedValue(refusal(401, "Invalid login."));
+    const { ctx, error } = await lostThenTaken(noAnswer());
+    expect(error.message).toBe(`${takenText} If your last try got through, log in with the password you used then.`);
+    expect(ctx.player).toBeNull();
+  });
+
+  it.each([["no answer", noAnswer()], ["a 500", refusal(500)], ["a 429", refusal(429)]])("when the log-in gets %s, says the account may exist", async (_, failure) => {
+    engine.loginPlayer.mockRejectedValue(failure);
+    const { ctx, error } = await lostThenTaken(noAnswer());
+    expect(error.message).toBe("Your account may have been created. Try logging in.");
+    expect(ctx.player).toBeNull();
+  });
+
+  it.each([
+    ["the username differs", noAnswer(), taken(), { ...form, userName: "other" }],
+    ["the email differs", noAnswer(), taken(), { ...form, email: "other@example.com" }],
+    ["the first try was definitely refused", refusal(400, "Password too short."), taken(), form],
+    ["the second try is refused for something else", noAnswer(), refusal(400, "Password too short."), form],
+    ["the second try is not a 400", noAnswer(), refusal(409, takenText), form],
+  ])("tries no log-in when %s", async (_, first, second, payload) => {
+    engine.registerPlayer.mockRejectedValueOnce(first).mockRejectedValueOnce(second);
+    const { ctx } = setup();
+    await attempt(ctx);
+    expect(await attempt(ctx, payload)).toBe(second);
+    expect(engine.loginPlayer).not.toHaveBeenCalled();
+  });
+
+  it("tries no log-in for a name that is taken with no lost try before it", async () => {
+    engine.registerPlayer.mockRejectedValue(taken());
+    const { ctx } = setup();
+    expect((await attempt(ctx)).message).toBe(takenText);
+    expect(engine.loginPlayer).not.toHaveBeenCalled();
+  });
+});

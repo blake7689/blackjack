@@ -422,3 +422,93 @@ for (const [width, height] of [[320, 568], [375, 667], [568, 320]]) {
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
   });
 }
+
+// #256 C4: a lazy chunk that will not load must never reload away a round, unsaved work or an offline page. The mark on window is lost by a reload.
+const mark = (page) => page.evaluate(() => { window.__sameLoad = true; });
+const sameLoad = (page) => page.evaluate(() => window.__sameLoad === true).catch(() => null); // null while a reload is under way
+const CHUNKS = /\/assets\/(RulesSheet|Stats)-[^/]*\.js$/;
+const fromTableMenu = async (page, name) => {
+  await page.getByRole('button', { name: 'Menu', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Menu' }).getByRole('button', { name, exact: true }).click();
+};
+const cannotLoad = (page) => page.getByRole('dialog', { name: "Couldn't load the table rules." });
+
+test('a chunk that fails mid-round does not reload: the sheet and the page say so, the round is still there, and once it is safe one reload fixes it (#256)', async ({ page }) => {
+  await midRound(page);
+  await mark(page);
+  let asked = 0;
+  await page.route(CHUNKS, (route) => { asked += 1; return route.abort(); });
+
+  await fromTableMenu(page, 'Table rules');
+  await expect(cannotLoad(page)).toBeVisible();
+  const close = cannotLoad(page).getByRole('button', { name: 'Close' });
+  expect((await close.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await close.click();
+  await expect(cannotLoad(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Hit' })).toBeEnabled();
+  const tried = asked; // Vite preloads the chunk and then imports it: two requests for one try
+  await fromTableMenu(page, 'Table rules');
+  await expect(cannotLoad(page)).toBeVisible();
+  await close.click();
+  expect(asked).toBe(tried); // never asked for again by this page: the browser may keep the failure
+
+  await fromTableMenu(page, 'Analytics');
+  await expect(page.getByRole('heading', { name: "Couldn't load this page." })).toBeVisible();
+  const back = page.getByRole('link', { name: 'Back to the table' });
+  expect((await back.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  expect(await noSidewaysScroll(page)).toBe(true);
+  await expectNoSeriousA11y(page, 'a page that could not be loaded');
+  await back.click();
+  await expect(page).toHaveURL(/\/game$/);
+  await expect(page.getByRole('button', { name: 'Hit' })).toBeEnabled();
+  expect(await sameLoad(page)).toBe(true);
+
+  // The round is played out: nothing is lost by a reload now.
+  await page.unroute(CHUNKS);
+  await page.getByRole('button', { name: 'Stand' }).click();
+  await expect(page.getByRole('button', { name: 'Next hand' })).toBeEnabled({ timeout: 15_000 });
+  await fromTableMenu(page, 'Table rules');
+  await expect.poll(() => sameLoad(page)).toBe(false);
+  await expect(page.getByText('Place your bets')).toBeVisible({ timeout: 15_000 });
+  await fromTableMenu(page, 'Table rules');
+  await expect(sheet(page)).toBeVisible();
+});
+
+test('offline, the rules sheet says it could not load instead of reloading into the browser\'s offline page; back online the next opening reloads once (#256)', async ({ page }) => {
+  await stubApi(page);
+  await login(page);
+  await mark(page);
+  await page.context().setOffline(true);
+  await fromTableMenu(page, 'Table rules');
+  await expect(cannotLoad(page)).toBeVisible();
+  await cannotLoad(page).getByRole('button', { name: 'Close' }).click();
+  await fromTableMenu(page, 'Table rules'); // still offline: the same words
+  await expect(cannotLoad(page)).toBeVisible();
+  await cannotLoad(page).getByRole('button', { name: 'Close' }).click();
+  expect(await sameLoad(page)).toBe(true);
+
+  await page.context().setOffline(false);
+  await fromTableMenu(page, 'Table rules');
+  await expect.poll(() => sameLoad(page)).toBe(false);
+  await expect(page.getByRole('button', { name: 'Menu', exact: true })).toBeVisible({ timeout: 15_000 });
+  await fromTableMenu(page, 'Table rules');
+  await expect(sheet(page)).toBeVisible();
+});
+
+test('a chunk that fails with unsaved settings does not reload: the draft is still there (#256)', async ({ page }) => {
+  const api = await stubApi(page);
+  await login(page);
+  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: /^Gameplay/ }).click();
+  await page.locator('label.sw', { hasText: 'Show the count' }).click();
+  const unsaved = page.getByRole('region', { name: 'Unsaved changes', exact: true });
+  await expect(unsaved).toBeVisible();
+  await mark(page);
+  await page.route(CHUNKS, (route) => route.abort());
+  await fromTableMenu(page, 'Table rules');
+  await expect(cannotLoad(page)).toBeVisible();
+  await cannotLoad(page).getByRole('button', { name: 'Close' }).click();
+  await expect(unsaved).toBeVisible();
+  expect(await sameLoad(page)).toBe(true);
+  expect(api.saves).toEqual([]);
+});

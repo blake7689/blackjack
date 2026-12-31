@@ -489,3 +489,17 @@ describe("getSessionStart (#238)", () => {
     });
   });
 });
+
+describe("a sign-in the server took but whose profile was not read (#256)", () => {
+  const signup = () => registerPlayer({ userName: "n", email: "n@example.com", password: "secret1" });
+
+  it("is marked accepted: a new account exists", async () => {
+    fetchMock.mockImplementation(async (url) => (url.includes("/auth/") ? respond({ accessToken: "tok-1" }) : respond({ message: "down" }, 503)));
+    await expect(signup()).rejects.toMatchObject({ accepted: true, status: 503 });
+  });
+
+  it("a refused sign-up is not", async () => {
+    fetchMock.mockImplementation(async () => respond({ message: "Username 'n' is already taken." }, 400));
+    await expect(signup()).rejects.not.toHaveProperty("accepted");
+  });
+});

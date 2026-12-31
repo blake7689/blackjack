@@ -46,3 +46,37 @@ describe("guardImport (#169)", () => {
     expect(reload).not.toHaveBeenCalled();
   });
 });
+
+describe("guardImport while a reload is not safe (#256)", () => {
+  const stuck = () => "stuck";
+  const offline = () => vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+  const warn = (e) => e.preventDefault(); // what a round in play or unsaved work adds
+  afterEach(() => window.removeEventListener("beforeunload", warn));
+
+  it.each([
+    ["offline", () => { offline(); return () => vi.restoreAllMocks(); }],
+    ["the app would warn about leaving", () => { window.addEventListener("beforeunload", warn); return () => window.removeEventListener("beforeunload", warn); }],
+  ])("%s: answers stuck() without reloading, never asks for the chunk again, and reloads once when it is safe", async (_, block) => {
+    const load = vi.fn(() => Promise.reject(boom));
+    const guarded = guardImport(load, stuck);
+    const unblock = block();
+    expect(await guarded()).toBe("stuck");
+    expect(await guarded()).toBe("stuck");
+    expect(reload).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem(KEY)).toBeNull(); // no reload is used up
+    unblock();
+    guarded();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("after the one reload is used up: stuck() while unsafe, the chunk's own error once safe", async () => {
+    sessionStorage.setItem(KEY, "1");
+    const online = offline();
+    const guarded = guardImport(() => Promise.reject(boom), stuck);
+    expect(await guarded()).toBe("stuck");
+    online.mockReturnValue(true);
+    await expect(guarded()).rejects.toBe(boom);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
