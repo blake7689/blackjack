@@ -867,15 +867,18 @@ describe("count rules at a table where the dealer hits soft 17", () => {
 
   it.each(FOUR)("%s: only 11 v A's H17 figure locks Applies and Move, until a count of the player's takes its place (#260 L12)", async (id) => {
     const locked = () => ["Count", "Applies", "Move"].map((label) => within(form()).getByLabelText(label).disabled);
+    const said = () => !!within(form()).queryByText("Only the count of this rule can change.");
     await h17();
     openCell(id);
     await click(change());
     expect(locked()).toEqual([false, id === "h11vA", id === "h11vA"]);
+    expect(said()).toBe(id === "h11vA");
     set("Count", 6);
     await inDialog("Save rule");
     expect(form()).toBeNull();
     await click(change());
     expect(locked()).toEqual([false, false, false]);
+    expect(said()).toBe(false);
   });
 
   it("h11vA: an added 'hit under' takes the H17 figure's place on show too (#260 L12)", async () => {

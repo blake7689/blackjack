@@ -20,6 +20,13 @@ export const HintText = ({ id, text }) => text && <span className="sr-only" id={
 const TIP_MS = 2600;
 const HOVER_MS = 250;
 
+// The "i" to show for a focused control, when its focus is one that shows a hint.
+const focusHint = (layer, target) => {
+  const id = target.getAttribute("aria-describedby")?.split(" ")[0];
+  const el = id && layer.querySelector(`.hint-i[data-for="${id}"]`);
+  return el && target.matches(":focus-visible") ? el : null;
+};
+
 // Wraps the page and shows the hint bubble: a tap or click on an "i" shows it for 2.6 s (or until the next tap; it never toggles the control),
 // 250 ms of hover on the "i" with a pointer does too, and so does keyboard focus on a control it describes. One bubble at a time, fixed to the
 // viewport, so any scroll hides it. //
@@ -70,9 +77,8 @@ export function HintLayer({ className, children }) {
   };
   const onPointerOut = (e) => { if (e.pointerType !== "touch" && e.target.closest(".hint-i")) hide(); };
   const onFocus = (e) => {
-    const id = e.target.getAttribute("aria-describedby")?.split(" ")[0];
-    const el = id && e.currentTarget.querySelector(`.hint-i[data-for="${id}"]`);
-    if (el && e.target.matches(":focus-visible")) show(el); else hide();
+    const el = focusHint(e.currentTarget, e.target);
+    if (el) show(el); else hide();
   };
 
   // Safari ignores scroll-padding when Tab moves the focus, so it could stay behind the head or the save bar; scrollIntoView obeys it (#256 C11). On the
@@ -80,8 +86,9 @@ export function HintLayer({ className, children }) {
   const onKeyUp = (e) => {
     if (e.key !== "Tab" || e.ctrlKey || e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) return;
     e.target.scrollIntoView({ block: "nearest" });
-    // that scroll would close the bubble the focus has just opened: place it again where the "i" is now (#260 L32)
-    const el = shownFor.current;
+    // that scroll would close the bubble, and the browser's own, which comes while the key is still down, already has: open it (again) where the
+    // "i" is now (#260 L32)
+    const el = shownFor.current ?? focusHint(e.currentTarget, e.target);
     if (!el) return;
     show(el);
     placed.current = el.getBoundingClientRect();

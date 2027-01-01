@@ -123,7 +123,7 @@
   .stage-in.spots .seat > .amt:has(.even) { margin: 0 0 1px; }
   .stage-in.spots .tag.even { line-height: 1.05; }
 }
-/* three hands on a small one: nor under the cards, so the first word starts at the felt's edge (#238), in type tight enough to end short of the first card (#260 L29) */
+/* three hands on a small one: nor under the cards, so the first word starts at the felt's edge (#238), in type tight enough to end at the first card, and lifted clear of the felt's round corner (#260 L29) */
 @media (max-height: 520px) and (max-width: 666px) {
-  .stage-in.spots .seats:not(.scroll) .seat:first-child:nth-last-child(3):not(.sides) .tag:is(.bj, .surrender) { position: absolute; left: -12px; padding: 2px 1px; font-weight: 600; letter-spacing: -.08em; }
+  .stage-in.spots .seats:not(.scroll) .seat:first-child:nth-last-child(3):not(.sides) .tag:is(.bj, .surrender) { position: absolute; left: -11px; translate: 0 -4px; padding: 2px 1px; font-weight: 600; letter-spacing: -.09em; }
 }

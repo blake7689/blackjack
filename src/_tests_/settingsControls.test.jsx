@@ -467,6 +467,20 @@ describe("HintLayer keeps the bubble through Tab's own scroll (#260 L32)", () =>
     expect(tip()).toBeNull();
   });
 
+  it("opens again on Tab's keyup when the browser's own scroll came first, with the key still down", () => {
+    keyboard();
+    const spy = rect({ left: 300, width: 18, top: 700, bottom: 718 });
+    render(<Hints />);
+    const control = screen.getByRole("switch", { name: "Alpha" });
+    act(() => { control.focus(); });
+    spy.mockReturnValue({ left: 300, width: 18, top: 200, bottom: 218 });
+    scroll();
+    expect(tip()).toBeNull();
+    fireEvent.keyUp(control, { key: "Tab" });
+    expect(tip()?.textContent).toBe("Hint for alpha");
+    expect(tip().style.top).toBe("194px");
+  });
+
   it("a sideways move hides it too", () => {
     keyboard();
     const spy = rect({ left: 300, width: 18, top: 200, bottom: 218 });

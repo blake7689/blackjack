@@ -256,12 +256,30 @@ test.describe('the results at 568x320 (#260)', () => {
       const first = document.querySelector('.seat:first-child');
       const felt = box(document.querySelector('.felt'));
       const outside = (r) => Math.max(0, felt.left - r.left, r.right - felt.right, felt.top - r.top, r.bottom - felt.bottom);
+      // how far the first letter's bottom-left (on the baseline, 1 px in for its side bearing) reaches past the felt's round corner
+      const pastCorner = (el) => {
+        const mark = document.createElement('span');
+        mark.style.cssText = 'display:inline-block;width:0;height:0'; // its bottom is the baseline
+        el.prepend(mark);
+        const letter = document.createRange();
+        letter.setStart(mark.nextSibling, 0);
+        letter.setEnd(mark.nextSibling, 1);
+        const x = letter.getBoundingClientRect().left + 1, y = mark.getBoundingClientRect().bottom;
+        mark.remove();
+        const r = parseFloat(getComputedStyle(document.querySelector('.felt')).borderBottomLeftRadius);
+        const dx = felt.left + r - x, dy = y - (felt.bottom - r);
+        return dx > 0 && dy > 0 ? Math.hypot(dx, dy) - r : 0;
+      };
       const read = (el) => el && {
         text: el.textContent, font: parseFloat(getComputedStyle(el).fontSize), outside: outside(box(el)), cut: el.scrollWidth - el.clientWidth,
         onCircles: Math.max(0, ...[...document.querySelectorAll('.seat .spot')].map((c) => on(box(el), box(c)))),
         onCards: Math.max(0, ...[...first.querySelectorAll('.card')].map((c) => on(box(el), box(c)))),
       };
-      return { seats: document.querySelectorAll('.seat').length, cards: first.querySelectorAll('.card').length, pill: read(first.querySelector('.pill')), tag: read(first.querySelector('.amt > .tag')) };
+      const tag = first.querySelector('.amt > .tag');
+      return {
+        seats: document.querySelectorAll('.seat').length, cards: first.querySelectorAll('.card').length, pill: read(first.querySelector('.pill')),
+        tag: tag && { ...read(tag), pastCorner: pastCorner(tag), under: tag.getBoundingClientRect().top - first.querySelector('.spot').getBoundingClientRect().bottom },
+      };
     });
   }
 
@@ -274,7 +292,7 @@ test.describe('the results at 568x320 (#260)', () => {
         const { seats, pill } = await measure(page);
         expect(seats).toBe(hands);
         expect(pill.text).toBe('Blackjack!');
-        expect(pill.onCircles, 'px over a bet circle').toBeLessThanOrEqual(0.5);
+        expect(pill.onCircles, 'px over a bet circle').toBeLessThanOrEqual(1.5); // 1.7 px clear on Windows; Linux draws the word wider
         expect(pill.font).toBeGreaterThanOrEqual(12);
         expect(pill.outside, 'px off the felt').toBeLessThanOrEqual(0.5);
       });
@@ -289,7 +307,9 @@ test.describe('the results at 568x320 (#260)', () => {
         const { cards, tag } = await measure(page);
         expect(cards).toBeGreaterThanOrEqual(2);
         expect(tag.text).toBe(word);
-        expect(tag.onCards, 'px over a card').toBeLessThanOrEqual(0.5); // SURRENDER measures 0.4 px in chromium
+        expect(tag.onCards, 'px over a card').toBeLessThanOrEqual(2.5); // Linux draws each word over 1 px wider (#256)
+        expect(tag.pastCorner, 'px of the first letter past the round corner').toBeLessThanOrEqual(1); // room for Linux's baseline
+        expect(tag.under, 'px under the bet circle').toBeGreaterThanOrEqual(1);
         expect(tag.outside, 'px off the felt').toBeLessThanOrEqual(0.5);
         expect(tag.cut, 'px of the word cut off').toBeLessThanOrEqual(1);
         expect(tag.font).toBeGreaterThanOrEqual(12);

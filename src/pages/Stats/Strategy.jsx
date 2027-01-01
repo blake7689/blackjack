@@ -27,7 +27,7 @@ function Misses({ misses, rules }) {
           return <li key={cell}>{text}{share > 0 && ` · ≈ −${share}% of the bet each`}</li>;
         })}
       </ol>
-      {!rules && <p className="note">Costs show only while your table rules are Custom.</p>}
+      {!rules && <p className="note">Costs for Custom rounds show only while your table rules are Custom.</p>}
     </>
   );
 }

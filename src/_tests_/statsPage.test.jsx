@@ -768,7 +768,7 @@ describe("History and insurance money", () => {
 
 // A Custom round's misses are priced only under today's own Custom rules; where today's are a preset's, the list says why it has no costs (#260 L33).
 describe("Most missed with the Custom filter (#260 L33)", () => {
-  const LINE = "Costs show only while your table rules are Custom.";
+  const LINE = "Costs for Custom rounds show only while your table rules are Custom.";
   const shown = async (filter, rules) => {
     cleanup();
     await view({ path: "/stats#strategy", game: { settings: { ...initialGameState.settings, ...rules } } });

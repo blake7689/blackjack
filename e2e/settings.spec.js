@@ -613,7 +613,7 @@ test('Tab to a control below the fold keeps its hint bubble on show, until the p
   await scroller.evaluate((el) => { el.scrollTop = 0; });
   await expect(bubble).toHaveCount(0);
   expect((await mark.boundingBox()).y, 'below the fold').toBeGreaterThan(480);
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab', { delay: 100 }); // a real key is held long enough for the browser's own scroll to come first
   await expect(target).toBeFocused();
   await expect(mark).toBeInViewport();
   await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // the scroll's event has come

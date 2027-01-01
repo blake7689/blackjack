@@ -72,7 +72,8 @@ export function ruleProblem(countRules, old, next, settings) {
 // The editor's save (#260 L12-L14): { error }, or { countRules, text } with `text` the rule as stored. One list serves both soft 17 rules, and
 // a standard rule is known by its stand-on-17 text.
 export function saveRule(countRules, old, next, settings) {
-  // changing hit soft 17's 11 v A "hit under" adds a rule, so a stand-on-17 table keeps its "double at +1"
+  // changing hit soft 17's 11 v A "hit under" adds a rule, so h11vAg1D stays listed for a dealer who stands. The new one is listed there too, and
+  // above +1 it is still tried first: the stored text has no table tag.
   const adds = rulesFor(countRules, settings).standard.some((r) => r.stored === old && r.doubles);
   const replaced = adds ? null : old;
   const error = ruleProblem(countRules, replaced, next, settings);

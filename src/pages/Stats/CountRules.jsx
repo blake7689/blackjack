@@ -96,6 +96,7 @@ export default function CountRules({ cell, chart, code, countRules, settings, on
           {/* 11 v A where the dealer hits soft 17 (#260 L12): "hit under" is its only shape, so only its count can change */}
           {!insurance && select("Applies", "below", [[false, "or more"], [true, "under"]], (v) => v === "true", form.countOnly)}
           {!insurance && select("Move", "action", moves.map((m) => [m, MOVES[m]]), String, form.countOnly)}
+          {form.countOnly && <p className="note">Only the count of this rule can change.</p>}
           {form.error && <p className="ferr" role="alert">{form.error}</p>}
           <div className="btn-row">
             <button type="button" className="btn primary" onClick={save}>Save rule</button>
