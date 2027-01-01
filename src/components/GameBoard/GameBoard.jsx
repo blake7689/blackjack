@@ -21,6 +21,7 @@ import { centrePrint } from "../../utils/centrePrint";
 import { discardCount } from "../../utils/cards";
 import { cents, severalSpots } from "../../utils/blackjackLogic";
 import { tipFor } from "../../utils/strategy/advice";
+import { TOP_UP_BELOW } from "../../utils/constants/topUp";
 import { useStrategies } from "../../hooks/useStrategies";
 import { oddsRequest, oddsView } from "../../utils/odds/view";
 import { DEFAULT_CHIP, effectiveChip, visibleChips } from "../../utils/chips";
@@ -36,8 +37,6 @@ import ShuffleFx from "./ShuffleFx";
 import CardWidthSync from "./CardWidthSync";
 import "./GameBoard.css";
 
-// Mirrors the API's "balance under 100" top-up guard; the API is the authority.
-const TOP_UP_BELOW = 100;
 const RESULTS_HOLD_MS = 2000; // several hands: the time to look at them before a key or a tap may take the cards (#252)
 const NO_TIP = { text: "", rec: [] }; // Show odds with Strategy help off: the tip line is there for the odds
 const SETTINGS_UNLOADED = "Saved settings not loaded. Rules may differ. Retrying...";

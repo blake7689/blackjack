@@ -460,7 +460,7 @@ describe("a payout still being sent", () => {
     globalThis.IS_REACT_ACT_ENVIRONMENT = false;
     try {
       ctx.applyCreditEvent({ seq: 1, kind: "settle", amount: 25 }, vi.fn());
-      await vi.waitFor(() => expect(words()).toBe("A payout is still being sent. It will be sent when you sign in again, if you don't reload or close this page first."));
+      await vi.waitFor(() => expect(words()).toBe("A payout is still being sent. It will be sent when you sign in again, if you don't close this tab first."));
       end(gate);
       await vi.waitFor(() => expect(words()).toBe(stays));
     } finally {
@@ -2044,7 +2044,7 @@ describe("the round summary on a settle event (#3)", () => {
 describe("the notice after a 401 (#238)", () => {
   const OUT = "You were signed out.";
   const UNPAID = `${OUT} A round in play may not have been paid.`;
-  const OWED = `${OUT} A payout is still owed. It will be sent when you sign in again, if you don't reload or close this page first.`;
+  const OWED = `${OUT} A payout is still owed. It will be sent when you sign in again, if you don't close this tab first.`;
   const revoke = () => act(() => api.setUnauthorizedHandler.mock.calls[0][0]()); // what api.js does on a 401 to a signed-in request
   const unauthorized = async () => { revoke(); throw refusal(401); };
   const apply = async (ctx, event) => { act(() => ctx.applyCreditEvent(event, vi.fn())); await settleQueue(); };

@@ -19,11 +19,14 @@ const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 //   confirmed: 200, res is the answer
 //   rejected:  the server definitely did not apply it (400, 422, another 4xx, or 409 still clashing after 4 retries)
 //   dropped:   shouldStop() says the player signed out or changed, or 401; nothing more to do
+//   gaveUp:    only with `giveUpAfter` (a re-sent kept call, #260): the server has answered 5xx, 408 or 429 for that
+//              many ms; still unknown, for the caller to send again later
 // No answer (network error, timeout, 5xx, 408, 429) is unknown, never rejected: it retries after 1, 2, 4, 8 s,
 // then every 8 s, calling onReconnecting(true) while it does.
-export async function sendLedgerCall(call, { shouldStop, onReconnecting }) {
+export async function sendLedgerCall(call, { shouldStop, onReconnecting, giveUpAfter }) {
   let clashes = 0;
   let silences = 0;
+  let failingSince; // the first of an unbroken run of error answers; no answer at all ends the run
   for (;;) {
     if (shouldStop()) return { outcome: "dropped" };
     let delay;
@@ -39,6 +42,8 @@ export async function sendLedgerCall(call, { shouldStop, onReconnecting }) {
       } else if (status >= 400 && status < 500 && status !== 408 && status !== 429) {
         return { outcome: "rejected" };
       } else {
+        failingSince = status ? failingSince ?? Date.now() : undefined;
+        if (Date.now() - failingSince >= giveUpAfter) return { outcome: "gaveUp" };
         onReconnecting(true);
         delay = RETRY_DELAYS[Math.min(silences++, RETRY_DELAYS.length - 1)];
       }

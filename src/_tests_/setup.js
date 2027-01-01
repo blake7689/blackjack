@@ -6,6 +6,7 @@ import { resetCardStage } from "../utils/cardAnimation";
 afterEach(() => {
   cleanup();
   if (typeof localStorage !== "undefined") localStorage.clear(); // the saved look (bj.look) must not leak between tests
+  if (typeof sessionStorage !== "undefined") sessionStorage.clear(); // nor the kept ledger calls (bj.owed, #260) or the token
   resetCardStage();
   animations.length = 0;
   vibrations.length = 0;

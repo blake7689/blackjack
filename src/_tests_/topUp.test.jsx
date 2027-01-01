@@ -20,72 +20,74 @@ const deferred = () => {
 
 describe("The balance (TopBar): hidden taps", () => {
   const low = { player: { player: { ...testPlayer, credits: 50 } } };
-  const tap = (times, gapMs = 0) => {
+  // The 7th tap asks the server first (#260): every tap run waits for that answer, so "no prompt" is never only "not yet".
+  const tap = async (times, gapMs = 0) => {
     for (let i = 0; i < times; i++) {
       fireEvent.click(screen.getByText("Balance"));
       if (gapMs) act(() => { vi.advanceTimersByTime(gapMs); });
     }
+    await act(async () => {});
   };
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it("7 quick taps open the prompt; 6 do nothing", () => {
+  it("7 quick taps open the prompt; 6 do nothing", async () => {
     renderUI(<TopBar tapEnabled />, low);
-    tap(6);
+    await tap(6);
     expect(dialog()).toBeNull();
-    tap(1);
+    await tap(1);
     expect(dialog()).not.toBeNull();
   });
 
-  it("the 7 taps must fit inside 3 s: a span of 2994 ms opens, 3000 ms does not", () => {
+  it("the 7 taps must fit inside 3 s: a span of 2994 ms opens, 3000 ms does not", async () => {
     renderUI(<TopBar tapEnabled />, low);
-    tap(6, 499); // the 7th tap lands 6 x 499 = 2994 ms after the first
-    tap(1);
+    await tap(6, 499); // the 7th tap lands 6 x 499 = 2994 ms after the first
+    await tap(1);
     expect(dialog()).not.toBeNull();
     fireEvent.click(screen.getByText("Cancel"));
 
-    tap(6, 500); // the 7th lands exactly 3000 ms after the first
-    tap(1);
+    await tap(6, 500); // the 7th lands exactly 3000 ms after the first
+    await tap(1);
     expect(dialog()).toBeNull();
   });
 
-  it("taps spread over more than 3 s never add up, but the window slides", () => {
+  it("taps spread over more than 3 s never add up, but the window slides", async () => {
     renderUI(<TopBar tapEnabled />, low);
-    tap(10, 1000);
+    await tap(10, 1000);
     expect(dialog()).toBeNull();
-    tap(4);
+    await tap(4);
     act(() => { vi.advanceTimersByTime(4000); }); // those 4 are now too old
-    tap(6);
+    await tap(6);
     expect(dialog()).toBeNull();
-    tap(1);
+    await tap(1);
     expect(dialog()).not.toBeNull();
   });
 
-  it("does nothing when taps are not enabled (the default too)", () => {
+  it("does nothing when taps are not enabled (the default too)", async () => {
     const { rerender } = renderUI(<TopBar tapEnabled={false} />, low);
-    tap(20);
+    await tap(20);
     expect(dialog()).toBeNull();
     rerender(<TopBar />);
-    tap(20);
+    await tap(20);
     expect(dialog()).toBeNull();
   });
 
-  it("the counter starts over after the prompt opens; clicks inside the prompt are not taps", () => {
+  it("the counter starts over after the prompt opens; clicks inside the prompt are not taps", async () => {
     renderUI(<TopBar tapEnabled />, low);
-    tap(7);
+    await tap(7);
     expect(dialog()).not.toBeNull();
     for (let i = 0; i < 8; i++) fireEvent.click(screen.getByText("Enter code"));
     fireEvent.click(screen.getByText("Cancel"));
     expect(dialog()).toBeNull();
-    tap(6);
+    await tap(6);
     expect(dialog()).toBeNull();
-    tap(1);
+    await tap(1);
     expect(dialog()).not.toBeNull();
   });
 
-  it("renders the overlay as a direct child of document.body, outside the panel; clicks inside it are not taps and 7 do not reopen it", () => {
+  it("renders the overlay as a direct child of document.body, outside the panel; clicks inside it are not taps and 7 do not reopen it", async () => {
     const { container } = renderUI(<TopBar tapEnabled />, low);
-    tap(7);
+    await tap(7);
     const overlay = document.querySelector(".dlg-overlay");
     expect(overlay.parentElement).toBe(document.body);
     expect(container.contains(overlay)).toBe(false);
@@ -93,7 +95,7 @@ describe("The balance (TopBar): hidden taps", () => {
     for (let i = 0; i < 7; i++) fireEvent.click(screen.getByLabelText("Code")); // would be a 2nd prompt if they counted
     fireEvent.click(screen.getByText("Cancel"));
     expect(document.querySelectorAll(".dlg-overlay")).toHaveLength(0);
-    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByText("Balance"));
+    await tap(6);
     expect(dialog()).toBeNull(); // only 6 real taps since the reopen: the inside clicks did not add up
   });
 
@@ -111,31 +113,34 @@ describe("The balance (TopBar): hidden taps", () => {
 describe("GameBoard tapEnabled", () => {
   const preDeal = { phase: GamePhases.PRE_DEAL, betCircle: 0, pendingBets: [] };
   const lowPlayer = { ...testPlayer, credits: 99 };
-  const tapSeven = (container) => { for (let i = 0; i < 7; i++) fireEvent.click(container.querySelector(".bal-lbl")); }; // the results dock also says Balance
+  const tapSeven = async (container) => { // the results dock also says Balance
+    for (let i = 0; i < 7; i++) fireEvent.click(container.querySelector(".bal-lbl"));
+    await act(async () => {}); // the server's balance is read first (#260)
+  };
   // Seven quick taps on the balance: does the prompt open?
-  const opens = (game, player = lowPlayer) => {
+  const opens = async (game, player = lowPlayer) => {
     const { unmount, container } = renderUI(<GameBoard />, { game, player: { player } });
-    tapSeven(container);
+    await tapSeven(container);
     const open = dialog() !== null;
     unmount();
     return open;
   };
 
-  it("opens when signed in, under $100, before the deal, with nothing on the table or awaiting the server", () => {
-    expect(opens(preDeal)).toBe(true);
-    expect(opens(preDeal, { ...testPlayer, credits: 0 })).toBe(true);
+  it("opens when signed in, under $100, before the deal, with nothing on the table or awaiting the server", async () => {
+    expect(await opens(preDeal)).toBe(true);
+    expect(await opens(preDeal, { ...testPlayer, credits: 0 })).toBe(true);
   });
 
-  it("not at $100 or more", () => {
-    expect(opens(preDeal, { ...testPlayer, credits: 100 })).toBe(false);
-    expect(opens(preDeal, { ...testPlayer, credits: 5000 })).toBe(false);
+  it("not at $100 or more", async () => {
+    expect(await opens(preDeal, { ...testPlayer, credits: 100 })).toBe(false);
+    expect(await opens(preDeal, { ...testPlayer, credits: 5000 })).toBe(false);
   });
 
-  it("not when signed out", () => {
-    expect(opens(preDeal, null)).toBe(false);
+  it("not when signed out", async () => {
+    expect(await opens(preDeal, null)).toBe(false);
   });
 
-  it("not in any other phase", () => {
+  it("not in any other phase", async () => {
     // A real table for every phase: a settled hand, the dealer's up card and the offers (OFFERS shows them in the dock).
     const table = {
       hands: [{ tag: "a", cards: [], hiddenCards: [], totals: [0], bet: 10, payout: 0, insurance: 0, status: "done", result: "None" }],
@@ -143,7 +148,7 @@ describe("GameBoard tapEnabled", () => {
       offers: { insurance: true, evenMoney: false, surrender: false },
     };
     for (const phase of Object.values(GamePhases).filter((p) => p !== GamePhases.PRE_DEAL)) {
-      expect(opens({ ...preDeal, ...table, phase }), phase).toBe(false);
+      expect(await opens({ ...preDeal, ...table, phase }), phase).toBe(false);
     }
   });
 
@@ -156,36 +161,118 @@ describe("GameBoard tapEnabled", () => {
     [75, 25, false], // 100
     [99, 10, false], // 109
     [50, 500, false],
-  ])("chips in the bet circle count as balance: %s shown and %s in the circle opens: %s", (credits, betCircle, open) => {
-    expect(opens({ ...preDeal, betCircle }, { ...testPlayer, credits })).toBe(open);
+  ])("chips in the bet circle count as balance: %s shown and %s in the circle opens: %s", async (credits, betCircle, open) => {
+    expect(await opens({ ...preDeal, betCircle }, { ...testPlayer, credits })).toBe(open);
   });
 
-  it("the sum is rounded to the cent: 74.99999999999999 + 25 is 100, not under it", () => {
+  it("the sum is rounded to the cent: 74.99999999999999 + 25 is 100, not under it", async () => {
     expect(74.99999999999999 + 25).toBeLessThan(100); // the float the rounding is for
-    expect(opens({ ...preDeal, betCircle: 25 }, { ...testPlayer, credits: 74.99999999999999 })).toBe(false);
+    expect(await opens({ ...preDeal, betCircle: 25 }, { ...testPlayer, credits: 74.99999999999999 })).toBe(false);
   });
 
-  it("not while auto deal is about to deal the chips; an unarmed circle still opens", () => {
+  it("not while auto deal is about to deal the chips; an unarmed circle still opens", async () => {
     const kept = { ...preDeal, betCircle: 25 };
     const player = { ...testPlayer, credits: 50 };
-    expect(opens({ ...kept, autoDealPending: true }, player)).toBe(false);
-    expect(opens(kept, player)).toBe(true);
+    expect(await opens({ ...kept, autoDealPending: true }, player)).toBe(false);
+    expect(await opens(kept, player)).toBe(true);
   });
 
-  it("not while a ledger call is unanswered, asked at each tap (no render between)", () => {
+  it("not while a ledger call is unanswered, asked at each tap (no render between)", async () => {
     let unanswered = true;
     const hasUnpaidPayout = vi.fn(() => unanswered);
     const { container } = renderUI(<GameBoard />, { game: preDeal, player: { player: lowPlayer, hasUnpaidPayout } });
-    tapSeven(container);
+    await tapSeven(container);
     expect(dialog()).toBeNull();
     expect(hasUnpaidPayout).toHaveBeenLastCalledWith(true); // any call, not only payouts
     unanswered = false;
-    tapSeven(container);
+    await tapSeven(container);
     expect(dialog()).not.toBeNull();
   });
 
-  it("not while a bet awaits the server", () => {
-    expect(opens({ ...preDeal, pendingBets: [{ seq: 1, handTag: 1, amount: 10, newRound: true }] })).toBe(false);
+  it("not while a bet awaits the server", async () => {
+    expect(await opens({ ...preDeal, pendingBets: [{ seq: 1, handTag: 1, amount: 10, newRound: true }] })).toBe(false);
+  });
+});
+
+// #260 (L6/L20): the shown balance can be behind the server's (another tab or device), and a correct code the server refuses counts toward the
+// lockout. So the 7th tap reads the server's balance first, and the prompt opens only if that is low too and nothing changed meanwhile.
+describe("the server's balance is read before the prompt opens (#260)", () => {
+  const low = { ...testPlayer, credits: 50 };
+  afterEach(() => document.getElementById("other")?.remove()); // the stand-in dialog below
+  const tapSeven = async () => {
+    for (let i = 0; i < 7; i++) fireEvent.click(document.querySelector(".bal-lbl"));
+    await act(async () => {});
+  };
+  // A TopBar whose balance read waits for `answer(credits)`.
+  const held = (extra = {}) => {
+    const read = deferred();
+    const readBalance = vi.fn(() => read.promise);
+    const view = renderUI(<TopBar tapEnabled />, { player: { player: low, readBalance, ...extra } });
+    return { ...view, readBalance, answer: (credits) => act(async () => { read.resolve(credits); }) };
+  };
+
+  it("is asked at the 7th tap only, and nothing opens until it answers", async () => {
+    const { readBalance, answer } = held();
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByText("Balance"));
+    expect(readBalance).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText("Balance"));
+    expect(readBalance).toHaveBeenCalledTimes(1);
+    expect(dialog()).toBeNull();
+    await answer(50);
+    expect(dialog()).not.toBeNull();
+  });
+
+  it.each([[0, true], [99.99, true], [100, false], [5000, false], [null, false]])("the server says %s: opens %s", async (credits, opens) => {
+    const { answer } = held();
+    await tapSeven();
+    await answer(credits);
+    expect(dialog() !== null).toBe(opens);
+    expect(screen.queryByRole("alert")).toBeNull(); // a failed read (null) says nothing
+  });
+
+  it("taps during a read start no second one, and do not count towards the next", async () => {
+    const { readBalance, answer } = held();
+    await tapSeven();
+    await tapSeven();
+    await tapSeven();
+    expect(readBalance).toHaveBeenCalledTimes(1);
+    await answer(5000);
+    for (let i = 0; i < 6; i++) fireEvent.click(screen.getByText("Balance"));
+    expect(readBalance).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByText("Balance"));
+    expect(readBalance).toHaveBeenCalledTimes(2); // the read that opened nothing is over
+    await act(async () => {});
+  });
+
+  it("the table stops being idle while it is read: nothing opens", async () => {
+    const read = deferred();
+    const value = fakePlayer({ player: low, readBalance: () => read.promise });
+    const ui = (tapEnabled) => <PlayerContext.Provider value={value}><TopBar tapEnabled={tapEnabled} /></PlayerContext.Provider>;
+    const { rerender } = renderUI(ui(true), { player: { player: low } });
+    await tapSeven();
+    rerender(ui(false));
+    await act(async () => { read.resolve(50); });
+    expect(dialog()).toBeNull();
+  });
+
+  it("a ledger call goes out while it is read: nothing opens", async () => {
+    let unanswered = false;
+    const { answer } = held({ hasUnpaidPayout: () => unanswered });
+    await tapSeven();
+    unanswered = true;
+    await answer(50);
+    expect(dialog()).toBeNull();
+  });
+
+  it.each([
+    ["the menu is opened", () => fireEvent.click(screen.getByRole("button", { name: "Menu" }))],
+    ["a dialog is open", () => document.body.insertAdjacentHTML("beforeend", '<div role="dialog" id="other"></div>')],
+  ])("%s while it is read: nothing opens over it", async (_, open) => {
+    const { answer } = held();
+    await tapSeven();
+    open();
+    await answer(50);
+    expect(screen.queryByRole("dialog", { name: "Enter code" })).toBeNull();
   });
 });
 

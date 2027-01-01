@@ -9,6 +9,8 @@ import { useNavActions } from "../../hooks/useNavActions";
 import { cardsRemaining, shownTrueCount } from "../../utils/cards";
 import { reducedMotion } from "../../utils/cardAnimation";
 import { money, signed } from "../../utils/money";
+import { OPEN_LAYER } from "../../utils/constants/layers";
+import { TOP_UP_BELOW } from "../../utils/constants/topUp";
 import "./TopBar.css";
 
 const TAPS = 7;
@@ -41,13 +43,17 @@ function useCountUp(credits) {
 }
 
 // The balance, centred on the bar. It is also the hidden top-up's tap target (#90): 7 taps within 3 s open the code prompt while `tapEnabled`
-// (set by GameBoard: idle, signed in, low) and no ledger call is unanswered (asked at each tap: it reads refs). Nothing about that is in the page before then: plain text, no role, tabindex or aria on it. The
+// (set by GameBoard: idle, signed in, low) and no ledger call is unanswered (asked at each tap: it reads refs). The server's balance is read first
+// (#260): the prompt opens only if that is low too and all of this still holds. Nothing about that is in the page before then: plain text, no role, tabindex or aria on it. The
 // change badge takes the label's place on phones and sits after the number on wide screens; the number never moves. `id="bal"` is the live smoke's hook. //
 const Balance = memo(function Balance({ player, tapEnabled }) {
-  const { creditChange, hasUnpaidPayout } = usePlayer();
+  const { creditChange, hasUnpaidPayout, readBalance } = usePlayer();
   const delta = creditChange?.delta;
   const [asking, setAsking] = useState(false);
   const taps = useRef([]);
+  const reading = useRef(false);
+  const enabled = useRef(tapEnabled); // as it is when the balance read answers
+  useEffect(() => { enabled.current = tapEnabled; }, [tapEnabled]);
   const shown = useCountUp(player ? player.credits : null);
   // The badge shows 2.6 s, then fades over 400 ms (PlayerProvider drops it after 3 s); a newer change starts it again.
   const [fading, setFading] = useState(false);
@@ -60,14 +66,16 @@ const Balance = memo(function Balance({ player, tapEnabled }) {
 
   const amount = money(shown ?? 0);
 
-  const handleTap = () => {
-    if (!tapEnabled || hasUnpaidPayout(true)) return;
+  const handleTap = async () => {
+    if (reading.current || !tapEnabled || hasUnpaidPayout(true)) return;
     const now = Date.now();
     taps.current = [...taps.current, now].filter((t) => now - t < TAP_WINDOW_MS).slice(-TAPS);
-    if (taps.current.length === TAPS) {
-      taps.current = [];
-      setAsking(true);
-    }
+    if (taps.current.length < TAPS) return;
+    taps.current = [];
+    reading.current = true;
+    const credits = await readBalance();
+    reading.current = false;
+    if (credits !== null && credits < TOP_UP_BELOW && enabled.current && !hasUnpaidPayout(true) && !document.querySelector(OPEN_LAYER)) setAsking(true);
   };
   const closePrompt = useCallback(() => setAsking(false), []);
 

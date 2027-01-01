@@ -72,7 +72,8 @@ test('Escape and Cancel close the prompt and leave the balance alone (#90)', asy
   const api = await stubApi(page, { startCredits: 40 });
   await openTable(page);
   await tapBalance(page);
-  await expect(page.getByRole('dialog')).toBeVisible();
+  // The box opens after the balance read (#260), so it can be painted a moment before it listens for Escape: wait until it has taken focus.
+  await expect(page.getByRole('dialog').getByLabel('Code')).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await tapBalance(page);
@@ -221,6 +222,27 @@ test('seven taps open nothing when the shown balance and the bet in the circle c
   await expect(shown(page)).toHaveText('$90');
   await tapBalance(page, 14);
   await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+// #260 (L6/L20): the shown balance is behind the server's (another tab or device). The 7th tap reads the server's first.
+test('seven taps open nothing when the server says the balance is high, and the shown balance is corrected, the chip taken off (#260)', async ({ page }) => {
+  const api = await stubApi(page, { startCredits: 40 });
+  await openTable(page);
+  await placeBet(page);
+  await expect(shown(page)).toHaveText('$30');
+  let reads = 0;
+  await page.route('http://api.e2e.test/api/player/me', (route) => {
+    if (route.request().method() !== 'GET') return route.fallback(); // the preflight
+    reads += 1;
+    return route.fulfill({ status: 200, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: JSON.stringify({ userName: 'tester', email: 'tester@e2e.test', credits: 500 }) });
+  });
+
+  await tapBalance(page);
+  await expect(shown(page)).toHaveText('$490'); // the server's 500, less the $10 in the circle
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  expect(reads).toBe(1);
+  await expect(page.getByRole('button', { name: /^Bet spot 1,/ })).toHaveAccessibleName(/^Bet spot 1, \$10\b/);
+  expect(api.topups).toEqual([]);
 });
 
 test('the top-up window closes while its code is out; no second one opens until it is answered, and the badge is what was added (#256)', async ({ page }) => {
