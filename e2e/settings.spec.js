@@ -1,7 +1,7 @@
 import { test, expect, stubApi, login, seedRandom, placeBet } from './fixtures';
 
 // The Settings page (#84, #91): one page, an accordion of sections, one draft and one Save. A rule click changes the draft; Save sends the changed
-// keys, in one PUT of the whole table (version 5).
+// keys (PATCH, #256); an account from before version 5 is written whole (PUT) once. `api.account.settings` is what the account then holds.
 const STATS = [['Analytics', 'overview', /^Overview/], ['Strategy', 'strategy', /^Strategy/], ['Simulator', 'simulator', /^Simulator/]];
 const section = (page, name) => page.getByRole('button', { name: new RegExp(`^${name}`) });
 const settingsButton = (page) => page.getByRole('button', { name: 'Settings', exact: true });
@@ -62,8 +62,9 @@ test('a new player sees Vegas chosen; changing a rule is a draft, and Save write
 
   await saveChanges(page).click();
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toMatchObject({ v: 5, blackjackPayout: '6:5', dealerHitsSoft17: true, noHoleCardLoss: 'original', deckCount: 6, maxSplitHands: 4 });
-  expect(Object.keys(api.saves[0])).toEqual(expect.arrayContaining(['dealerHoleBehaviour', 'doubleOn', 'doubleAfterSplit', 'resplitAces', 'hitSplitAces', 'playTimeout']));
+  expect(api.saves[0]).toEqual({ blackjackPayout: '6:5' }); // only what changed (#256)
+  expect(api.account.settings).toMatchObject({ v: 5, blackjackPayout: '6:5', dealerHitsSoft17: true, noHoleCardLoss: 'original', deckCount: 6, maxSplitHands: 4 });
+  expect(Object.keys(api.account.settings)).toEqual(expect.arrayContaining(['dealerHoleBehaviour', 'doubleOn', 'doubleAfterSplit', 'resplitAces', 'hitSplitAces', 'playTimeout']));
   await expect(unsaved(page)).toHaveCount(0);
   await expect(page.getByRole('status').filter({ hasText: 'Saved' })).toBeVisible();
 });
@@ -114,7 +115,8 @@ test('Surrender is a rule: its short hint is the description, and choosing Early
   await saveChanges(page).click();
 
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toMatchObject({ v: 5, surrender: 'early', dealerHoleBehaviour: 'drawEarly_Check', deckCount: 6 });
+  expect(api.saves[0]).toEqual({ surrender: 'early' });
+  expect(api.account.settings).toMatchObject({ v: 5, surrender: 'early', dealerHoleBehaviour: 'drawEarly_Check', deckCount: 6 });
 });
 
 test('Insurance and even money is on for a new player, and switching it off shows Custom and saves insurance off (#91)', async ({ page }) => {
@@ -128,7 +130,8 @@ test('Insurance and even money is on for a new player, and switching it off show
   await saveChanges(page).click();
 
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toMatchObject({ v: 5, insurance: false, surrender: 'late', deckCount: 6 });
+  expect(api.saves[0]).toEqual({ insurance: false });
+  expect(api.account.settings).toMatchObject({ v: 5, insurance: false, surrender: 'late', deckCount: 6 });
 });
 
 test('the preset dropdown shows each preset\'s house edge, works by keyboard, and Save writes the whole preset (#84)', async ({ page }) => {
@@ -154,7 +157,10 @@ test('the preset dropdown shows each preset\'s house edge, works by keyboard, an
 
   await saveChanges(page).click();
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toMatchObject({
+  expect(api.saves[0]).toEqual({ // the preset's keys that differ from Vegas, nothing else (#256)
+    dealerHoleBehaviour: 'drawAfter', dealerHitsSoft17: false, doubleOn: '9-11', maxSplitHands: 0, noHoleCardLoss: 'all', surrender: 'none', blackjackPaysImmediately: false,
+  });
+  expect(api.account.settings).toMatchObject({
     v: 5, deckCount: 6, dealerHoleBehaviour: 'drawAfter', dealerHitsSoft17: false, doubleOn: '9-11', maxSplitHands: 0, noHoleCardLoss: 'all',
     surrender: 'none', insurance: true, blackjackPaysImmediately: false, playTimeout: 250,
   });
@@ -193,14 +199,15 @@ test('Blackjack on split is a House variations switch: it makes the table Custom
   await expect(preset(page)).toContainText('Custom');
   await saveChanges(page).click();
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toMatchObject({ v: 5, blackJackOnSplit: true });
+  expect(api.saves[0]).toEqual({ blackJackOnSplit: true });
+  expect(api.account.settings).toMatchObject({ v: 5, blackJackOnSplit: true });
 
   await flip(page, 'Blackjack on split');
   await expect(toggle).not.toBeChecked();
   await expect(preset(page)).toContainText('Vegas');
   await saveChanges(page).click();
   await expect.poll(() => api.saves.length).toBe(2);
-  expect(api.saves[1]).toMatchObject({ blackJackOnSplit: false });
+  expect(api.saves[1]).toEqual({ blackJackOnSplit: false });
 });
 
 test('Gameplay: Game speed and Show hand totals save with the rest, and the table is re-themed (#84)', async ({ page }) => {
@@ -218,7 +225,8 @@ test('Gameplay: Game speed and Show hand totals save with the rest, and the tabl
 
   await saveChanges(page).click();
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toMatchObject({ v: 5, playTimeout: 1000, showTotals: false });
+  expect(api.saves[0]).toEqual({ playTimeout: 1000, showTotals: false });
+  expect(api.account.settings).toMatchObject({ v: 5, playTimeout: 1000, showTotals: false });
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(page.locator('html')).toHaveClass(/no-totals/);
 });
@@ -492,7 +500,7 @@ test('Analytics on a phone: no keyboard stop of the Strategy section is hidden b
 
 // #256 C11: a refused save grows the head by the whole message, more than the one line "Saved" adds.
 async function failSaves(page) {
-  await page.route('http://api.e2e.test/api/player/me/settings', (route) => (route.request().method() === 'PUT'
+  await page.route('http://api.e2e.test/api/player/me/settings', (route) => (route.request().method() === 'PATCH'
     ? route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: '{"message":"no"}' })
     : route.fallback()));
 }

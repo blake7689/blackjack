@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { apiGet, apiPost, apiPut, apiDelete, NO_ANSWER, getToken, setToken, clearToken, setUnauthorizedHandler, swapToken, COLD_START_TIMEOUT_MS } from "../api";
+import { apiGet, apiPost, apiPut, apiPatch, apiDelete, NO_ANSWER, getToken, setToken, clearToken, setUnauthorizedHandler, swapToken, COLD_START_TIMEOUT_MS } from "../api";
 
 const respond = (res) => {
   const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => ({ ok: 1 }), text: async () => "", ...res }));
@@ -120,6 +120,30 @@ describe("errors", () => {
       respond({ ok: false, status, headers: headers("600"), text: async () => "{}" });
       expect(await apiPost("/x", {}).catch((e) => e)).not.toHaveProperty("retryAfter");
     }
+  });
+
+  it("apiPatch sends a PATCH with the body as JSON (#256)", async () => {
+    const fetch = respond({ status: 204 });
+    expect(await apiPatch("/x", { pinned: true })).toBeNull();
+    expect(fetch.mock.calls[0][1]).toMatchObject({ method: "PATCH", body: '{"pinned":true}' });
+  });
+
+  it("a 409 with a reason carries it and what is stored now; without one it carries neither (#256)", async () => {
+    const current = { id: "s-1", updatedAt: "2026-12-31T19:13:58.4476632Z" };
+    respond({ ok: false, status: 409, text: async () => JSON.stringify({ status: 409, message: "Changed.", reason: "changed", current }) });
+    expect(await apiPut("/x", {}).catch((e) => e)).toMatchObject({ message: "Changed.", status: 409, reason: "changed", current });
+    respond({ ok: false, status: 409, text: async () => JSON.stringify({ status: 409, message: "Deleted.", reason: "deleted", current: null }) });
+    expect(await apiPut("/x", {}).catch((e) => e)).toMatchObject({ reason: "deleted", current: null });
+    for (const text of [JSON.stringify({ message: "Full.", current }), "not json", "null"]) {
+      respond({ ok: false, status: 409, text: async () => text });
+      const error = await apiPut("/x", {}).catch((e) => e);
+      expect(["reason" in error, "current" in error]).toEqual([false, false]);
+    }
+  });
+
+  it("a null among the errors is skipped, not thrown over", async () => {
+    respond({ ok: false, status: 400, text: async () => JSON.stringify({ message: "Validation failed.", errors: [null, { errors: ["Name is required."] }] }) });
+    await expect(apiPost("/x", {})).rejects.toThrow("Name is required.");
   });
 
   it("shows the API's specific errors, then its message; an answer that is not the API's own is no response, its text never shown", async () => {

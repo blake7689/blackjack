@@ -432,7 +432,7 @@ test('closing the tab while a settings save has no answer asks first (#256)', as
   await stubApi(page);
   let saves = 0;
   await page.route('http://api.e2e.test/**/player/me/settings', (route) => {
-    if (route.request().method() !== 'PUT') return route.fallback();
+    if (route.request().method() !== 'PATCH') return route.fallback();
     saves += 1; // never answered
   });
   await openSettings(page);

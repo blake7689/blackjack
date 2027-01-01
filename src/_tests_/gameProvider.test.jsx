@@ -14,9 +14,9 @@ import { STRATEGIES } from "../utils/strategy/recommend";
 import { tipFor } from "../utils/strategy/advice";
 
 // Saved settings on the server (#36), controlled per test.
-const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(), getStrategies: vi.fn(), getBettingStrategies: vi.fn(), token: null }));
-vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, getStrategies: remote.getStrategies, getBettingStrategies: remote.getBettingStrategies }));
-vi.mock("../utils/api", () => ({ getToken: () => remote.token }));
+const remote = vi.hoisted(() => ({ getSettings: vi.fn(), saveSettings: vi.fn(), patchSettings: vi.fn(), getStrategies: vi.fn(), getBettingStrategies: vi.fn(), token: null }));
+vi.mock("../utils/playerEngine", () => ({ getSettings: remote.getSettings, saveSettings: remote.saveSettings, patchSettings: remote.patchSettings, getStrategies: remote.getStrategies, getBettingStrategies: remote.getBettingStrategies }));
+vi.mock("../utils/api", () => ({ getToken: () => remote.token, COLD_START_TIMEOUT_MS: 90_000 }));
 
 // The table itself is not under test here: Game decides whether to show it.
 vi.mock("../components/GameBoard/GameBoard", () => ({ default: () => <div>the table</div> }));
@@ -72,6 +72,7 @@ beforeEach(() => {
   cards.createShoe.mockClear();
   remote.getSettings.mockReset().mockResolvedValue({});
   remote.saveSettings.mockReset().mockResolvedValue(undefined);
+  remote.patchSettings.mockReset().mockResolvedValue(undefined);
   remote.getStrategies.mockReset().mockReturnValue(new Promise(() => {})); // never answered, unless a test says so
   remote.getBettingStrategies.mockReset().mockReturnValue(new Promise(() => {}));
   remote.token = null;
@@ -345,18 +346,20 @@ describe("GameProvider", () => {
     expect(ctx.state.settings.deckCount).toBe(6);
   });
 
-  it("saves the whole settings object when signed in, and nothing when signed out", async () => {
+  it("writes an account without v whole on its first save, then only the changed keys; signed out saves nothing", async () => {
     remote.token = "token"; // a guest saves nothing, whatever the token says
     const guest = setup();
     await act(async () => { await guest.ctx.actions.changeSetting("playTimeout", 500); });
     expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(remote.patchSettings).not.toHaveBeenCalled();
     const { ctx } = setup({ signedIn: true });
     await flush(); // the saved settings have loaded
     await act(async () => { await ctx.actions.changeSetting("playTimeout", 500); });
-    remote.saveSettings.mockClear();
+    expect(remote.saveSettings.mock.calls).toEqual([[{ v: 5, ...ctx.state.settings }]]);
+    expect(remote.patchSettings).not.toHaveBeenCalled();
     await act(async () => { await ctx.actions.changeSetting("deckCount", 3); });
-    expect(remote.saveSettings).toHaveBeenCalledWith({ v: 5, ...ctx.state.settings });
-    expect(remote.saveSettings.mock.calls[0][0]).toMatchObject({ deckCount: 3, playTimeout: 500 });
+    expect(remote.patchSettings.mock.calls).toEqual([[{ deckCount: 3 }]]); // no v, nothing unchanged
+    expect(remote.saveSettings).toHaveBeenCalledTimes(1);
   });
 
   it("saves chipValues as a flat comma-separated string, without resetting the game", async () => {
@@ -369,7 +372,7 @@ describe("GameProvider", () => {
     expect(saved.chipValues).toBe("5,25");
     expect(Object.values(saved).every((v) => ["string", "number", "boolean"].includes(typeof v))).toBe(true);
     await act(async () => { await ctx.actions.changeSetting("chipValues", "1,5"); });
-    expect(remote.saveSettings.mock.calls[1][0].chipValues).toBe("1,5");
+    expect(remote.patchSettings.mock.calls).toEqual([[{ chipValues: "1,5" }]]);
     expect(ctx.state.settings.chipValues).toBe("1,5");
     expect(cards.createShoe).not.toHaveBeenCalled();
   });
@@ -1094,6 +1097,7 @@ describe("GameProvider: no save before the saved settings have loaded (#91)", ()
     expect(outcome).toBe("Settings have not loaded yet");
     expect(ctx.state.settings.playTimeout).toBe(750); // still applied locally
     expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(remote.patchSettings).not.toHaveBeenCalled();
   });
 
   it("once the load resolves, the same change saves v: 5 with the loaded values, and a v: 1 table's legacy rules are written, not Vegas", async () => {
@@ -1103,6 +1107,7 @@ describe("GameProvider: no save before the saved settings have loaded (#91)", ()
     const { ctx } = setup({ signedIn: true });
     await act(async () => { await ctx.actions.changeSetting("playTimeout", 750).catch(() => {}); });
     expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(remote.patchSettings).not.toHaveBeenCalled();
     await act(async () => answer(stored));
     await act(async () => { await ctx.actions.changeSetting("playTimeout", 750); });
     expect(remote.saveSettings).toHaveBeenCalledTimes(1);
@@ -1119,6 +1124,7 @@ describe("GameProvider: no save before the saved settings have loaded (#91)", ()
       expect(ctx.state.settings.playTimeout).toBe(value);
     }
     expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(remote.patchSettings).not.toHaveBeenCalled();
   });
 
   it("signing out and back in needs a second load before saves work again", async () => {
@@ -1135,7 +1141,8 @@ describe("GameProvider: no save before the saved settings have loaded (#91)", ()
     rerender(signInOut(ctx, player, true));
     await act(async () => { await expect(ctx.actions.changeSetting("playTimeout", 700)).rejects.toThrow("Settings have not loaded yet"); });
     expect(remote.saveSettings).toHaveBeenCalledTimes(1);
-    expect(remote.getSettings).toHaveBeenCalledTimes(2);
+    expect(remote.getSettings).toHaveBeenCalledTimes(3); // the load, the re-read before the whole write, the second sign-in's load
+    remote.getSettings.mockResolvedValue(stored);
     await act(async () => second(stored));
     await act(async () => { await ctx.actions.changeSetting("playTimeout", 700); });
     expect(remote.saveSettings).toHaveBeenCalledTimes(2);
@@ -1146,17 +1153,19 @@ describe("GameProvider: no save before the saved settings have loaded (#91)", ()
     await act(async () => { await expect(ctx.actions.changeSetting("playTimeout", 500)).resolves.toBeUndefined(); });
     expect(ctx.state.settings.playTimeout).toBe(500);
     expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(remote.patchSettings).not.toHaveBeenCalled();
   });
 });
 
-// Each save sends every setting, so two on the way at once could land in either order and the older one would win.
+// Two saves on the way at once could land in either order and the older one would win.
 describe("GameProvider: one settings save at a time (#238 S1)", () => {
-  // saveSettings answers by hand: sent[i] is { body, resolve, reject }, in the order they went out.
+  // patchSettings answers by hand: sent[i] is { body, resolve, reject }, in the order they went out. The account is current (v: 5), so no save is a PUT.
   let sent;
   beforeEach(() => {
     sent = [];
     remote.token = "token";
-    remote.saveSettings.mockImplementation((body) => new Promise((resolve, reject) => { sent.push({ body, resolve, reject }); }));
+    remote.getSettings.mockResolvedValue({ v: 5 });
+    remote.patchSettings.mockImplementation((body) => new Promise((resolve, reject) => { sent.push({ body, resolve, reject }); }));
   });
   const ready = async () => {
     const view = setup({ signedIn: true });
@@ -1170,7 +1179,7 @@ describe("GameProvider: one settings save at a time (#238 S1)", () => {
   };
   const answer = (i, how, value) => act(async () => { sent[i][how](value); });
 
-  it("sends the first at once and holds the rest: then one save, of the newest object, and every promise settles with it", async () => {
+  it("sends the first at once and holds the rest: then one save, of their keys merged, and every promise settles with it", async () => {
     const { ctx } = await ready();
     const first = change(ctx, { strategyHelp: "coach" });
     expect(sent.map((s) => s.body.strategyHelp)).toEqual(["coach"]);
@@ -1179,8 +1188,7 @@ describe("GameProvider: one settings save at a time (#238 S1)", () => {
     expect(sent).toHaveLength(1);
     await answer(0, "resolve");
     expect([first.is, second.is, third.is]).toEqual(["saved", undefined, undefined]);
-    expect(sent.map((s) => s.body).slice(1)).toEqual([{ v: 5, ...ctx.state.settings }]);
-    expect(sent[1].body).toMatchObject({ strategyHelp: "check", playTimeout: 500 });
+    expect(sent.map((s) => s.body).slice(1)).toEqual([{ strategyHelp: "check", playTimeout: 500 }]);
     await answer(1, "resolve");
     expect([second.is, third.is]).toEqual(["saved", "saved"]);
     change(ctx, { playTimeout: 250 }); // the line is clear again
@@ -1191,7 +1199,7 @@ describe("GameProvider: one settings save at a time (#238 S1)", () => {
     const { ctx } = await ready();
     act(() => { ctx.actions.changeSetting("playTimeout", 500); ctx.actions.changeSetting("handSpots", 2); });
     await answer(0, "resolve");
-    expect(sent.at(-1).body).toMatchObject({ playTimeout: 500, handSpots: 2 });
+    expect(sent.map((s) => s.body)).toEqual([{ playTimeout: 500 }, { handSpots: 2 }]);
     expect(ctx.state.settings).toMatchObject({ playTimeout: 500, handSpots: 2 });
   });
 
@@ -1362,8 +1370,157 @@ describe("GameProvider: one settings save at a time (#238 S1)", () => {
     await answer(0, "resolve");
     const settles = player.applyCreditEvent.mock.calls.map(([e]) => e).filter((e) => e.kind === "settle");
     expect(settles).toEqual([expect.objectContaining({ amount: 20, round: expect.objectContaining({ preset: "Vegas" }) })]);
-    expect(sent.map((s) => s.body.blackjackPayout)).toEqual(["6:5"]);
+    expect(sent.map((s) => s.body)).toEqual([{ blackjackPayout: "6:5" }]);
     expect(ctx.state).toMatchObject({ phase: GamePhases.PRE_DEAL, settings: { blackjackPayout: "6:5" } });
+  });
+});
+
+// A save carries only what changed, so what another tab or device saved meanwhile stays.
+describe("GameProvider: a settings save sends only the changed keys (#256)", () => {
+  beforeEach(() => { remote.token = "token"; });
+  const signedIn = async (account) => {
+    remote.getSettings.mockResolvedValue(account);
+    const view = setup({ signedIn: true });
+    await flush();
+    return view;
+  };
+  const change = (ctx, values) => {
+    const outcome = {};
+    act(() => { ctx.actions.changeSettings(values).then((v) => { outcome.is = v === false ? "dropped" : "saved"; }, (e) => { outcome.is = e.message; }); });
+    return outcome;
+  };
+  const manual = (mock) => {
+    const sent = [];
+    mock.mockImplementation((body) => new Promise((resolve, reject) => { sent.push({ body, resolve, reject }); }));
+    return sent;
+  };
+  const asks = () => { const e = new Event("beforeunload", { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+  const signOut = (view) => view.rerender(
+    <MemoryRouter initialEntries={["/game"]}>
+      <PlayerContext.Provider value={{ player: null, getCredits: () => 0, applyCreditEvent: () => {} }}>
+        <GameProvider><Probe ctx={view.ctx} /></GameProvider>
+      </PlayerContext.Provider>
+    </MemoryRouter>);
+
+  it("an account at an older version is read again, then written whole with v; after that only changed keys go", async () => {
+    const { ctx } = await signedIn({ v: 4, playTimeout: 500 });
+    change(ctx, { handSpots: 2 });
+    await flush();
+    expect(remote.getSettings.mock.calls).toEqual([[], [90_000]]); // the read again waits out a cold start
+    expect(remote.saveSettings.mock.calls).toEqual([[{ ...ctx.state.settings, v: 5 }]]);
+    expect(remote.patchSettings).not.toHaveBeenCalled();
+    change(ctx, { playTimeout: 750 });
+    await flush();
+    expect(remote.patchSettings.mock.calls).toEqual([[{ playTimeout: 750 }]]);
+    expect(remote.getSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("if another tab has written it whole meanwhile, only the changed keys are sent", async () => {
+    const { ctx } = await signedIn({ v: 4 });
+    remote.getSettings.mockResolvedValue({ v: 5, feltTheme: "red" }); // the other tab's
+    const outcome = change(ctx, { handSpots: 2 });
+    await flush();
+    expect(outcome.is).toBe("saved");
+    expect(remote.patchSettings.mock.calls).toEqual([[{ handSpots: 2 }]]);
+    expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(ctx.state.savedSettings).toMatchObject({ handSpots: 2, feltTheme: "green" }); // claims what this tab sent, not what it did not read in
+    change(ctx, { playTimeout: 500 });
+    await flush();
+    expect(remote.getSettings).toHaveBeenCalledTimes(2); // not read again
+  });
+
+  it("the account is said to hold a key only once its own save is accepted", async () => {
+    const { ctx } = await signedIn({ v: 5 });
+    const sent = manual(remote.patchSettings);
+    change(ctx, { handSpots: 2 });
+    change(ctx, { playTimeout: 750 });
+    expect(ctx.state.savedSettings).toMatchObject({ handSpots: 1, playTimeout: 1000 });
+    await act(async () => sent[0].resolve(null));
+    expect(ctx.state.savedSettings).toMatchObject({ handSpots: 2, playTimeout: 1000 });
+    await act(async () => sent[1].reject(new Error("offline")));
+    expect(ctx.state.savedSettings).toMatchObject({ handSpots: 2, playTimeout: 1000 });
+  });
+
+  it("a failed save's keys go with the next one, newer values winning", async () => {
+    const { ctx } = await signedIn({ v: 5 });
+    remote.patchSettings.mockRejectedValueOnce(new Error("offline"));
+    const first = change(ctx, { playTimeout: 500, handSpots: 2 });
+    await flush();
+    expect(first.is).toBe("offline");
+    change(ctx, { playTimeout: 250 });
+    await flush();
+    expect(remote.patchSettings.mock.calls[1]).toEqual([{ playTimeout: 250, handSpots: 2 }]);
+    expect(ctx.state.savedSettings).toMatchObject({ playTimeout: 250, handSpots: 2 });
+    change(ctx, { mode: "light" });
+    await flush();
+    expect(remote.patchSettings.mock.calls[2]).toEqual([{ mode: "light" }]); // accepted ones are not sent again
+  });
+
+  it("a save already waiting takes the keys of the one that failed ahead of it", async () => {
+    const { ctx } = await signedIn({ v: 5 });
+    const sent = manual(remote.patchSettings);
+    change(ctx, { playTimeout: 500, handSpots: 2 });
+    change(ctx, { playTimeout: 250 });
+    await act(async () => sent[0].reject(new Error("offline")));
+    expect(sent[1].body).toEqual({ playTimeout: 250, handSpots: 2 });
+  });
+
+  it("a read again that fails fails the save, and its keys go with the next one", async () => {
+    const { ctx } = await signedIn({});
+    remote.getSettings.mockRejectedValueOnce(new Error("offline"));
+    const first = change(ctx, { handSpots: 2 });
+    await flush();
+    expect(first.is).toBe("offline");
+    expect(remote.saveSettings).not.toHaveBeenCalled(); // never written whole on a guess
+    expect(remote.patchSettings).not.toHaveBeenCalled();
+    expect(asks()).toBe(false);
+    remote.getSettings.mockResolvedValue({ v: 5 });
+    change(ctx, { playTimeout: 750 });
+    await flush();
+    expect(remote.patchSettings.mock.calls).toEqual([[{ handSpots: 2, playTimeout: 750 }]]);
+  });
+
+  it("a whole write that fails is tried whole again, after reading again", async () => {
+    const { ctx } = await signedIn({});
+    remote.saveSettings.mockRejectedValueOnce(new Error("offline"));
+    change(ctx, { handSpots: 2 });
+    await flush();
+    change(ctx, { playTimeout: 750 });
+    await flush();
+    expect(remote.getSettings).toHaveBeenCalledTimes(3);
+    expect(remote.saveSettings.mock.calls[1]).toEqual([expect.objectContaining({ v: 5, handSpots: 2, playTimeout: 750 })]);
+    expect(remote.patchSettings).not.toHaveBeenCalled();
+  });
+
+  it("a change made while the account is read again waits, then goes by itself", async () => {
+    const { ctx } = await signedIn({});
+    let answer;
+    remote.getSettings.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const first = change(ctx, { handSpots: 2 });
+    const second = change(ctx, { playTimeout: 750 });
+    await act(async () => answer({}));
+    await flush();
+    expect(remote.saveSettings.mock.calls).toEqual([[expect.objectContaining({ v: 5, handSpots: 2, playTimeout: 1000 })]]);
+    expect(remote.patchSettings.mock.calls).toEqual([[{ playTimeout: 750 }]]);
+    expect([first.is, second.is]).toEqual(["saved", "saved"]);
+  });
+
+  it.each([
+    ["a sign-out", (view) => signOut(view)],
+    ["a 401 that has cleared the token", () => { remote.token = null; }],
+  ])("%s while the account is read again sends nothing, and the save is dropped", async (_, leave) => {
+    const view = await signedIn({});
+    let answer;
+    remote.getSettings.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const outcome = change(view.ctx, { handSpots: 2 });
+    expect(asks()).toBe(true);
+    leave(view);
+    await act(async () => answer({}));
+    await flush();
+    expect(outcome.is).toBe("dropped");
+    expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(remote.patchSettings).not.toHaveBeenCalled();
+    expect(asks()).toBe(false);
   });
 });
 
@@ -2104,7 +2261,8 @@ describe("GameProvider: a failed settings load is retried (#196)", () => {
     await advance(120_000);
     expect(remote.getSettings).toHaveBeenCalledTimes(2);
     await act(async () => { await ctx.actions.changeSetting("playTimeout", 750); });
-    expect(remote.saveSettings.mock.calls[0][0]).toMatchObject({ blackjackPayout: "6:5", playTimeout: 750 });
+    expect(remote.patchSettings.mock.calls).toEqual([[{ playTimeout: 750 }]]);
+    expect(remote.saveSettings).not.toHaveBeenCalled();
   });
 
   it("a retry that answers mid-round is held until the next break: never under a hand, the results or the sweep; saves stay refused meanwhile", async () => {
@@ -2137,6 +2295,7 @@ describe("GameProvider: a failed settings load is retried (#196)", () => {
     expect(remote.getSettings).toHaveBeenCalledTimes(2);
     expect(events(player).at(-1)).toEqual({ kind: "settle", amount: 20 });
     expect(remote.saveSettings).not.toHaveBeenCalled();
+    expect(remote.patchSettings).not.toHaveBeenCalled();
   });
 
   it("is applied with no table (left the game): the next table is built from the loaded settings", async () => {
@@ -2305,6 +2464,7 @@ describe("GameProvider multi-hand (#59)", () => {
     const { ctx, player } = setup({ signedIn: true });
     await flush();
     act(() => { ctx.actions.changeSetting("handSpots", 3); });
+    await flush(); // the account has no v: read again, then written whole
     expect(remote.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ handSpots: 3 }));
     act(() => ctx.actions.addBet(10, 0));
     act(() => ctx.actions.addBet(25, 2));
@@ -2313,8 +2473,8 @@ describe("GameProvider multi-hand (#59)", () => {
     expect([ctx.state.shoe, cards.createShoe.mock.calls.length]).toEqual([shoe, made]);
     expect([ctx.state.betSpots, player.getCredits()]).toEqual([[10, 0, 0], 90]);
     expect(events(player).filter((e) => e.kind === "local").map((e) => e.amount)).toEqual([-10, -25, 25]);
-    await flush(); // it waits for the first save's answer
-    expect(remote.saveSettings).toHaveBeenLastCalledWith(expect.objectContaining({ handSpots: 1 }));
+    await flush();
+    expect(remote.patchSettings).toHaveBeenLastCalledWith({ handSpots: 1 });
   });
 
   it("a saved handSpots out of range arrives clamped", async () => {

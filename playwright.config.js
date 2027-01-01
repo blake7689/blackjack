@@ -3,7 +3,7 @@ import { defineConfig, devices } from '@playwright/test';
 const ci = !!process.env.CI;
 
 // The specs the narrow-screen projects (phone, webkit) re-run; one regex so they cannot drift.
-const narrowSpecs = /(smoke|topup|a11y|split|layout|tableart|chips|animations|sound|screens|loop1|loop2|reauth|multihand|strategy|stats|odds|roundtips|betting)\.spec\.js/;
+const narrowSpecs = /(smoke|topup|a11y|split|layout|tableart|chips|animations|sound|screens|loop1|loop2|reauth|multihand|strategy|stats|odds|roundtips|betting|twotabs)\.spec\.js/;
 
 // Smoke tests run against the e2e build (.env.e2e -> fake API origin that page.route answers).
 // Headless by default; `npx playwright test --headed` shows the browser.

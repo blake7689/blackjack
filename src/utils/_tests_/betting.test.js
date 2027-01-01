@@ -186,7 +186,7 @@ describe("the API client", () => {
   it("reads the list, leaving out any row it could not bet by", async () => {
     const good = { id: GUID, updatedAt: "2026-12-28T10:00:00Z", ...cleanPlan(plan()) };
     const fetch = stub([good, { ...good, id: 7 }, { ...good, unit: 0 }, null, { ...good, count: "1" }]);
-    expect(await getBettingStrategies()).toEqual([{ id: GUID, ...cleanPlan(plan()) }]);
+    expect(await getBettingStrategies()).toEqual([{ id: GUID, ...cleanPlan(plan()), updatedAt: "2026-12-28T10:00:00Z" }]); // the version it was read at, as it came (#256)
     expect(fetch.mock.calls[0][0]).toMatch(/\/player\/me\/betting-strategies$/);
     stub({ items: [] });
     await expect(getBettingStrategies()).rejects.toThrow("Unexpected answer");

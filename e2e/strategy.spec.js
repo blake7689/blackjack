@@ -244,9 +244,7 @@ test('a new strategy, saved and picked, is what Coach plays; it survives a reloa
   await expect(page.locator('.cc[data-differs]')).toHaveCount(1);
   await expect(page.getByLabel('Name', { exact: true })).toHaveValue('My e2e strategy');
   await expect(page.getByLabel('Unit', { exact: true })).toHaveValue('10');
-  await strategyRadio(page, 'My e2e strategy').click(); // the stub's settings are the ones it started with
-  await save(page);
-  await expect.poll(() => api.saves.length).toBe(2);
+  await expect(strategyRadio(page, 'My e2e strategy')).toBeChecked(); // the pick came back with the account's settings
   await btn(page, 'Delete').click();
   await page.getByRole('dialog', { name: 'Delete strategy?' }).getByRole('button', { name: 'Delete strategy' }).click();
   await expect(page.getByText('None of your own yet')).toBeVisible();
@@ -701,9 +699,6 @@ test('Bet suggestions off on /stats: saved, still off after a reload, and Coach 
   await toggle.press('Space');
   await save(page);
   await expect.poll(() => api.saves.at(-1)).toMatchObject({ suggestBets: false });
-  // from here the stubbed API answers with what was saved, as the real one does
-  await page.route('**/player/me/settings', (route) => (route.request().method() === 'GET'
-    ? route.fulfill({ json: api.saves.at(-1), headers: { 'Access-Control-Allow-Origin': '*' } }) : route.fallback()));
   await page.reload(); // still on /stats, its sections closed again
   await page.getByRole('button', { name: /^Strategy/ }).click();
   await expect(toggle).not.toBeChecked();
@@ -818,7 +813,7 @@ test('a choice and an edited strategy wait in the bar through a filter change an
 test('a choice the server refuses is named and kept while the strategy saves; never "Saved", and the next press sends it (#256)', async ({ page }) => {
   const api = await analytics(page);
   let refuse = true;
-  await page.route('**/player/me/settings', (route) => (refuse && route.request().method() === 'PUT'
+  await page.route('**/player/me/settings', (route) => (refuse && route.request().method() === 'PATCH'
     ? route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, json: { message: 'Boom' } })
     : route.fallback()));
   await flipOdds(page);
@@ -917,7 +912,7 @@ for (const [width, heightPx] of [[320, 568], [568, 320]]) test(`with the save ba
 test('at 320 px a long save error in the head does not cover the chart\'s column headings (#256)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await analytics(page);
-  await page.route('**/player/me/**', (route) => (route.request().method() === 'PUT'
+  await page.route('**/player/me/**', (route) => (['PUT', 'PATCH'].includes(route.request().method())
     ? route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, json: { message: 'Boom' } })
     : route.fallback()));
   await flipOdds(page);
