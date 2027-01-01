@@ -65,6 +65,38 @@ describe('the browser install limits', () => {
   });
 });
 
+// #260: each commit is checked once. PRs into main and pushes to main run ci.yml through the SWA workflow, other PRs directly.
+describe('the triggers', () => {
+  // The `on:` block without comments and blank lines, so any added or lost trigger or filter shows.
+  const triggers = (text) => text.match(/^on:\n((?:(?: .*)?\n)*)/m)[1].split('\n').filter((line) => line.trim() && !line.trim().startsWith('#')).join('\n');
+
+  it('ci.yml runs for PRs into any branch but main, and when called: never on push', () => {
+    expect(triggers(workflow('ci.yml'))).toBe('  pull_request:\n    branches-ignore: [main]\n  workflow_call:');
+  });
+
+  it('the SWA workflow tests pushes to main and PRs into main, and deploys only after the tests', () => {
+    expect(triggers(swa)).toBe(
+      '  push:\n    branches:\n      - main\n  pull_request:\n    types: [opened, synchronize, reopened, closed]\n    branches:\n      - main',
+    );
+    expect(job(swa, 'test')).toMatch(/^ {4}if: github\.event_name == 'push' \|\| \(github\.event_name == 'pull_request' && github\.event\.action != 'closed'\)$/m);
+    expect(job(swa, 'test')).toMatch(/^ {4}uses: \.\/\.github\/workflows\/ci\.yml$/m);
+    const deploy = job(swa, 'build_and_deploy_job');
+    expect(deploy).toMatch(/^ {4}needs: test$/m);
+    expect(deploy).not.toMatch(/^ {4}if: .*(always|cancelled|failure)\(\)/m); // would deploy past a failed test
+  });
+});
+
+describe('the live smoke time limits', () => {
+  // The margin is for the steps with no limit of their own: checkout, Node, npm ci and (post-deploy) the build.
+  it.each([['the SWA workflow', swa, 3], ['live-smoke.yml', workflow('live-smoke.yml'), 2]])('%s: the job outlasts its step limits together', (_, text, count) => {
+    const smoke = job(text, 'live_smoke');
+    const limit = Number(smoke.match(/^ {4}timeout-minutes: (\d+)/m)[1]);
+    const stepLimits = [...smoke.matchAll(/^ {8}timeout-minutes: (\d+)/gm)].map((found) => Number(found[1]));
+    expect(stepLimits).toHaveLength(count);
+    expect(limit).toBeGreaterThanOrEqual(stepLimits.reduce((sum, minutes) => sum + minutes) + 3);
+  });
+});
+
 describe('dependabot.yml', () => {
   it.each(['npm', 'github-actions'])('updates %s from the repo root', (ecosystem) => {
     const entry = read('.github', 'dependabot.yml').split('- package-ecosystem: ').find((part) => part.startsWith(`${ecosystem}\n`));

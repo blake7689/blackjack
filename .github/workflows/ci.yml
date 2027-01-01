@@ -1,9 +1,9 @@
 # CI for the React app. Adjust node-version and scripts to match package.json.
 name: CI
 on:
+  # PRs into main and pushes to main are tested by the Static Web App workflow, through workflow_call.
   pull_request:
-  push:
-    branches: [main]
+    branches-ignore: [main]
   # Lets the Static Web App deploy workflow run this as its test gate.
   workflow_call:
 jobs:
