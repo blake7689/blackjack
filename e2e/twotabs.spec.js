@@ -126,6 +126,8 @@ test('settings: different settings changed in two tabs both stay, and for the sa
   expect([apiA.saves, apiB.saves]).toEqual([[{ showTotals: false }], [{ feltTheme: 'red' }]]);
   await a.reload();
   await expect(a.locator('html')).toHaveAttribute('data-felt', 'red'); // the other tab's, read back
+  // The felt is red before the lazy Settings chunk is in: a goto now would cancel it, and lazyReload would reload over the goto (WebKit).
+  await expect(section(a, 'Gameplay')).toContainText('Very fast');
 
   await openSettings(a, 'Appearance');
   await openSettings(b, 'Appearance');
