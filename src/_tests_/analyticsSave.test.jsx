@@ -30,7 +30,7 @@ const deferred = () => { let resolve; const promise = new Promise((a) => { resol
 let server; // one handler per kind of request
 let sent; // { method, path, body }
 const of = (method, path) => sent.filter((r) => r.method === method && path.test(r.path));
-const settingsPuts = () => of("PUT", /^\/settings$/).map((r) => r.body);
+const settingsSaves = () => sent.filter((r) => r.method !== "GET" && r.path === "/settings").map((r) => r.body); // PUT (whole) or PATCH (changed keys)
 const strategyPuts = () => of("PUT", /^\/strategies\//);
 const planPuts = () => of("PUT", /^\/betting-strategies\//);
 
@@ -242,10 +242,10 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     }
     expect(bar().textContent).toContain("6 unsaved changes");
     expect(section("Strategy").textContent).toContain("unsaved changes");
-    expect([settingsPuts(), ctx.state.settings, unload()]).toEqual([[], before, true]);
+    expect([settingsSaves(), ctx.state.settings, unload()]).toEqual([[], before, true]);
     await save();
-    expect(settingsPuts()).toHaveLength(1);
-    expect(settingsPuts()[0]).toMatchObject({ strategyHelp: "coach", moveHint: "tipbar", showOdds: true, strategyId: ID(1), bettingId: "martingale", suggestBets: false });
+    expect(settingsSaves()).toHaveLength(1);
+    expect(settingsSaves()[0]).toMatchObject({ strategyHelp: "coach", moveHint: "tipbar", showOdds: true, strategyId: ID(1), bettingId: "martingale", suggestBets: false });
     expect([note(), bar(), unload()]).toEqual(["Saved", null, false]);
     expect(ctx.state.settings.strategyHelp).toBe("coach");
     expect(section("Strategy").textContent).not.toContain("unsaved changes");
@@ -269,7 +269,7 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     await flip(/^Show odds/);
     expect([bar(), unload()]).toEqual([null, false]);
     await press("Table");
-    expect([dialog(), ctx.at, settingsPuts()]).toEqual([null, "/game", []]);
+    expect([dialog(), ctx.at, settingsSaves()]).toEqual([null, "/game", []]);
   });
 
   it("Discard puts the controls back and sends nothing", async () => {
@@ -277,7 +277,7 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     await flip(/^Show odds/);
     await pick("Strategy", "Alpha");
     await press("Discard");
-    expect([bar(), odds(), radio("Strategy", "Basic strategy").getAttribute("aria-checked"), settingsPuts()]).toEqual([null, false, "true", []]);
+    expect([bar(), odds(), radio("Strategy", "Basic strategy").getAttribute("aria-checked"), settingsSaves()]).toEqual([null, false, "true", []]);
   });
 
   it("keeps the draft over closing the section and changing the filters", async () => {
@@ -290,7 +290,7 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     fireEvent.change(screen.getByLabelText("Rules"), { target: { value: "Europe" } });
     await flush();
     await toggle("Strategy");
-    expect([odds(), count(), settingsPuts()]).toEqual([true, 1, []]);
+    expect([odds(), count(), settingsSaves()]).toEqual([true, 1, []]);
   });
 
   it("keeps an edit made while the save is on its way, never says Saved over it, and holds a second press", async () => {
@@ -299,18 +299,18 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     await mount();
     await flip(/^Show odds/);
     await save();
-    expect([bar(), settingsPuts().length]).toEqual([null, 1]); // sent: nothing left in the bar
+    expect([bar(), settingsSaves().length]).toEqual([null, 1]); // sent: nothing left in the bar
     await flip(/^Show odds/); // back off while true is still out: a change again
     await flip(/^Bet suggestions/);
     expect([count(), savable()]).toEqual([2, false]);
     await save();
-    expect(settingsPuts()).toHaveLength(1);
+    expect(settingsSaves()).toHaveLength(1);
     server.saveSettings = ok({});
     held.resolve(reply(200, {}));
     await flush();
     expect([note(), count(), savable(), odds()]).toEqual(["", 2, true, false]);
     await save();
-    expect(settingsPuts().at(-1)).toMatchObject({ showOdds: false, suggestBets: false });
+    expect(settingsSaves().at(-1)).toEqual({ showOdds: false, suggestBets: false }); // only what changed since the first save
     expect([note(), bar()]).toEqual(["Saved", null]);
   });
 
@@ -339,7 +339,7 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     await inDialog("Discard and leave");
     expect(ctx.at).toBe(to);
     if (to === "/stats") expect(dialog("Log out?").textContent).not.toContain("Unsaved"); // nothing is left to lose
-    expect([settingsPuts(), ctx.state.settings.showOdds, unload()]).toEqual([[], false, false]);
+    expect([settingsSaves(), ctx.state.settings.showOdds, unload()]).toEqual([[], false, false]);
   });
 
   it("the rules sheet's Change rules link asks too", async () => {
@@ -351,7 +351,7 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     expect([ctx.at, dialog("Discard your changes?") !== null]).toEqual(["/stats", true]);
     await inDialog("Discard and leave");
     expect([ctx.at, section("Table rules").getAttribute("aria-expanded")]).toEqual(["/settings", "true"]);
-    expect([settingsPuts(), ctx.state.settings.showOdds, unload()]).toEqual([[], false, false]);
+    expect([settingsSaves(), ctx.state.settings.showOdds, unload()]).toEqual([[], false, false]);
   });
 });
 
@@ -380,7 +380,7 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     for (const part of fails) server[KEYS[part]] = boom;
     await three();
     await save();
-    expect([settingsPuts().length, strategyPuts().length, planPuts().length]).toEqual([1, 1, 1]);
+    expect([settingsSaves().length, strategyPuts().length, planPuts().length]).toEqual([1, 1, 1]);
     expect(note()).toBe(words);
     expect(screen.queryByText("Saved")).toBeNull();
     expect([count(), savable()]).toEqual([fails.length, true]);
@@ -388,7 +388,7 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     for (const part of fails) server[KEYS[part]] = ok({});
     await save();
     const sends = (part) => (fails.includes(part) ? 2 : 1);
-    expect([settingsPuts().length, strategyPuts().length, planPuts().length]).toEqual([sends("choices"), sends("strategy"), sends("plan")]);
+    expect([settingsSaves().length, strategyPuts().length, planPuts().length]).toEqual([sends("choices"), sends("strategy"), sends("plan")]);
     expect([note(), bar(), unload()]).toEqual(["Saved", null, false]);
   });
 
@@ -399,7 +399,7 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     await three();
     rename(editor, "");
     await save();
-    expect([settingsPuts().length, own().length, other().length]).toEqual([1, 0, 1]);
+    expect([settingsSaves().length, own().length, other().length]).toEqual([1, 0, 1]);
     expect([note(), count(), savable()]).toEqual([words, 1, false]); // nothing left that could be sent
     expect(screen.queryByText("Saved")).toBeNull();
     await save();
@@ -443,7 +443,7 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     server.saveSettings = ok({});
     await press("Discard");
     expect([ctx.state.settings.showOdds, odds(), bar(), note()]).toEqual([false, false, null, ""]);
-    expect(settingsPuts().at(-1).showOdds).toBe(false);
+    expect(settingsSaves().at(-1).showOdds).toBe(false);
   });
 
   it("a second failed save keeps the account's own value to go back to", async () => {
@@ -462,7 +462,7 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     await three();
     await press("Discard");
     expect([bar(), odds(), screen.queryByRole("group", { name: /editor$/ })]).toEqual([null, false, null]);
-    expect([settingsPuts(), strategyPuts(), planPuts()]).toEqual([[], [], []]);
+    expect([settingsSaves(), strategyPuts(), planPuts()]).toEqual([[], [], []]);
   });
 
   it.each([
@@ -476,7 +476,7 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     await press(`Edit ${name}`);
     await press("Delete");
     await inDialog(confirm);
-    expect([bar(), settingsPuts(), ctx.state.settings, unload()]).toEqual([null, [], before, false]);
+    expect([bar(), settingsSaves(), ctx.state.settings, unload()]).toEqual([null, [], before, false]);
   });
 });
 
@@ -528,7 +528,7 @@ describe("C18: Discard never writes over the account's settings", () => {
     expect(ctx.state.settings.strategyHelp).toBe("coach");
     await press("Discard");
     expect(ctx.state.settings.strategyHelp).toBe("coach");
-    expect(settingsPuts().filter((body) => body.strategyHelp !== "coach")).toEqual([]);
+    expect(settingsSaves().filter((body) => body.strategyHelp !== "coach")).toEqual([]);
   });
 
   it("before any load: Discard puts the table's value back, sends nothing and clears the bar and the message", async () => {
@@ -539,7 +539,7 @@ describe("C18: Discard never writes over the account's settings", () => {
     expect([ctx.state.settings.strategyHelp, count()]).toEqual(["coach", 1]);
     expect(note()).not.toBe("");
     await press("Discard");
-    expect([ctx.state.settings.strategyHelp, bar(), note(), unload(), settingsPuts()]).toEqual(["off", null, "", false, []]);
+    expect([ctx.state.settings.strategyHelp, bar(), note(), unload(), settingsSaves()]).toEqual(["off", null, "", false, []]);
   });
 
   it("refused unloaded, then loaded, then refused again: Discard sends the account's value, never the default", async () => {
@@ -558,7 +558,7 @@ describe("C18: Discard never writes over the account's settings", () => {
     server.saveSettings = ok({});
     await press("Discard");
     expect([ctx.state.settings.strategyHelp, bar()]).toEqual(["coach", null]);
-    expect(settingsPuts().map((body) => body.strategyHelp)).toEqual(["check", "coach"]);
+    expect(settingsSaves().map((body) => body.strategyHelp)).toEqual(["check", "coach"]);
   });
 });
 
@@ -601,7 +601,7 @@ describe("C18: the bar's last corners", () => {
     await save();
     await press("Discard");
     expect([ctx.state.settings.showOdds, bar(), note()]).toEqual([false, null, ""]);
-    expect(settingsPuts().map((body) => body.showOdds)).toEqual([true, false]);
+    expect(settingsSaves().map((body) => body.showOdds)).toEqual([true, false]);
   });
 });
 
@@ -619,7 +619,7 @@ describe("C18: an accepted save of anything settles a failed choice", () => {
     expect([bar(), note(), unload(), odds()]).toEqual([null, "", false, true]);
     await press("Table");
     expect([dialog(), ctx.at]).toEqual([null, "/game"]);
-    expect(settingsPuts().map((body) => body.showOdds)).toEqual([true, true]);
+    expect(settingsSaves().map((body) => body.showOdds)).toEqual([true, true]);
   });
 
   it("a save answered after a sign-out is not taken for what the next sign-in's account holds", async () => {

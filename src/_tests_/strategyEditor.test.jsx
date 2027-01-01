@@ -31,7 +31,7 @@ const deferred = () => { let resolve, reject; const promise = new Promise((a, b)
 let server; // one handler per kind of request
 let sent; // { method, path, body }
 const of = (method, path = /strategies/) => sent.filter((r) => r.method === method && path.test(r.path));
-const settingsSaves = () => of("PUT", /settings/).map((r) => r.body);
+const settingsSaves = () => sent.filter((r) => r.method !== "GET" && r.path === "/settings").map((r) => r.body); // PUT (whole) or PATCH (changed keys)
 const listGets = () => of("GET", /^\/strategies$/).length;
 
 beforeEach(() => {
@@ -138,7 +138,7 @@ describe("a new strategy", () => {
   });
 
   it("opens a saved one as it was stored, and sends what was changed", async () => {
-    const saved = rec(1, "Mine", { deviations: true, betRamp: "10:0,2,3,4,999", chart: `S${CHART.slice(1)}` });
+    const saved = rec(1, "Mine", { deviations: true, betRamp: "10:0,2,3,4,999", chart: `S${CHART.slice(1)}`, updatedAt: "2026-12-31T19:13:58.4476632Z" });
     server.list = ok([saved]);
     await mount();
     await edit("Mine");
@@ -151,7 +151,8 @@ describe("a new strategy", () => {
     expect(bar()).toBeNull(); // opened as stored: nothing unsaved
     fireEvent.click(screen.getByRole("switch", { name: /Deviations/ }));
     await save();
-    expect(of("PUT")[0].body).toEqual({ name: "Mine", chart: saved.chart, deviations: false, betRamp: "10:0,2,3,4,999" });
+    // the version it was opened at goes back exactly as it came, all 7 fraction digits (#256)
+    expect(of("PUT")[0].body).toEqual({ name: "Mine", chart: saved.chart, deviations: false, betRamp: "10:0,2,3,4,999", expectedUpdatedAt: "2026-12-31T19:13:58.4476632Z" });
   });
 
   it("needs a name, and sends it trimmed", async () => {
@@ -860,14 +861,14 @@ describe("a write still in flight (#238)", () => {
     expect(await call(() => ctx.strategies.remove(ID(1)))).toBe(false);
     expect([of("PUT").length, of("DELETE").length]).toEqual([1, 0]);
     server.put = ok({});
-    expect(await call(() => ctx.strategies.save(rec(2, "Zulu 2")))).toBe(true); // another strategy is not held
+    expect(await call(() => ctx.strategies.save(rec(2, "Zulu 2")))).toEqual(rec(2, "Zulu 2")); // another strategy is not held
     expect(off("Edit Alpha")).toBe(true);
     expect(off("Edit Zulu 2")).toBe(false);
     held.resolve(reply(200, {}));
     await flush();
     expect(ctx.strategies.writing).toEqual({});
     expect(bar()).toBeNull(); // the draft's save went through
-    expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toBe(true);
+    expect(await call(() => ctx.strategies.save(rec(1, "Again")))).toEqual(rec(1, "Again"));
     expect(of("PUT")).toHaveLength(3);
   });
 
@@ -1600,5 +1601,357 @@ describe("leaving the delete question while it waits (#238)", () => {
     await flush();
     expect(nameBox().value).toBe("Alpha");
     expect(dialog()).toBeNull();
+  });
+});
+
+// A save names the version it changes (expectedUpdatedAt); the API answers 409 { message, reason, current } when that version is no longer the stored one.
+describe("changed or deleted in another tab or device (#256)", () => {
+  const T0 = "2026-12-31T19:13:58.4476632Z"; // 7 fraction digits: a Date round trip would cut them
+  const T1 = "2026-12-31T19:14:02.0000001Z";
+  const T2 = "2026-12-31T19:15:00.1234567Z";
+  const CHANGED = "This strategy was changed in another tab or device.";
+  const DELETED = "This strategy was deleted in another tab or device.";
+  const mine = rec(1, "Alpha", { updatedAt: T0 });
+  const theirs = rec(1, "Theirs", { updatedAt: T1, deviations: true });
+  const changed = no(409, CHANGED, { reason: "changed", current: theirs });
+  const deleted = no(409, DELETED, { reason: "deleted", current: null });
+  const answers = (...list) => { server.put = () => (list.length > 1 ? list.shift() : list[0])(); };
+  const puts = () => of("PUT").map((r) => r.body);
+  const sentVersions = () => puts().map((b) => b.expectedUpdatedAt);
+  const focused = () => document.activeElement.textContent;
+  const editAndSave = async (name = "Mine now") => { type("Name", name); await save(); };
+  async function open() {
+    server.list = ok([mine]);
+    const ctx = await mount();
+    await edit("Alpha");
+    return ctx;
+  }
+
+  it("asks, with the heading focused, and shows the server's version in the list at once", async () => {
+    await open();
+    answers(changed);
+    await editAndSave();
+    expect(sentVersions()).toEqual([T0]);
+    const box = dialog("Strategy editor");
+    expect(box.textContent).toContain(CHANGED);
+    expect(within(box).getAllByRole("button").map((b) => b.textContent)).toEqual(["Load that version", "Save mine anyway"]);
+    expect(document.activeElement).toBe(within(box).getByRole("heading"));
+    expect(names()).toEqual(["Theirs"]);
+    expect(nameBox().value).toBe("Mine now"); // the edit is still there
+    expect(note()).toBe(NOT_SAVED);
+    expect(puts()).toHaveLength(1); // nothing overwritten while it asks
+  });
+
+  it("Load that version shows what is stored, clean, and the next save names its version", async () => {
+    await open();
+    answers(changed, ok({ updatedAt: T2 }));
+    await editAndSave();
+    await inDialog("Load that version");
+    expect(dialog()).toBeNull();
+    expect(nameBox().value).toBe("Theirs");
+    expect(screen.getByRole("switch", { name: /Deviations/ }).checked).toBe(true);
+    expect(bar()).toBeNull();
+    expect(puts()).toHaveLength(1);
+    await editAndSave("Theirs, then mine");
+    expect(sentVersions()).toEqual([T0, T1]);
+  });
+
+  it("Save mine anyway sends it without a version, says Saved, and the next save names the new one", async () => {
+    await open();
+    answers(changed, ok({ updatedAt: T2 }));
+    await editAndSave();
+    await inDialog("Save mine anyway");
+    expect(dialog()).toBeNull();
+    expect(puts()[1]).toMatchObject({ name: "Mine now" });
+    expect(puts()[1]).not.toHaveProperty("expectedUpdatedAt");
+    expect([note(), bar()]).toEqual(["Saved", null]);
+    expect(names()).toEqual(["Mine now"]);
+    await editAndSave("Again");
+    expect(sentVersions()).toEqual([T0, undefined, T2]);
+  });
+
+  it("Save mine anyway that fails says why in the editor and keeps the edit", async () => {
+    await open();
+    answers(changed, no(503, "down"));
+    await editAndSave();
+    await inDialog("Save mine anyway");
+    expect(error()).toBe("Couldn't save the strategy. Try again.");
+    expect([nameBox().value, note()]).toEqual(["Mine now", NOT_SAVED]);
+  });
+
+  it("Escape destroys nothing: the edit stays with the message, and the next save asks again", async () => {
+    await open();
+    answers(changed);
+    await editAndSave();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(nameBox().value).toBe("Mine now");
+    expect(error()).toBe(CHANGED);
+    expect(puts()).toHaveLength(1);
+    await save();
+    expect(sentVersions()).toEqual([T0, T0]); // still the version it was opened at
+    expect(dialog("Strategy editor")).toBeTruthy();
+  });
+
+  it("deleted: the heading has the focus, and Save mine anyway saves it again without a version", async () => {
+    await open();
+    answers(deleted, ok({ updatedAt: T2 }));
+    await editAndSave();
+    expect(dialog("Strategy editor").textContent).toContain(DELETED);
+    expect(within(dialog()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Discard mine", "Save mine anyway"]);
+    expect(document.activeElement).toBe(within(dialog()).getByRole("heading"));
+    expect(names()).toEqual([]);
+    expect(nameBox().value).toBe("Mine now");
+    await inDialog("Save mine anyway");
+    expect(puts()[1]).not.toHaveProperty("expectedUpdatedAt");
+    expect([names(), note()]).toEqual([["Mine now"], "Saved"]);
+  });
+
+  it("deleted: Discard mine closes the editor and sends nothing", async () => {
+    await open();
+    answers(deleted);
+    await editAndSave();
+    await inDialog("Discard mine");
+    expect([editor(), dialog(), bar()]).toEqual([null, null, null]);
+    expect(puts()).toHaveLength(1);
+    expect(sessionStorage.getItem("bj.strategyDraft")).toBeNull();
+  });
+
+  it("deleted: Escape keeps the draft and its message, and the next save asks again", async () => {
+    await open();
+    answers(deleted);
+    await editAndSave();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await flush();
+    expect([nameBox().value, error()]).toEqual(["Mine now", DELETED]);
+    await save();
+    expect(sentVersions()).toEqual([T0, T0]);
+    expect(dialog().textContent).toContain(DELETED);
+  });
+
+  it("two saves in one tab never conflict: the second names the version the first was given", async () => {
+    await open();
+    answers(ok({ updatedAt: T1 }), ok({ updatedAt: T2 }));
+    await editAndSave("One");
+    await editAndSave("Two");
+    await press("Close");
+    await edit("Two");
+    await editAndSave("Three"); // reopened from the list, which holds the newest version too
+    expect(sentVersions()).toEqual([T0, T1, T2]);
+    expect(dialog()).toBeNull();
+  });
+
+  it.each([["no answer", offline], ["a gateway's 503", no(503, "down")]])("its own write whose answer was lost (%s) is sent again without asking", async (_, lost) => {
+    await open();
+    server.put = lost;
+    await editAndSave("Landed");
+    const landed = { ...puts()[0], id: ID(1), updatedAt: T1 };
+    delete landed.expectedUpdatedAt;
+    answers(no(409, CHANGED, { reason: "changed", current: landed }), ok({ updatedAt: T2 }));
+    await editAndSave("Landed, then more");
+    expect(dialog()).toBeNull();
+    expect(puts().slice(1).map((b) => [b.name, b.expectedUpdatedAt])).toEqual([["Landed, then more", T0], ["Landed, then more", T1]]);
+    expect(note()).toBe("Saved");
+  });
+
+  it("after a lost answer, somebody else's change is still asked about", async () => {
+    await open();
+    server.put = offline;
+    await editAndSave("Never landed");
+    answers(changed);
+    await save();
+    expect(dialog("Strategy editor")).toBeTruthy();
+    expect(puts()).toHaveLength(2);
+  });
+
+  it("a change that matches what was sent is still asked about when that answer did arrive (a refusal is no lost answer)", async () => {
+    await open();
+    server.put = no(400, "Name is required.");
+    await editAndSave("Refused");
+    const same = { ...puts()[0], id: ID(1), updatedAt: T1 };
+    delete same.expectedUpdatedAt;
+    answers(no(409, CHANGED, { reason: "changed", current: same }));
+    await save();
+    expect(dialog("Strategy editor")).toBeTruthy();
+    expect(puts()).toHaveLength(2);
+  });
+
+  it("a saved one that came without a version is sent with one nothing can match", async () => {
+    server.list = ok([rec(1, "Alpha")]);
+    await mount();
+    await edit("Alpha");
+    await editAndSave();
+    expect(sentVersions()).toEqual(["2000-01-01T00:00:00Z"]);
+  });
+
+  it("a new one sends none; sent again after a lost answer it names one, and 'deleted' then sends it plain", async () => {
+    await mount();
+    await press("New strategy");
+    server.put = offline;
+    await save();
+    expect(puts()[0]).not.toHaveProperty("expectedUpdatedAt");
+    answers(deleted, ok({ updatedAt: T2 })); // it had not landed
+    await save();
+    expect(sentVersions()).toEqual([undefined, "2000-01-01T00:00:00Z", undefined]);
+    expect(dialog()).toBeNull();
+    expect([note(), names()]).toEqual(["Saved", ["My strategy"]]);
+  });
+
+  it("the draft keeps the version it was opened with through a sign-out, whatever the newer list says", async () => {
+    const ctx = await open();
+    type("Name", "Kept");
+    await ctx.signOut();
+    server.list = ok([theirs]);
+    await ctx.signIn("alice");
+    expect([names(), nameBox().value]).toEqual([["Theirs"], "Kept"]);
+    answers(changed);
+    await save();
+    expect(sentVersions()).toEqual([T0]);
+    expect(dialog("Strategy editor")).toBeTruthy();
+  });
+
+  it("the conflict is not kept with the draft: after a sign-out nothing is asked until the next save", async () => {
+    const ctx = await open();
+    answers(changed);
+    await editAndSave();
+    const kept = JSON.parse(sessionStorage.getItem("bj.strategyDraft")).draft;
+    expect(kept).not.toHaveProperty("conflict");
+    expect(kept.updatedAt).toBe(T0);
+    await ctx.signOut();
+    await ctx.signIn("alice");
+    expect([nameBox().value, dialog()]).toEqual(["Mine now", null]);
+  });
+
+  it("with the editor closed, the list takes the server's version and a line says why", async () => {
+    await open();
+    const held = deferred();
+    server.put = () => held.promise;
+    await editAndSave();
+    await press("Close");
+    await inDialog("Discard");
+    await act(async () => held.resolve(changed()));
+    await flush();
+    expect(dialog()).toBeNull();
+    expect(names()).toEqual(["Theirs"]);
+    expect(error()).toContain(`Changes to "Mine now" didn't go through. ${CHANGED}`);
+  });
+
+  it("Duplicate leaves the version and the message behind: the copy is a new one", async () => {
+    await open();
+    answers(changed, ok({ updatedAt: T2 }));
+    await editAndSave();
+    fireEvent.keyDown(document, { key: "Escape" });
+    await flush();
+    await press("Duplicate");
+    expect(error()).toBe("");
+    await save();
+    expect(of("PUT")[1].path).not.toBe(of("PUT")[0].path);
+    expect(puts()[1]).not.toHaveProperty("expectedUpdatedAt");
+    expect([dialog(), note()]).toEqual([null, "Saved"]);
+  });
+
+  it("a conflict answered while the page was away is still asked on coming back, and Save mine anyway works from there", async () => {
+    const ctx = await open();
+    const held = deferred();
+    server.put = () => held.promise;
+    await editAndSave();
+    await ctx.go("/settings");
+    await act(async () => held.resolve(changed()));
+    await flush();
+    expect(dialog()).toBeNull(); // nothing pops up on another page
+    await ctx.go("/stats#strategy");
+    answers(ok({ updatedAt: T2 }));
+    await inDialog("Save mine anyway");
+    expect([note(), bar()]).toEqual(["Saved", null]);
+  });
+
+  it("the question about leaving comes first; the conflict is asked once it is answered", async () => {
+    const ctx = await open();
+    const held = deferred();
+    server.put = () => held.promise;
+    await editAndSave();
+    type("Name", "Still typing"); // unsaved again, so leaving asks
+    await press("Nav Log out");
+    expect(dialog("Discard your changes?")).toBeTruthy();
+    await act(async () => held.resolve(changed()));
+    await flush();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    await inDialog("Keep editing");
+    expect(dialog("Strategy editor")).toBeTruthy();
+    expect(ctx.strategies.draft.name).toBe("Still typing");
+  });
+
+  // What is stored once a save with this body landed.
+  const landedAs = (body, updatedAt) => { const row = { ...body, id: ID(1), updatedAt }; delete row.expectedUpdatedAt; return row; };
+  const changedTo = (current) => no(409, CHANGED, { reason: "changed", current });
+
+  it.each([
+    ["the second never reached the server", async (first) => {
+      server.put = offline;
+      await editAndSave("B");
+      answers(changedTo(first), ok({ updatedAt: T2 }));
+    }],
+    ["the quiet resend got lost too", async (first) => {
+      answers(changedTo(first), offline, changedTo(first), ok({ updatedAt: T2 }));
+      await editAndSave("B");
+    }],
+  ])("two lost answers in a row, then a save, ask nothing: %s", async (_, second) => {
+    await open();
+    server.put = offline; // it lands; the answer does not
+    await editAndSave("A");
+    await second(landedAs(puts()[0], T1));
+    await editAndSave("C");
+    expect(dialog()).toBeNull();
+    expect(puts().at(-1)).toMatchObject({ name: "C", expectedUpdatedAt: T1 });
+    expect(note()).toBe("Saved");
+  });
+
+  it("Save mine anyway still sends when the draft was typed back to how it was opened while the save was out", async () => {
+    await open();
+    const held = deferred();
+    server.put = () => held.promise;
+    await editAndSave();
+    type("Name", "Alpha");
+    await act(async () => held.resolve(changed()));
+    await flush();
+    answers(ok({ updatedAt: T2 }));
+    await inDialog("Save mine anyway");
+    expect(puts().map((b) => [b.name, b.expectedUpdatedAt])).toEqual([["Mine now", T0], ["Alpha", undefined]]);
+    expect(note()).toBe("Saved");
+  });
+
+  it.each(["Close", "New strategy"])("%s pressed while a save is out: its refusal leaves only the question about the other version", async (pressed) => {
+    await open();
+    const held = deferred();
+    server.put = () => held.promise;
+    await editAndSave();
+    await press("Delete"); // inert while the save is out
+    expect(dialog()).toBeNull();
+    await press(pressed);
+    expect(dialog("Discard your changes?")).toBeTruthy();
+    await act(async () => held.resolve(changed()));
+    await flush();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog("Strategy editor").textContent).toContain(CHANGED);
+  });
+
+  it.each([["changed", changed], ["deleted", deleted]])("the '%s' question focuses its heading, not a button, and Tab stays inside", async (_, answer) => {
+    await open();
+    answers(answer);
+    await editAndSave();
+    const heading = within(dialog()).getByRole("heading", { name: "Strategy editor" });
+    expect(document.activeElement).toBe(heading);
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true); // not taken over: the browser goes on to the first button
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(focused()).toBe("Save mine anyway"); // not out of the dialog
+    expect(puts()).toHaveLength(1);
+  });
+
+  it("the other questions still focus their safe button, and their headings take no focus", async () => {
+    await open();
+    await press("Delete");
+    expect(focused()).toBe("Keep it");
+    expect(within(dialog()).getByRole("heading").hasAttribute("tabindex")).toBe(false);
   });
 });

@@ -62,7 +62,7 @@ test('a saved "Sound on" plays and loads nothing, Sound and Volume cannot be cha
   await expect(section(page, 'Sound & haptics')).toContainText('Sound off · vibration off');
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toMatchObject({ v: 5, soundOn: false, soundVolume: 70, hapticsOn: false }); // the saved true is not written back
+  expect(api.saves[0]).toEqual({ hapticsOn: false }); // only what changed (#256): the saved "Sound on" is not written back, nor over
   expect(files).toEqual([]);
   expect(errors).toEqual([]);
 });

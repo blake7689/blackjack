@@ -21,7 +21,8 @@ const okPlan = ({ id, name, unit, maxBet, steps, onWin, onLoss, atEnd, byCount, 
 // One kept draft: { keep(user, draft), holds(user, draft), take(user), drop() }. Storage can be blocked or full: a draft not kept is no worse than
 // before, and `holds` says whether this very draft would be handed back.
 function keptAt(key, valid) {
-  const written = (user, draft) => JSON.stringify({ user, draft: { ...draft, error: "", note: "" } });
+  // A conflict is not kept: the next save asks the server again.
+  const written = (user, draft) => JSON.stringify({ user, draft: { ...draft, conflict: undefined, error: "", note: "" } });
   const drop = () => {
     try {
       sessionStorage.removeItem(key);

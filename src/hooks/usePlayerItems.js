@@ -12,7 +12,7 @@ const NONE = [];
 const byName = (list) => list.sort((a, b) => a.name.localeCompare(b.name));
 
 // One kind of the player's saved items (#3 strategies, #252 betting strategies): the list, the editor's draft and the writes. `kind` (a module
-// constant): { builtIn, list, put, del, isDirty, drafts, fallback }, `fallback` being the setting change after the chosen one (`chosenId`) is deleted.
+// constant): { builtIn, list, put, del, isDirty, draftOf, fromServer (a 409's `current` as the list holds it), drafts, fallback }, `fallback` being the setting change after the chosen one (`chosenId`) is deleted.
 // Accounts change only through a sign-out (#204): `session` counts them, and an answer from an earlier one is dropped (#212).
 // An unsaved draft is kept in sessionStorage under the user name while it is dirty and handed back at the next sign-in of that same account, so an expired
 // session loses no edits (savedDraft.js; a deliberate log out deletes it, another account never sees it). `lost` is a save or delete that failed after its
@@ -31,6 +31,7 @@ export function usePlayerItems(kind, chosenId) {
   useEffect(() => { userRef.current = user; open.current = draft?.id; });
   const wasDirty = useRef(false);
   const writes = useRef(new Map());
+  const unsure = useRef(new Map()); // id -> the records sent since the last answer that got none (JSON): any may be stored (#256)
   const session = useRef(0);
   const changes = useRef(new Map()); // saved (record) and deleted (null) before the list arrived: they win over it
   const idRef = useRef(chosenId); // read after a delete answers
@@ -60,6 +61,7 @@ export function usePlayerItems(kind, chosenId) {
       clearTimeout(timer);
       changes.current = new Map();
       writes.current = new Map();
+      unsure.current = new Map();
       setWriting({});
       setStore(EMPTY);
       setDraft(null);
@@ -96,19 +98,37 @@ export function usePlayerItems(kind, chosenId) {
     return err;
   }, []);
 
-  // Both resolve false when the session changed meanwhile: the answer is another account's.
-  const save = useCallback((record) => once(record.id, "save", async () => {
+  // Both resolve false when the session changed meanwhile: the answer is another account's. `save` otherwise resolves the record as now stored.
+  // `since` (#256): the updatedAt it was changed from; a 409 with a `reason` then means a newer change, or a delete, elsewhere. The list takes what
+  // the server holds and the error goes on with `current`. `create`: never known to be stored, so "deleted" only means it is not there.
+  const save = useCallback((record, { since, create } = {}) => once(record.id, "save", async () => {
     const mine = session.current;
-    for (let attempt = 0; ; attempt += 1) {
+    let expected = since;
+    for (let clashes = 0; ;) {
       try {
-        await kind.put(record);
+        const answer = await kind.put(expected ? { ...record, expectedUpdatedAt: expected } : record);
         if (session.current !== mine) return false;
-        put(record.id, record);
-        return true;
+        unsure.current.delete(record.id);
+        const stored = { ...record, updatedAt: answer?.updatedAt };
+        put(record.id, stored);
+        return stored;
       } catch (err) {
         if (session.current !== mine) return false;
-        if (err.status !== 409 || !err.message.includes(CLASH) || attempt === CLASH_RETRIES) throw fail(record.id, record.name, "save", err);
-        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+        if (!err.status || err.status >= 500) unsure.current.set(record.id, [...(unsure.current.get(record.id) ?? []), JSON.stringify(record)]);
+        if (err.reason) {
+          if (err.reason === "deleted" && create) { expected = undefined; continue; }
+          const current = err.current && kind.fromServer(err.current);
+          // Our own write, its answer lost: nothing to ask. Kept until a save is answered: the send below can get lost too.
+          if (current && current.updatedAt !== expected && unsure.current.get(record.id)?.includes(kind.draftOf(current, true).base)) {
+            expected = current.updatedAt;
+            continue;
+          }
+          unsure.current.delete(record.id);
+          put(record.id, current ?? null);
+          throw fail(record.id, record.name, "save", Object.assign(err, { current }));
+        }
+        if (err.status !== 409 || !err.message.includes(CLASH) || clashes === CLASH_RETRIES) throw fail(record.id, record.name, "save", err);
+        await new Promise((resolve) => setTimeout(resolve, 500 * ++clashes));
         if (session.current !== mine) return false; // never re-sent with the next account's token
       }
     }

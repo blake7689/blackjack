@@ -28,7 +28,7 @@ test('a password change signs in again with the new password, keeps the session 
   await page.getByRole('switch', { name: /^Show hand totals/ }).click({ force: true });
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.requests.findLast((r) => r.endpoint === 'PUT /player/me/settings').auth).toBe('Bearer e2e-token-2');
+  expect(api.requests.findLast((r) => r.endpoint === 'PATCH /player/me/settings').auth).toBe('Bearer e2e-token-2');
 
   // The balance is the same one (no reload of a different player, nothing lost).
   await page.getByRole('button', { name: 'Table', exact: true }).click();

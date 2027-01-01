@@ -99,6 +99,13 @@ function Analytics() {
       </div>
 
       <SaveBar count={form.count} canSave={form.canSave} saving={form.saving} onSave={form.save} onDiscard={form.discard} section={open ?? "strategy"} />
+      {/* here, not in an editor: one at a time, and the section may be closed. Neither button is safe to press blind: the heading takes the focus */}
+      {form.conflict && !form.leaving && (
+        <ConfirmDialog key={`${form.conflict.noun} ${form.conflict.deleted}`} title={form.conflict.title} body={form.conflict.message}
+          safe={form.conflict.deleted ? "Discard mine" : "Load that version"} danger="Save mine anyway"
+          first="h2"
+          onSafe={form.conflict.take} onDanger={form.conflict.keepMine} onEscape={form.conflict.later} />
+      )}
       {form.leaving && (
         <ConfirmDialog title="Discard your changes?" body="You have changes in Analytics that aren't saved." safe="Keep editing" danger="Discard and leave"
           onSafe={form.stay} onDanger={() => { form.discard(); form.stay(); form.leaving.go(); }} />

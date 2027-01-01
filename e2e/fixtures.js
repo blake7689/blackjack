@@ -5,7 +5,7 @@ const API = 'http://api.e2e.test/**';
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, content-type',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
   'Access-Control-Expose-Headers': 'Retry-After', // without it a cross-origin page cannot read the lockout time
 };
 const PLAYER = { userName: 'tester', email: 'tester@e2e.test', firstName: 'Test', lastName: 'Er' };
@@ -98,6 +98,34 @@ const bettingErrors = (b) => [
 ].filter(Boolean);
 const invalid = (fields) => ({ status: 400, message: 'Validation failed.', errors: fields.map((field) => ({ field, errors: [`${field} is not valid.`] })) });
 
+// As the API's UpdatedAt: a new one on every write, with 7 fraction digits, so a page that ran it through Date would no longer match (#256).
+let ticks = 0;
+const stamp = () => new Date().toISOString().replace('Z', `${String(++ticks).padStart(4, '0')}Z`);
+
+// What one player's account stores. Two pages given the same one are two tabs (or devices) on one account (#256).
+export function fakeAccount({ settings = { ...VEGAS, playTimeout: 250 }, strategies = [], bettingStrategies = [], simRuns = [] } = {}) {
+  return {
+    settings: { tableMessages: 'all', currency: 'USD', ...settings },
+    strategies: new Map(strategies.map((s) => [s.id, { countRules: null, updatedAt: stamp(), ...s }])),
+    plans: new Map(bettingStrategies.map((p) => [p.id, { count: null, updatedAt: stamp(), ...p }])),
+    runs: new Map(simRuns.map((r) => [r.id, r])),
+  };
+}
+
+// PUT of a strategy or betting strategy, as PlayerItems.UpsertAsync: [status, body]. With expectedUpdatedAt a row that has moved on or gone is
+// left alone (409 with `reason` and `current`), unless it already holds what was sent (a retry whose first answer was lost).
+function upsert(rows, id, fields, expected, full) {
+  const stale = (reason, current) => [409, { status: 409, message: `This strategy was ${reason} in another tab or device.`, reason, current }];
+  const row = rows.get(id);
+  if (!row && expected != null) return stale('deleted', null);
+  if (!row && rows.size >= 20) return [409, { status: 409, message: full }];
+  if (row && expected != null && expected !== row.updatedAt) {
+    return Object.entries(fields).every(([key, value]) => row[key] === value) ? [200, row] : stale('changed', row);
+  }
+  rows.set(id, { id, ...fields, updatedAt: stamp() });
+  return [200, rows.get(id)];
+}
+
 const stubs = new WeakMap(); // page -> stub, so the auto fixture below can check it after the test
 
 // Answers every API call the app makes. The deliberate holds live here, in the handler, not in the tests.
@@ -115,27 +143,28 @@ const stubs = new WeakMap(); // page -> stub, so the auto fixture below can chec
 // settleRefusal: { status, message } makes POST /ledger/settle refuse (the balance does not move); once: only the first settle; gate: a promise the refusal waits for.
 // passwordGate: a promise the first PUT /player/me/password
 // answer waits for; any further PUT answers 401, as the API does once the first change has revoked the token.
-// settings: what GET /player/me/settings answers with (the fastest Rate of Play by default, so a round runs quickly but the flights are real). Whatever is passed,
+// account: fakeAccount() to share between pages; without one the page gets its own, made from settings / strategies / bettingStrategies / simRuns.
+// `saves` records the body of every settings write (PUT: the whole object; PATCH: the changed keys, #256); `account.settings` is what is then stored.
+// settings: what GET /player/me/settings answers with at first (the fastest Rate of Play by default, so a round runs quickly but the flights are real). Whatever is passed,
 // the account's saved settings carry tableMessages "all" (every prompt shows at once, so the specs can wait on "Place your bets" and "Your move", L2-1) and currency "USD"
 // (the "$10 chip" names do not depend on the runner's locale, L2-2) unless a spec sets its own.
 // Round history (#15): a settle carrying a `round` stores one row (stake from the ledger), as the API does. `rounds`: rows already stored, newest first
 // (sampleRounds). roundsFailures: how many history reads answer 503 first. `history` records each read's query.
 // strategies: the saved strategies (#3) GET answers with, in name order; PUT and DELETE change them. `strategyPuts` ({ id, body }) and `strategyDeletes` (ids) record them.
 // bettingStrategies: the saved betting strategies (#252); PUT and DELETE change them, with the API's validation and its cap of 20.
-// `bettingPuts` ({ id, body }) and `bettingDeletes` (ids) record them.
-// simRuns: the saved simulator runs (#3), newest first; PUT and DELETE change them. `runPuts` ({ id, body }) and `runDeletes` (ids) record them.
-export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 }, rounds = [], roundsFailures = 0, strategies = [], bettingStrategies = [], simRuns = [] } = {}) {
+// `bettingPuts` ({ id, body }) and `bettingDeletes` (ids) record them. Both PUTs honour expectedUpdatedAt (#256, `upsert`).
+// simRuns: the saved simulator runs (#3), newest first; PUT creates, PATCH renames or pins (404 when gone), DELETE removes.
+// `runPuts` and `runPatches` ({ id, body }) and `runDeletes` (ids) record them.
+export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 }, rounds = [], roundsFailures = 0, strategies = [], bettingStrategies = [], simRuns = [], account = fakeAccount({ settings, strategies, bettingStrategies, simRuns }) } = {}) {
   let credits = startCredits;
   const stored = [...rounds];
-  const saved = new Map(strategies.map((s) => [s.id, { countRules: null, ...s }]));
-  const plans = new Map(bettingStrategies.map((p) => [p.id, { count: null, updatedAt: new Date().toISOString(), ...p }]));
-  const runs = new Map(simRuns.map((r) => [r.id, r]));
+  const { strategies: saved, plans, runs } = account;
   let openStake = 0;
   let roundsFailuresLeft = roundsFailures;
   let meFailuresLeft = meFailures;
   let settingsFailuresLeft = settingsFailures;
   const replies = [...topUps];
-  const stub = { bets: [], settles: [], topups: [], saves: [], logins: [], passwords: [], profiles: [], deletes: [], requests: [], failed: [], unknown: [], history: [], strategyPuts: [], strategyDeletes: [], bettingPuts: [], bettingDeletes: [], runPuts: [], runDeletes: [] };
+  const stub = { bets: [], settles: [], topups: [], saves: [], logins: [], passwords: [], profiles: [], deletes: [], requests: [], failed: [], unknown: [], history: [], strategyPuts: [], strategyDeletes: [], bettingPuts: [], bettingDeletes: [], runPuts: [], runPatches: [], runDeletes: [], account };
   let profile = { ...PLAYER };
   stubs.set(page, stub);
   page.on('requestfailed', (r) => { if (r.url().startsWith('http://api.e2e.test')) stub.failed.push(`${r.method()} ${r.url()} ${r.failure()?.errorText}`); });
@@ -153,8 +182,9 @@ export async function stubApi(page, { loginDelayMs = 0, loginError = null, relog
       const body = req.postDataJSON();
       stub.strategyPuts.push({ id, body });
       if (body.countRules != null && body.countRules !== '' && !(body.countRules.length <= 500 && COUNT_RULES.test(body.countRules))) return json(invalid(['CountRules']), 400);
-      saved.set(id, { id, ...body, countRules: body.countRules ?? null, updatedAt: new Date().toISOString() }); // a PUT without countRules clears them
-      return json(saved.get(id));
+      const { expectedUpdatedAt, ...fields } = body; // a PUT without countRules clears them
+      const [status, answer] = upsert(saved, id, { ...fields, betRamp: fields.betRamp ?? null, countRules: fields.countRules ?? null }, expectedUpdatedAt, 'You can save at most 20 strategies.');
+      return json(answer, status);
     }
     if (verb === 'DELETE') {
       stub.strategyDeletes.push(id);
@@ -165,17 +195,25 @@ export async function stubApi(page, { loginDelayMs = 0, loginError = null, relog
       const body = req.postDataJSON();
       stub.bettingPuts.push({ id: planId, body });
       if (planId === '00000000-0000-0000-0000-000000000000') return json({ status: 400, message: "Id can't be empty." }, 400);
-      const fields = bettingErrors(body);
-      if (fields.length) return json(invalid(fields), 400);
-      if (!plans.has(planId) && plans.size >= 20) return json({ status: 409, message: 'You can save at most 20 betting strategies.' }, 409);
-      plans.set(planId, { id: planId, ...body, count: body.count ?? null, updatedAt: new Date().toISOString() });
-      return json(plans.get(planId));
+      const errors = bettingErrors(body);
+      if (errors.length) return json(invalid(errors), 400);
+      const { expectedUpdatedAt, ...fields } = body;
+      const [status, answer] = upsert(plans, planId, { ...fields, count: fields.count ?? null }, expectedUpdatedAt, 'You can save at most 20 betting strategies.');
+      return json(answer, status);
     }
     if (planVerb === 'DELETE') {
       stub.bettingDeletes.push(planId);
       return plans.delete(planId) ? route.fulfill({ status: 204, headers: CORS }) : json({ status: 404, message: 'Not found.' }, 404);
     }
-    const [, runVerb, runId] = /^(PUT|DELETE) \/player\/me\/simruns\/([^/]+)$/.exec(endpoint) ?? [];
+    const [, runVerb, runId] = /^(PUT|PATCH|DELETE) \/player\/me\/simruns\/([^/]+)$/.exec(endpoint) ?? [];
+    if (runVerb === 'PATCH') {
+      const { name, pinned } = req.postDataJSON();
+      stub.runPatches.push({ id: runId, body: req.postDataJSON() });
+      if ((name == null && pinned == null) || (name != null && !name.trim())) return json(invalid(['Name']), 400);
+      if (!runs.has(runId)) return json({ status: 404, message: 'Not found.' }, 404);
+      runs.set(runId, { ...runs.get(runId), ...(name != null && { name }), ...(pinned != null && { pinned }) });
+      return json(runs.get(runId));
+    }
     if (runVerb === 'PUT') {
       const body = req.postDataJSON();
       stub.runPuts.push({ id: runId, body });
@@ -232,10 +270,14 @@ export async function stubApi(page, { loginDelayMs = 0, loginError = null, relog
       case 'GET /player/me/settings':
         if (settingsFailuresLeft-- > 0) return json({ message: 'e2e stub: the settings are unavailable' }, 503);
         await settingsGate;
-        return json({ tableMessages: 'all', currency: 'USD', ...settings });
+        return json(account.settings);
       case 'PUT /player/me/settings':
-        stub.saves.push(req.postDataJSON());
-        return json({});
+      case 'PATCH /player/me/settings': {
+        const body = req.postDataJSON();
+        stub.saves.push(body);
+        account.settings = req.method() === 'PATCH' ? { ...account.settings, ...body } : body;
+        return route.fulfill({ status: 204, headers: CORS });
+      }
       case 'POST /ledger/bet': {
         const body = req.postDataJSON();
         stub.bets.push(body);

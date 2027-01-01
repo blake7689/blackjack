@@ -37,6 +37,7 @@ async function fakeFetch(url, { method, headers, body }) {
     case "PUT /player/me": // the session was revoked
       return reply(401, { message: "Unauthorized" });
     case "PUT /player/me/settings": // as the API: no token, no save
+    case "PATCH /player/me/settings":
       return name ? reply(204, null) : reply(401, { message: "Unauthorized" });
     case "PUT /player/me/password":
     case "DELETE /player/me":
@@ -444,8 +445,8 @@ describe("a late account answer does not act on the next account (#212)", () => 
     act(() => ctx.nav("/login"));
     await ctx.signIn("bob");
     await release(answer());
-    expect({ showCardCount: ctx.state.settings.showCardCount, settingsPuts: net.sent.filter((key) => key.startsWith("PUT /player/me/settings")) })
-      .toEqual({ showCardCount, settingsPuts: ["PUT /player/me/settings alice"] });
+    expect({ showCardCount: ctx.state.settings.showCardCount, settingsSaves: net.sent.filter((key) => /^(PUT|PATCH) \/player\/me\/settings /.test(key)) })
+      .toEqual({ showCardCount, settingsSaves: ["PATCH /player/me/settings alice"] }); // the account is current, so only the changed key goes (#256)
   });
 
   // The server may be asleep for half a minute: long enough to leave the page and bet (#238).

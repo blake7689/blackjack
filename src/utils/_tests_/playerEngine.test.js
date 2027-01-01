@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   normalizePlayer, getMe, loginPlayer, registerPlayer, updateProfile, changePassword,
   deleteMe, logoutPlayer, placeBet, settleRound, topUp, getSettings, saveSettings, getSessionStart,
+  patchSettings, patchSimRun, toPlan,
 } from "../playerEngine";
 import { getToken, setToken, clearToken, apiGet, setUnauthorizedHandler } from "../api";
 
@@ -119,6 +120,9 @@ describe("timeouts (#75)", () => {
     expect(await timeouts(() => saveSettings({ v: 1 }))).toEqual([90000]);
     expect(await timeouts(() => updateProfile({ userName: "r", email: "r@example.com", firstName: "R", lastName: "" }))).toEqual([90000]);
     expect(await timeouts(() => deleteMe("secret1"))).toEqual([90000]);
+    expect(await timeouts(() => patchSettings({ mode: "light" }))).toEqual([90000]);
+    expect(await timeouts(() => patchSimRun("r-1", { pinned: true }))).toEqual([90000]);
+    expect(await timeouts(() => getSettings(90000))).toEqual([90000]); // the read again before a first whole write (#256)
   });
 });
 
@@ -347,6 +351,24 @@ describe("settings", () => {
     await saveSettings({ v: 1, deckCount: 3 });
     expect(call()).toMatchObject({ method: "PUT", body: { v: 1, deckCount: 3 }, auth: "Bearer tok-9" });
     expect(call().url).toMatch(/\/player\/me\/settings$/);
+  });
+
+  it("patchSettings and patchSimRun send only what they are given (#256)", async () => {
+    setToken("tok-9");
+    fetchMock.mockResolvedValueOnce(respond(null, 204));
+    await patchSettings({ mode: "light" });
+    expect(call()).toMatchObject({ method: "PATCH", body: { mode: "light" }, auth: "Bearer tok-9" });
+    expect(call().url).toMatch(/\/player\/me\/settings$/);
+    await patchSimRun("r-1", { name: "Better" });
+    expect(call()).toMatchObject({ method: "PATCH", body: { name: "Better" } });
+    expect(call().url).toMatch(/\/player\/me\/simruns\/r-1$/);
+  });
+
+  it("toPlan keeps updatedAt as the string the server sent, and only a string", () => {
+    const stored = { id: "p-1", name: "Ladder", unit: 25, maxBet: 400, steps: "1,2", onWin: "first", onLoss: "next", atEnd: "first", count: null };
+    expect(toPlan({ ...stored, updatedAt: "2026-12-31T19:13:58.4476632Z" }).updatedAt).toBe("2026-12-31T19:13:58.4476632Z");
+    expect(toPlan({ ...stored, updatedAt: null })).not.toHaveProperty("updatedAt");
+    expect(toPlan(stored)).not.toHaveProperty("updatedAt");
   });
 });
 

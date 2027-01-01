@@ -35,7 +35,7 @@ class FakeWorker {
 const worker = () => made.at(-1);
 
 let requests; // { method, path, body, timeout }
-let server; // runs (the stored list); get / put / remove / stats override an answer: { status, message }, a value, or a function (may return a promise)
+let server; // runs (the stored list); get / put / patch / remove / stats override an answer: { status, message }, a value, or a function (may return a promise)
 let timeouts;
 
 const reply = (body, status = 200) => ({ ok: status < 300, status, headers: { get: () => null }, json: async () => body, text: async () => JSON.stringify(body) });
@@ -58,6 +58,14 @@ async function serve(url, options) {
     if (server.put) return answer(server.put);
     server.runs = [{ id, createdAt: "2026-12-19T10:00:00Z", ...body }, ...server.runs.filter((r) => r.id !== id)];
     return reply(server.runs[0]);
+  }
+  if (method === "PATCH") { // as the API (#256): only what is sent changes; 404 when the run is gone
+    if (server.patch) return answer(server.patch);
+    const found = server.runs.find((r) => r.id === id);
+    if (!found) return reply({ message: "Not found." }, 404);
+    const merged = { ...found, ...body };
+    server.runs = server.runs.map((r) => (r === found ? merged : r));
+    return reply(merged);
   }
   if (server.remove) return answer(server.remove);
   server.runs = server.runs.filter((r) => r.id !== id);
@@ -586,6 +594,21 @@ describe("saving a run", () => {
     expect(sent("GET")).toHaveLength(reads);
   });
 
+  it("says Saved, and sends it no more, when the list shows the run whose answer never came (#256)", async () => {
+    server.put = () => {
+      const put = requests.at(-1);
+      server.runs = [stored({ id: put.path.split("/")[2], name: put.body.name })];
+      return { network: true };
+    };
+    await view();
+    await run();
+    await click("Save run");
+    expect(items()).toHaveLength(1);
+    expect(button("Saved").getAttribute("aria-disabled")).toBe("true");
+    await click("Saved"); // a second PUT would undo a rename or pin made since
+    expect(sent("PUT")).toHaveLength(1);
+  });
+
   it("shows a run the server saved though its answer never came", async () => {
     server.put = () => { server.runs = [stored()]; return { network: true }; };
     await view();
@@ -599,10 +622,10 @@ describe("saving a run", () => {
   it("keeps saying why when reading the list again fails too, until the next write", async () => {
     server.runs = [stored()];
     await view();
-    server.put = server.get = { network: true };
+    server.patch = server.get = { network: true };
     await click("Pin First run");
     expect(alerts()).toEqual(["Couldn't load your saved runs.", "No connection. Check your saved runs, then try again."]);
-    server.put = server.get = undefined;
+    server.patch = server.get = undefined;
     await click("Pin First run");
     expect(alerts()).toEqual([]);
   });
@@ -696,15 +719,17 @@ describe("saving a run", () => {
   it("sends one write at a time", async () => {
     server.runs = [stored()];
     const slow = deferred();
-    server.put = () => slow.promise;
+    server.patch = () => slow.promise;
     await view();
     await run();
     await click("Pin First run");
     expect(button("Save run").getAttribute("aria-disabled")).toBe("true");
     for (const name of ["Pin First run", "Delete First run", "Save run"]) await click(name);
     await click("Rename First run");
+    set("New name", "Other"); // unchanged would send nothing whatever is in flight
     await click("Save name");
-    expect(sent("PUT")).toHaveLength(1);
+    expect(sent("PATCH")).toHaveLength(1);
+    expect(sent("PUT")).toEqual([]);
     expect(sent("DELETE")).toEqual([]);
     expect(screen.queryByRole("dialog")).toBeNull();
     await act(async () => slow.resolve({}));
@@ -730,10 +755,13 @@ describe("saving a run", () => {
   it("gives writes, and the list, the cold-start timeout", async () => {
     server.runs = [stored()];
     await view();
+    await run();
+    await click("Save run");
     await click("Pin First run");
     await click("Delete First run");
     await click("Delete run");
-    expect([...new Set(requests.map((r) => `${r.method} ${r.timeout}`))]).toEqual(["GET 90000", "PUT 90000", "DELETE 90000"]);
+    expect([...new Set(requests.filter((r) => r.path.startsWith("/simruns")).map((r) => `${r.method} ${r.timeout}`))])
+      .toEqual(["GET 90000", "PUT 90000", "PATCH 90000", "DELETE 90000"]);
   });
 });
 
@@ -855,9 +883,8 @@ describe("saved runs", () => {
     expect(document.querySelector("img")).toBeNull();
   });
 
-  it("rename a run, keeping the rest of it, and return to its button", async () => {
+  it("rename a run, sending only the name, and return to its button", async () => {
     server.runs = [stored({ pinned: true })];
-    const { params: p, summary } = server.runs[0];
     await view();
     await click("Rename First run");
     const input = field("New name");
@@ -866,7 +893,7 @@ describe("saved runs", () => {
     expect(input.getAttribute("aria-invalid")).toBe("true");
     expect(button("Save name").getAttribute("aria-disabled")).toBe("true");
     await click("Save name");
-    expect(sent("PUT")).toEqual([]);
+    expect(sent("PATCH")).toEqual([]);
 
     await click("Cancel rename");
     expect(screen.queryByLabelText("New name")).toBeNull();
@@ -875,15 +902,15 @@ describe("saved runs", () => {
     await click("Rename First run");
     set("New name", " Better ");
     await click("Save name");
-    expect(sent("PUT")[0]).toMatchObject({ path: "/simruns/11111111-1111-4111-8111-111111111111", body: { name: "Better", pinned: true, params: p, summary } });
-    expect(Object.keys(sent("PUT")[0].body).sort()).toEqual(["name", "params", "pinned", "summary"]);
+    expect(sent("PATCH")).toEqual([expect.objectContaining({ path: "/simruns/11111111-1111-4111-8111-111111111111", body: { name: "Better" } })]);
+    expect(sent("PUT")).toEqual([]); // the pin, params and summary are not sent, so another tab's newer ones stay
     expect(screen.queryByLabelText("New name")).toBeNull();
     expect(document.activeElement).toBe(button("Rename Better"));
   });
 
   it("keeps the rename open when it is refused", async () => {
     server.runs = [stored()];
-    server.put = refuse(400, "Name is required.");
+    server.patch = refuse(400, "Name is required.");
     await view();
     await click("Rename First run");
     set("New name", "X");
@@ -896,11 +923,132 @@ describe("saved runs", () => {
     server.runs = [stored()];
     await view();
     await click("Pin First run");
-    expect(sent("PUT")[0].body.pinned).toBe(true);
     expect(items()[0].textContent).toContain("Pinned");
     await click("Unpin First run");
-    expect(sent("PUT")[1].body.pinned).toBe(false);
+    expect(sent("PATCH").map((r) => r.body)).toEqual([{ pinned: true }, { pinned: false }]); // never the name: it may be stale
+    expect(sent("PUT")).toEqual([]);
     expect(items()[0].textContent).not.toContain("Pinned");
+  });
+
+  // #256: another tab or device may have changed or deleted a run since this list was read.
+  describe("changed or deleted elsewhere (#256)", () => {
+    const GONE = "This run was deleted in another tab or device.";
+    const heading = () => screen.getByRole("heading", { name: "Saved runs" });
+    const names = () => items().map((li) => li.querySelector(".run-name").textContent);
+
+    it("a pin keeps the name given elsewhere, and shows what the server now has", async () => {
+      server.runs = [stored()];
+      await view();
+      server.runs = [stored({ name: "Renamed elsewhere" })];
+      await click("Pin First run");
+      expect(server.runs[0]).toMatchObject({ name: "Renamed elsewhere", pinned: true });
+      expect(names()).toEqual(["Renamed elsewhere"]);
+    });
+
+    it("a pin of a run deleted elsewhere says so, reads the list again and moves the focus to the heading", async () => {
+      server.runs = [stored(), second()];
+      await view();
+      server.runs = [second()];
+      const reads = sent("GET").length;
+      await click("Pin First run");
+      expect(alerts()).toEqual([GONE]);
+      expect(sent("GET")).toHaveLength(reads + 1);
+      expect(names()).toEqual(["Second run"]);
+      expect(document.activeElement).toBe(heading());
+      expect(sent("PUT")).toEqual([]); // not brought back
+    });
+
+    it("a rename of a run deleted elsewhere says so and closes the form, even while the list cannot be read", async () => {
+      server.runs = [stored()];
+      await view();
+      await click("Rename First run");
+      set("New name", "Better");
+      server.runs = [];
+      server.get = { network: true };
+      await click("Save name");
+      expect(alerts()).toEqual(["Couldn't load your saved runs.", GONE]);
+      expect(screen.queryByLabelText("New name")).toBeNull();
+      expect(document.activeElement).toBe(heading());
+    });
+
+    it("a pin of a deleted run leaves the rename form of another run open", async () => {
+      server.runs = [stored(), second()];
+      await view();
+      await click("Rename Second run");
+      set("New name", "Half typed");
+      server.runs = [second()];
+      await click("Pin First run");
+      expect(field("New name").value).toBe("Half typed");
+    });
+
+    it.each(["First run", "  First run  "])("Save name with the name as it was opened (%j) sends nothing, whatever the list says by then", async (typed) => {
+      server.runs = [stored()];
+      await view();
+      await click("Rename First run");
+      server.runs = [stored({ name: "Renamed elsewhere" })];
+      set("New name", typed);
+      await click("Save name");
+      expect(sent("PATCH")).toEqual([]);
+      expect(screen.queryByLabelText("New name")).toBeNull();
+      expect(server.runs[0].name).toBe("Renamed elsewhere");
+    });
+
+    it("after a rename that failed, the name the form was opened with is sent too: the failed one may be stored", async () => {
+      server.runs = [stored()];
+      await view();
+      await click("Rename First run");
+      set("New name", "Better");
+      server.runs = [stored({ name: "Better" })]; // it landed; the answer was lost
+      server.patch = { network: true };
+      await click("Save name");
+      server.patch = undefined;
+      set("New name", "First run");
+      await click("Save name");
+      expect(sent("PATCH").map((r) => r.body)).toEqual([{ name: "Better" }, { name: "First run" }]);
+      expect(server.runs[0].name).toBe("First run");
+      expect(screen.queryByLabelText("New name")).toBeNull();
+    });
+
+    // Opens First run's rename and sends it; the answer is the returned promise's to give.
+    async function renameOut() {
+      server.runs = [stored(), second()];
+      await view();
+      await click("Rename First run");
+      set("New name", "Better");
+      const slow = deferred();
+      server.patch = () => slow.promise;
+      await click("Save name");
+      return async () => { await act(async () => slow.resolve({ network: true })); await flush(); server.patch = undefined; };
+    }
+
+    it("a rename that fails after another run's form was opened leaves that form alone: its unchanged name sends nothing", async () => {
+      const fail = await renameOut();
+      await click("Rename Second run");
+      await fail();
+      await click("Save name");
+      expect(sent("PATCH")).toHaveLength(1);
+      expect(screen.queryByLabelText("New name")).toBeNull();
+    });
+
+    it("a rename that fails after the section was closed does nothing more", async () => {
+      const fail = await renameOut();
+      fireEvent.click(section());
+      await fail();
+      expect(alerts()).toEqual([]);
+      expect(sent("PATCH")).toHaveLength(1);
+    });
+
+    it("the same holds after the list was read again under the open form", async () => {
+      server.runs = [stored(), second()];
+      await view();
+      await click("Rename First run");
+      server.runs = [stored({ name: "Renamed elsewhere" }), second()];
+      await click("Pin Second run"); // its write reads the list again
+      expect(field("New name").value).toBe("First run");
+      await click("Save name");
+      expect(sent("PATCH").map((r) => r.body)).toEqual([{ pinned: true }]);
+      expect(names()).toEqual(["Renamed elsewhere", "Second run"]);
+    });
   });
 
   it("delete only after a yes, then focus the heading", async () => {

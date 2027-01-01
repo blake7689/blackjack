@@ -5,8 +5,8 @@ import { gameReducer, initialGameState, nextAutoAction, RESET_SETTINGS, SETTINGS
 import { GamePhases } from "../utils/constants/gamePhases";
 import { createShoe } from "../utils/cards";
 import { usePlayer } from "../hooks/usePlayer";
-import { getToken } from "../utils/api";
-import { getSettings, saveSettings } from "../utils/playerEngine";
+import { COLD_START_TIMEOUT_MS, getToken } from "../utils/api";
+import { getSettings, patchSettings, saveSettings } from "../utils/playerEngine";
 import { stepWait } from "../utils/cardAnimation";
 import { useTheme } from "../hooks/useTheme";
 import { StrategyProvider } from "./StrategyProvider";
@@ -62,6 +62,7 @@ export function GameProvider({ children }) {
     const settings = sanitizeSettings(saved);
     dispatch({ type: "LOAD_SETTINGS", saved, shoe: createShoe(settings.deckCount, settings.includeCutCard) });
     loadedRef.current = true;
+    savesRef.current.full = saved?.v !== SETTINGS_VERSION; // the first save writes the whole object (`save`)
     setSavedSettings(settings);
     return settings;
   }, []);
@@ -177,20 +178,40 @@ export function GameProvider({ children }) {
     if (!onGame) dispatch({ type: "CANCEL_AUTO_DEAL" });
   }, [onGame, state.autoDealPending]);
 
-  // Saves the whole settings object, one at a time and then only the newest (#238): two on the way could land in either order. Every caller's promise
-  // ends as the save that carried its values does; one that fails while a newer one waits ends as that one. A save still waiting at a sign-out is
-  // never sent (it would reach the next account) and resolves false.
-  const save = useCallback((settings) => {
+  // Saves only the changed keys (#256), one save at a time (#238): two on the way could land in either order. Waiting saves merge their keys, and a
+  // failed save's keys go with the next one. Every caller's promise ends as the save that carried its values does; one that fails while a newer one
+  // waits ends as that one. A save still waiting at a sign-out is never sent (it would reach the next account) and resolves false.
+  // An account whose object has no `v`, or an older one, is first written whole with `v` (`all`): a PATCH would leave it without keys `v` vouches for.
+  const save = useCallback((values, all) => {
     const queue = savesRef.current;
-    queue.newest = settings;
+    queue.changes = { ...queue.changes, ...values };
+    queue.newest = all;
     const send = (afterFailure) => {
       queue.waiting = null;
       // No token after a failed save: a 401 whose sign-out has not rendered yet. Otherwise send without one and get that 401 (#256).
       if (queue !== savesRef.current || (afterFailure && !getToken())) return false;
-      const body = queue.newest;
-      const sent = saveSettings({ v: SETTINGS_VERSION, ...body });
-      const answered = () => { queue.sent = null; };
-      sent.then(() => { answered(); if (queue === savesRef.current) setSavedSettings(body); }, answered); // not after a sign-out
+      const changes = queue.changes;
+      queue.changes = {};
+      let accepted = changes;
+      const writeWhole = async () => {
+        const body = queue.newest;
+        const token = getToken();
+        const stored = await getSettings(COLD_START_TIMEOUT_MS); // again: another tab may have written it whole already
+        if (queue !== savesRef.current || (token && !getToken())) return false; // signed out meanwhile
+        const old = stored?.v !== SETTINGS_VERSION;
+        if (old) accepted = body;
+        const answer = await (old ? saveSettings({ v: SETTINGS_VERSION, ...body }) : patchSettings(changes));
+        queue.full = false;
+        return answer;
+      };
+      const sent = queue.full ? writeWhole() : patchSettings(changes);
+      sent.then((answer) => {
+        queue.sent = null;
+        if (answer !== false && queue === savesRef.current) setSavedSettings((was) => ({ ...was, ...accepted })); // not after a sign-out
+      }, () => {
+        queue.sent = null;
+        queue.changes = { ...changes, ...queue.changes }; // newer values win
+      });
       queue.sent = sent;
       return sent.catch((err) => queue.waiting ?? Promise.reject(err));
     };
@@ -236,7 +257,7 @@ export function GameProvider({ children }) {
     resumeAutoDeal: () => dispatch({ type: "RESUME_AUTO_DEAL" }),
     // Table settings deal a fresh shoe built with the new values and reset the table.
     changeSetting: (key, value) => actions.changeSettings({ [key]: value }),
-    // Applies at once; when signed in, also saves the whole settings object (`save`). The promise rejects if the save fails, and is false when a sign-out dropped it.
+    // Applies at once; when signed in, also saves the changed keys (`save`). The promise rejects if the save fails, and is false when a sign-out dropped it.
     changeSettings: (values) => {
       const next = { ...stateRef.current.settings, ...values };
       stateRef.current = { ...stateRef.current, settings: next }; // a second change before this one renders builds on it
@@ -244,7 +265,7 @@ export function GameProvider({ children }) {
       if (shoe) giveUpRound?.();
       dispatch({ type: "SET_SETTING", values, shoe });
       if (!signedInRef.current) return Promise.resolve(); // a guest keeps them here only
-      return loadedRef.current ? warnWhileUnsaved(save(next)) : Promise.reject(new Error("Settings have not loaded yet"));
+      return loadedRef.current ? warnWhileUnsaved(save(values, next)) : Promise.reject(new Error("Settings have not loaded yet"));
     },
     getPhase: () => stateRef.current.phase,
   }), [makeShoe, getCredits, save, warnWhileUnsaved, giveUpRound]);

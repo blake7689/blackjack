@@ -1,18 +1,18 @@
 import { useEffect } from "react";
 import { BettingContext, StrategiesContext } from "../context/StrategiesContext";
 import { usePlayerItems } from "../hooks/usePlayerItems";
-import { deleteBettingStrategy, deleteStrategy, getBettingStrategies, getStrategies, saveBettingStrategy, saveStrategy } from "../utils/playerEngine";
-import { isPlanDirty, planFor, PRESETS } from "../utils/strategy/betting";
-import { isDirty } from "../utils/strategy/draft";
+import { deleteBettingStrategy, deleteStrategy, getBettingStrategies, getStrategies, saveBettingStrategy, saveStrategy, toPlan } from "../utils/playerEngine";
+import { isPlanDirty, planDraftOf, planFor, PRESETS } from "../utils/strategy/betting";
+import { draftOf, isDirty } from "../utils/strategy/draft";
 import { planDrafts, strategyDrafts } from "../utils/strategy/savedDraft";
 import { STRATEGIES, strategyFor } from "../utils/strategy/recommend";
 
 const STRATEGY_KIND = {
-  builtIn: Object.values(STRATEGIES), isDirty, drafts: strategyDrafts, fallback: { strategyId: "basic" },
+  builtIn: Object.values(STRATEGIES), isDirty, draftOf, drafts: strategyDrafts, fallback: { strategyId: "basic" }, fromServer: (item) => item,
   list: () => getStrategies(), put: (record) => saveStrategy(record), del: (id) => deleteStrategy(id),
 };
 const BETTING_KIND = {
-  builtIn: PRESETS, isDirty: isPlanDirty, drafts: planDrafts, fallback: { bettingId: "strategy" },
+  builtIn: PRESETS, isDirty: isPlanDirty, draftOf: planDraftOf, drafts: planDrafts, fallback: { bettingId: "strategy" }, fromServer: (item) => toPlan(item),
   list: () => getBettingStrategies(), put: (record) => saveBettingStrategy(record), del: (id) => deleteBettingStrategy(id),
 };
 

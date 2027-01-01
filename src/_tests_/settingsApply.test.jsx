@@ -4,8 +4,8 @@ import { renderUI } from "./testUtils";
 import Settings from "../pages/Settings";
 import { GamePhases } from "../utils/constants/gamePhases";
 
-// Settings reads the rules section's patches as draft edits (#91, #84): a patch that changes nothing is no change, and a save sends only the
-// keys that differ, because GameProvider deals a new shoe for any RESET_SETTINGS key in a patch, even an unchanged one. The section is replaced
+// Settings reads the rules section's patches as draft edits (#91, #84): a patch that changes nothing is no change, and alone it sends nothing,
+// because GameProvider deals a new shoe for any RESET_SETTINGS key in a patch, even an unchanged one. The section is replaced
 // by one that sends whatever patch it is told to, so a future control that sends a no-op patch cannot cost the player a shoe.
 vi.mock("../components/RulesSection/RulesSection", () => ({
   default: ({ onApply }) => (
@@ -46,11 +46,11 @@ describe("Settings and the rules section's patches", () => {
     expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 4 }]]);
   });
 
-  it("a patch with some unchanged keys sends only the ones that differ", () => {
+  it("a patch with a changed table rule goes whole, its unchanged keys too: another tab may have moved them (#256)", () => {
     const { gameActions } = open(GamePhases.PRE_DEAL);
     fireEvent.click(screen.getByText("mixed"));
     save();
-    expect(gameActions.changeSettings.mock.calls).toEqual([[{ surrender: "none" }]]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 6, surrender: "none" }]]);
   });
 
   it("asks 'Start a new shoe?' during a round for a table rule, but not for an app-only toggle", async () => {

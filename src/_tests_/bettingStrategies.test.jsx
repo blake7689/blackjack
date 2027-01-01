@@ -44,7 +44,7 @@ class FakeWorker {
   run() { const out = []; simulate(this.job, (m) => out.push(m)); act(() => out.forEach((data) => this.onmessage({ data }))); }
 }
 const of = (method, path = /^\/betting/) => sent.filter((r) => r.method === method && path.test(r.path));
-const settingsSaves = () => of("PUT", /settings/).map((r) => r.body);
+const settingsSaves = () => sent.filter((r) => r.method !== "GET" && r.path === "/settings").map((r) => r.body); // PUT (whole) or PATCH (changed keys)
 const lists = () => of("GET", /^\/betting-strategies$/).length;
 
 beforeEach(() => {
@@ -876,5 +876,104 @@ describe("count rules at a table where the dealer hits soft 17", () => {
       expect(rows(), id).toEqual([`${row}Not used: this standard figure doesn't hold under your table's rules.`]);
       await inDialog("Cancel");
     }
+  });
+});
+
+// A save names the version it changes; a newer change, or a delete, elsewhere is asked about before anything is overwritten.
+describe("changed or deleted in another tab or device (#256)", () => {
+  const T0 = "2026-12-31T19:13:58.4476632Z";
+  const T1 = "2026-12-31T19:14:02.0000001Z";
+  const T2 = "2026-12-31T19:15:00.1234567Z";
+  const CHANGED = "This strategy was changed in another tab or device.";
+  const DELETED = "This strategy was deleted in another tab or device.";
+  const mine = plan(1, "Alpha", { updatedAt: T0 });
+  const theirs = plan(1, "Theirs", { updatedAt: T1, unit: 25, maxBet: 400 });
+  const conflict = (reason, current, message) => () => reply(409, { status: 409, message, reason, current });
+  const changed = conflict("changed", theirs, CHANGED);
+  const deleted = conflict("deleted", null, DELETED);
+  const answers = (key, ...list) => { server[key] = () => (list.length > 1 ? list.shift() : list[0])(); };
+  const puts = () => of("PUT").map((r) => r.body);
+  const sentVersions = () => puts().map((b) => b.expectedUpdatedAt);
+  async function open() {
+    server.plans = ok([mine]);
+    const ctx = await mount();
+    await press("Edit Alpha");
+    return ctx;
+  }
+
+  it("asks under the betting editor's name, and Load that version puts the stored numbers in the fields", async () => {
+    await open();
+    answers("put", changed, ok({ updatedAt: T2 }));
+    type("Name", "Mine now");
+    await save();
+    expect(sentVersions()).toEqual([T0]);
+    expect(dialog("Betting strategy editor").textContent).toContain(CHANGED);
+    expect(document.activeElement.tagName).toBe("H2");
+    expect(names()).toEqual(["Theirs"]);
+    expect(note()).toBe("Your betting strategy isn't saved yet.");
+    await inDialog("Load that version");
+    expect([field("Name").value, field("Unit").value, field("Maximum bet per spot").value]).toEqual(["Theirs", "25", "400"]);
+    expect(bar()).toBeNull();
+    type("Name", "Then mine");
+    await save();
+    expect(sentVersions()).toEqual([T0, T1]);
+  });
+
+  it("deleted: Discard mine closes the editor; Save mine anyway sends it without a version", async () => {
+    await open();
+    answers("put", deleted, deleted, ok({ updatedAt: T2 }));
+    type("Name", "Mine now");
+    await save();
+    expect(document.activeElement.tagName).toBe("H2");
+    expect(names()).toEqual([]);
+    await inDialog("Discard mine");
+    expect([editor(), bar(), puts().length]).toEqual([null, null, 1]);
+
+    cleanup();
+    await open();
+    type("Name", "Mine now");
+    await save();
+    await inDialog("Save mine anyway");
+    expect(puts().at(-1)).not.toHaveProperty("expectedUpdatedAt");
+    expect([names(), note()]).toEqual([["Mine now"], "Saved"]);
+  });
+
+  it("its own write whose answer was lost is sent again without asking", async () => {
+    await open();
+    server.put = offline;
+    type("Name", "Landed");
+    await save();
+    const landed = { ...puts()[0], id: ID(1), updatedAt: T1 };
+    delete landed.expectedUpdatedAt;
+    answers("put", conflict("changed", landed, CHANGED), ok({ updatedAt: T2 }));
+    type("Name", "Landed, then more");
+    await save();
+    expect(dialog()).toBeNull();
+    expect(puts().slice(1).map((b) => b.expectedUpdatedAt)).toEqual([T0, T1]);
+    expect(note()).toBe("Saved");
+  });
+
+  it("with both editors in conflict, one is asked about at a time, the strategy first", async () => {
+    const strategy = strat({ updatedAt: T0 });
+    server.strategies = ok([strategy]);
+    server.plans = ok([mine]);
+    await mount();
+    await press("Edit Counter");
+    fireEvent.change(within(screen.getByRole("group", { name: "Strategy editor" })).getByLabelText("Name"), { target: { value: "My counter" } });
+    await press("Edit Alpha");
+    type("Name", "My ladder");
+    answers("putStrategy", conflict("changed", { ...strategy, name: "Their counter", updatedAt: T1 }, CHANGED), ok({ updatedAt: T2 }));
+    answers("put", changed, ok({ updatedAt: T2 }));
+    await save();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog("Strategy editor")).toBeTruthy();
+    expect(note()).toBe("Your strategy isn't saved yet. Your betting strategy isn't saved yet.");
+    await inDialog("Save mine anyway");
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog("Betting strategy editor")).toBeTruthy();
+    expect(note()).toBe("Your betting strategy isn't saved yet.");
+    expect(document.activeElement).toBe(within(dialog("Betting strategy editor")).getByRole("heading")); // the second question focuses its own
+    await inDialog("Load that version");
+    expect([dialog(), field("Name").value, bar()]).toEqual([null, "Theirs", null]);
   });
 });
