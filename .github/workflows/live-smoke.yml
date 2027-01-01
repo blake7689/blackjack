@@ -13,7 +13,7 @@ jobs:
   live_smoke:
     name: Live smoke test (on demand)
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 15 # step limits 6 + 6, plus npm ci
     # One run at a time: two runs would race on the test account's balance.
     concurrency:
       group: live-smoke
