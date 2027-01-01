@@ -31,7 +31,7 @@ export function usePlayerItems(kind, chosenId) {
   useEffect(() => { userRef.current = user; open.current = draft?.id; });
   const wasDirty = useRef(false);
   const writes = useRef(new Map());
-  const unsure = useRef(new Map()); // id -> the record last sent that got no definite answer: it may be stored (#256)
+  const unsure = useRef(new Map()); // id -> the records sent since the last answer that got none (JSON): any may be stored (#256)
   const session = useRef(0);
   const changes = useRef(new Map()); // saved (record) and deleted (null) before the list arrived: they win over it
   const idRef = useRef(chosenId); // read after a delete answers
@@ -114,17 +114,16 @@ export function usePlayerItems(kind, chosenId) {
         return stored;
       } catch (err) {
         if (session.current !== mine) return false;
-        if (!err.status || err.status >= 500) unsure.current.set(record.id, record);
+        if (!err.status || err.status >= 500) unsure.current.set(record.id, [...(unsure.current.get(record.id) ?? []), JSON.stringify(record)]);
         if (err.reason) {
           if (err.reason === "deleted" && create) { expected = undefined; continue; }
           const current = err.current && kind.fromServer(err.current);
-          const own = unsure.current.get(record.id);
-          // Our own write, its answer lost: nothing to ask.
-          if (current && own && kind.draftOf(current, true).base === JSON.stringify(own)) {
-            unsure.current.delete(record.id);
+          // Our own write, its answer lost: nothing to ask. Kept until a save is answered: the send below can get lost too.
+          if (current && current.updatedAt !== expected && unsure.current.get(record.id)?.includes(kind.draftOf(current, true).base)) {
             expected = current.updatedAt;
             continue;
           }
+          unsure.current.delete(record.id);
           put(record.id, current ?? null);
           throw fail(record.id, record.name, "save", Object.assign(err, { current }));
         }

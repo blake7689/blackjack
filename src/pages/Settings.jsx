@@ -9,7 +9,7 @@ import { useSections } from "../hooks/useSections";
 import { useLeaveGuard } from "../hooks/useLeaveGuard";
 import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
-import { SETTING_RANGES } from "../utils/gameReducer";
+import { RESET_SETTINGS, SETTING_RANGES } from "../utils/gameReducer";
 import { RULES_TITLE, APP_SETTINGS, TABLE_MESSAGES, CURRENCIES, resetsTable, UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { rulePresetOf } from "../utils/rulePresets";
 import { houseEdge, formatEdge } from "../utils/houseEdge";
@@ -163,7 +163,9 @@ export default function Settings() {
     const problems = [];
     let failed = false;
     // The settings apply here at once; the promise is the save to the account, awaited below. After the profile's answer they could reset a hand dealt meanwhile (#238).
-    const sent = pick(settingsChanged);
+    // A preset picked in an old tab goes whole (#256): only what differs here would leave another tab's rules mixed into it. Likewise auto deal with rebet.
+    const along = [...(resetsTable(pick(settingsChanged)) ? RESET_SETTINGS : []), ...(settingsChanged.includes("resetInitialBet") ? ["autoDeal"] : [])];
+    const sent = pick([...settingsChanged, ...along.filter((k) => k in edits)]);
     const request = settingsChanged.length ? changeSettings(sent) : null;
     request?.catch(() => {}); // its failure is told below
     forget(sent);

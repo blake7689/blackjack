@@ -27,7 +27,7 @@ function Opened({ run, running, onRunAgain, scope }) {
 export default function SavedRuns({ saved, running, onRunAgain, scope }) {
   const { status, runs, busy, error, reload, patch, remove } = saved;
   const [open, setOpen] = useState(null);
-  const [renaming, setRenaming] = useState(null); // { id, name, was: the name when opened }
+  const [renaming, setRenaming] = useState(null); // { id, name, was: the name when opened, null once a rename of it has failed }
   const [asking, setAsking] = useState(null); // the run to delete
   const toFocus = useRef(null); // an element id, once the next render has it
   useEffect(() => {
@@ -49,10 +49,11 @@ export default function SavedRuns({ saved, running, onRunAgain, scope }) {
     e.preventDefault();
     const name = renaming.name.trim();
     if (!name || busy) return;
-    if (name === renaming.was.trim()) return endRename(); // against the name at open: a stale one would undo another tab's rename
+    if (name === renaming.was?.trim()) return endRename(); // against the name at open: a stale one would undo another tab's rename
     const words = await patch(run.id, { name });
     if (words === "") endRename();
     else if (words === RUN_GONE) gone(run.id);
+    else if (words) setRenaming((r) => (r?.id === run.id ? { ...r, was: null } : r)); // a lost answer may have stored it: send whatever comes next
   };
   const pin = async (run) => {
     if (await patch(run.id, { pinned: !run.pinned }) === RUN_GONE) gone(run.id);

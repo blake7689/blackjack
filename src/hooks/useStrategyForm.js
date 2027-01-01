@@ -63,7 +63,8 @@ export function useStrategyForm(onRefused) {
     const { store, invalid } = editor;
     const { draft, dirty } = store;
     const pending = !!draft && (dirty || !draft.exists);
-    return { ...editor, pending, ready: pending && !store.writing[draft.id] && !!draft.name.trim() && !invalid(draft) };
+    const sendable = !!draft && !store.writing[draft.id] && !!draft.name.trim() && !invalid(draft);
+    return { ...editor, pending, sendable, ready: pending && sendable };
   });
   const count = changed.length + editors.filter((e) => e.pending).length;
   const canSave = changed.length > 0 || editors.some((e) => e.ready);
@@ -75,7 +76,8 @@ export function useStrategyForm(onRefused) {
   const pick = (patch) => { setNotice(null); setEdits((e) => ({ ...e, ...patch })); };
 
   // Resolves the notice's part for an editor that did not save, null when it did.
-  const sendEditor = async (e, anyway) => (e.ready && await saveItem(e.store, e.toRecord, e.noun, anyway) ? null : { part: e.noun, text: `Your ${e.noun} isn't saved yet.` });
+  // `anyway` overwrites the other copy, so it goes even when the draft was typed back to its base while the save was out.
+  const sendEditor = async (e, anyway) => ((anyway ? e.sendable : e.ready) && await saveItem(e.store, e.toRecord, e.noun, anyway) ? null : { part: e.noun, text: `Your ${e.noun} isn't saved yet.` });
 
   const save = async () => {
     if (!canSave || saving) return;

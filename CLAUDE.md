@@ -161,6 +161,7 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   (two spots can open the same offers). The hole card's `dealOrder` is 2n+1, n = spots dealt (DealerArea `holeOrder`; splits do not change it).
 - Rules section (#91, #84): the Settings Table rules section is `components/RulesSection` (preset dropdown with each preset's house edge, flat groups Shoe, Dealer, Payouts,
   Doubling, Splitting, Surrender, House variations, Advanced). It is part of Settings' one draft: `onApply(patch)` writes the draft, and Save sends only the keys that changed
+  (with a changed `RESET_SETTINGS` key also the others the draft holds, so a preset goes whole, and `autoDeal` with `resetInitialBet`; #256)
   (a key GameProvider sees in a patch with a `RESET_SETTINGS` name deals a new shoe even when unchanged, so an unchanged draft saves nothing); a changed `RESET_SETTINGS` key asks
   "Start a new shoe?" at Save only mid-round, before anything is sent. The settings go at once and never wait for the profile PUT, whose late answer could reset a hand dealt meanwhile (#238; an invalid name stays dirty with its error).
   A dirty draft is guarded without `useBlocker` (it cannot work with `<BrowserRouter>`): Settings and /stats use `hooks/useLeaveGuard` (`leaveGuard.ask`, `utils/leaveGuard.js`); `useNavActions` (Home, Settings,

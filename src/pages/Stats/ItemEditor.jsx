@@ -23,6 +23,9 @@ export default function ItemEditor({ store, words, kind, children }) {
     toHeading.current = false;
   });
 
+  // A save still out when Close, Delete or another item was pressed came back refused (#256): the page asks about that, not both.
+  if (asking && draft?.conflict) setAsking(null);
+
   const unlessDirty = (go) => (dirty ? setAsking({ kind: "discard", go }) : go());
   const show = (next) => unlessDirty(() => { toHeading.current = true; setDraft(next); });
   const close = (opener) => unlessDirty(() => { setDraft(null); opener?.focus(); });
