@@ -160,3 +160,51 @@ describe("sendLedgerCall", () => {
     expect(await result).toEqual({ outcome: "dropped" });
   });
 });
+
+// #260: only a re-sent kept call passes giveUpAfter; every other call retries for ever.
+describe("sendLedgerCall with giveUpAfter", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+  const start = (call, giveUpAfter) => {
+    const result = { outcome: undefined };
+    sendLedgerCall(call, { shouldStop: () => false, onReconnecting: () => {}, giveUpAfter }).then((r) => { result.outcome = r.outcome; });
+    return result;
+  };
+
+  it.each([500, 502, 503, 408, 429])("gives up after 30 s of %i, not before", async (status) => {
+    const call = vi.fn().mockRejectedValue(failure(status));
+    const result = start(call, 30_000);
+    await vi.advanceTimersByTimeAsync(30_999); // tries at 0, 1, 3, 7, 15, 23 s
+    expect([result.outcome, call.mock.calls.length]).toEqual([undefined, 6]);
+    await vi.advanceTimersByTimeAsync(1);
+    expect([result.outcome, call.mock.calls.length]).toEqual(["gaveUp", 7]);
+  });
+
+  it("never gives up on no answer at all", async () => {
+    const result = start(vi.fn().mockRejectedValue(failure(undefined)), 30_000);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(result.outcome).toBeUndefined();
+  });
+
+  it("no answer starts the 30 s again", async () => {
+    const answers = [503, 503, 503, 503, 503, undefined]; // 0..23 s
+    const call = vi.fn(() => Promise.reject(failure(answers.length ? answers.shift() : 503)));
+    const result = start(call, 30_000);
+    await vi.advanceTimersByTimeAsync(62_999); // errors again from 31 s
+    expect(result.outcome).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(result.outcome).toBe("gaveUp");
+  });
+
+  it("without it, errors are retried for ever", async () => {
+    const result = start(vi.fn().mockRejectedValue(failure(503)), undefined);
+    await vi.advanceTimersByTimeAsync(10 * 60_000);
+    expect(result.outcome).toBeUndefined();
+  });
+
+  it("a 409 still clashing after its retries is a refusal, not a give-up", async () => {
+    const result = start(vi.fn().mockRejectedValue(failure(409)), 30_000);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(result.outcome).toBe("rejected");
+  });
+});

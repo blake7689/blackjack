@@ -124,7 +124,7 @@ describe("Log out?", () => {
     renderUI(<NavButtons />, { path: "/game", player: { hasUnpaidPayout: () => true } });
     fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
     const dialog = screen.getByRole("dialog", { name: "Log out?" });
-    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("A payout is still being sent. It will be sent when you sign in again, if you don't reload or close this page first.");
+    expect(document.getElementById(dialog.getAttribute("aria-describedby")).textContent).toBe("A payout is still being sent. It will be sent when you sign in again, if you don't close this tab first.");
   });
 
   it.each([

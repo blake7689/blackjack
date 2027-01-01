@@ -334,22 +334,35 @@ for (const [phase, { deal = "win", slow, go, rows }] of Object.entries(PHASES)) 
     };
   }
 }
-checks["a reload while a payout is reconnecting"] = async (browser) => { // the page warns; a payout the server never saw is lost with it
-  const player = await new Player().open();
-  const tab = await Tab.open(player, browser, "win");
-  player.fault = { on: ON.settle.on, answer: () => ({ status: 503, cors: false }) };
-  player.want.push(lost);
-  await tab.round("win").catch(() => {});
-  await tab.page.getByText("Reconnecting").first().waitFor();
-  await tab.page.reload();
-  delete player.fault;
-  await tab.at("bet");
-  const wrong = await player.books([tab]);
-  if (!tab.dialogs.includes("beforeunload")) wrong.push("no warning before the reload");
-  await tab.more();
-  wrong.push(...await player.books([tab]));
-  return { wrong, tab };
-};
+// A reload while a payout is unanswered (#260): the page warns, keeps it, and after the reload sends the very same settle, so it is paid, once.
+for (const [name, answer, applied] of [
+  ["a reload while a payout is reconnecting", () => ({ status: 503, cors: false }), false], // the server never saw it
+  ["a reload after a payout's answer was lost", () => ({ then: "drop" }), true], // the server has it: the re-send is a replay
+]) {
+  checks[name] = async (browser) => {
+    const player = await new Player().open();
+    const tab = await Tab.open(player, browser, "win");
+    const fault = player.fault = { on: ON.settle.on, answer };
+    player.want.push(paid);
+    await tab.round("win").catch(() => {});
+    await tab.page.getByText("Reconnecting").first().waitFor();
+    if (applied) await player.settled(1);
+    const sent = player.calls.length;
+    await tab.page.reload();
+    delete player.fault;
+    await until("the settle sent again", () => player.calls.slice(sent).some((c) => c.op === "settle"), 60_000);
+    await player.settled(1);
+    await tab.at("bet");
+    const wrong = await player.books([tab]);
+    const ids = new Set(player.calls.filter((c) => c.op === "settle").map((c) => c.requestId));
+    if (ids.size !== 1) wrong.push({ requestIds: [...ids] });
+    if (!fault.seen) wrong.push("the fault never came up");
+    if (!tab.dialogs.includes("beforeunload")) wrong.push("no warning before the reload");
+    await tab.more();
+    wrong.push(...await player.books([tab]));
+    return { wrong, tab, facts: { tries: fault.seen, applied: fault.applied } };
+  };
+}
 
 // Part 3: two tabs, one account. Both open a round, then settle in either order.
 for (const [a, b] of [["double", "split"], ["split", "double"], ["win", "loss"], ["insuredSplit", "double"], ["double", "double"]]) {
@@ -376,7 +389,8 @@ const REVOKE = {
   "the token removed from the browser": (t) => t.page.evaluate(() => sessionStorage.removeItem("bj.token")),
 };
 for (const [how, revoke] of Object.entries(REVOKE)) {
-  for (const [move, deal, rows] of [["Double", "double", lost], ["Stand", "win", lost], ["Split", "split", lost], ["Deal", "win", null]]) {
+  // After Stand the round is decided: its settle gets the 401, is kept over the page load (#260) and paid at the next sign-in. The others stay lost.
+  for (const [move, deal, rows] of [["Double", "double", lost], ["Stand", "win", paid], ["Split", "split", lost], ["Deal", "win", null]]) {
     checks[`${how}, then ${move}`] = async (browser) => {
       const player = await new Player().open();
       const tab = await Tab.open(player, browser, deal);
@@ -390,6 +404,7 @@ for (const [how, revoke] of Object.entries(REVOKE)) {
       if (!told) { await wait(3000); wrong.push({ "not told": (await tab.look()), url: tab.page.url() }); }
       await tab.page.goto(`${APP}/login`);
       if (await tab.page.getByPlaceholder("Password").waitFor({ timeout: 8000 }).then(() => true, () => false)) await tab.signIn();
+      if (rows === paid) await player.settled(1);
       wrong.push(...await player.books([tab]));
       await tab.more();
       wrong.push(...await player.books([tab]));

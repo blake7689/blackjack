@@ -141,6 +141,8 @@ const stubs = new WeakMap(); // page -> stub, so the auto fixture below can chec
 // meFailures: how many GET /player/me calls answer 503 before it answers normally (a restore that gets no answer: the Error screen, #87).
 // #196: settingsFailures: how many GET /player/me/settings calls answer 503 first; settingsGate: a promise every later answer to it waits for.
 // settleRefusal: { status, message } makes POST /ledger/settle refuse (the balance does not move); once: only the first settle; gate: a promise the refusal waits for.
+// A settle's requestId is applied once and its answer replayed, as the API does. settleLost: while it returns true, a settle is applied and its answer
+// then lost on the way (#260).
 // passwordGate: a promise the first PUT /player/me/password
 // answer waits for; any further PUT answers 401, as the API does once the first change has revoked the token.
 // account: fakeAccount() to share between pages; without one the page gets its own, made from settings / strategies / bettingStrategies / simRuns.
@@ -155,11 +157,12 @@ const stubs = new WeakMap(); // page -> stub, so the auto fixture below can chec
 // `bettingPuts` ({ id, body }) and `bettingDeletes` (ids) record them. Both PUTs honour expectedUpdatedAt (#256, `upsert`).
 // simRuns: the saved simulator runs (#3), newest first; PUT creates, PATCH renames or pins (404 when gone), DELETE removes.
 // `runPuts` and `runPatches` ({ id, body }) and `runDeletes` (ids) record them.
-export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 }, rounds = [], roundsFailures = 0, strategies = [], bettingStrategies = [], simRuns = [], account = fakeAccount({ settings, strategies, bettingStrategies, simRuns }) } = {}) {
+export async function stubApi(page, { loginDelayMs = 0, loginError = null, reloginError = null, meDelayMs = 0, meFailures = 0, startCredits = 1000, topUps = [], deleteGate = null, settingsFailures = 0, settingsGate = null, settleRefusal = null, settleLost = null, passwordGate = null, settings = { ...VEGAS, playTimeout: 250 }, rounds = [], roundsFailures = 0, strategies = [], bettingStrategies = [], simRuns = [], account = fakeAccount({ settings, strategies, bettingStrategies, simRuns }) } = {}) {
   let credits = startCredits;
   const stored = [...rounds];
   const { strategies: saved, plans, runs } = account;
   let openStake = 0;
+  const settled = new Map(); // requestId -> its answer
   let roundsFailuresLeft = roundsFailures;
   let meFailuresLeft = meFailures;
   let settingsFailuresLeft = settingsFailures;
@@ -292,13 +295,17 @@ export async function stubApi(page, { loginDelayMs = 0, loginError = null, relog
           await settleRefusal.gate;
           return json({ message: settleRefusal.message }, settleRefusal.status);
         }
-        credits += body.payout;
-        if (body.round) {
-          const { v: _v, ...round } = body.round;
-          stored.unshift({ ...round, id: (stored[0]?.id ?? 0) + 1, createdAt: new Date().toISOString(), stake: openStake, payout: body.payout });
+        if (!settled.has(body.requestId)) {
+          credits += body.payout;
+          if (body.round) {
+            const { v: _v, ...round } = body.round;
+            stored.unshift({ ...round, id: (stored[0]?.id ?? 0) + 1, createdAt: new Date().toISOString(), stake: openStake, payout: body.payout });
+          }
+          openStake = 0;
+          settled.set(body.requestId, { credits });
         }
-        openStake = 0;
-        return json({ credits });
+        if (settleLost?.()) return route.abort();
+        return json(settled.get(body.requestId));
       }
       case 'GET /player/me/rounds':
       case 'GET /player/me/rounds/stats': {

@@ -330,7 +330,7 @@ test('pressing Change password twice, and again after leaving Settings, sends on
   expect(await page.evaluate(() => sessionStorage.getItem('bj.token'))).toBe('e2e-token-2');
 });
 
-// #256: a payout owed at a sign-out is kept in memory (no reload) and sent after the same player signs in again. Seed 183 (smoke.spec.js): Surrender pays half the bet back.
+// #256: a payout owed at a sign-out is kept and sent after the same player signs in again. Seed 183 (smoke.spec.js): Surrender pays half the bet back.
 test('a payout still being sent at Log out goes out, the very same, after signing in again (#256)', async ({ page }) => {
   const api = await stubApi(page);
   await seedRandom(page, 183);
@@ -350,12 +350,12 @@ test('a payout still being sent at Log out goes out, the very same, after signin
   await page.getByRole('button', { name: 'Menu' }).click();
   await page.getByRole('button', { name: 'Log out' }).click();
   const dialog = page.getByRole('dialog', { name: 'Log out?' });
-  await expect(dialog).toContainText("A payout is still being sent. It will be sent when you sign in again, if you don't reload or close this page first.");
+  await expect(dialog).toContainText("A payout is still being sent. It will be sent when you sign in again, if you don't close this tab first.");
   await dialog.getByRole('button', { name: 'Log out' }).click();
   await expect(page.getByRole('link', { name: 'Log in' })).toBeVisible();
   down = false;
 
-  // by hand, not submitLogin: its page.goto would reload, and the kept payout with it
+  // by hand, not submitLogin: its page.goto would reload (the reload has its own test below)
   await page.getByRole('link', { name: 'Log in' }).click();
   await page.getByPlaceholder('Username or Email').fill('tester');
   await page.getByPlaceholder('Password').fill('not-a-real-password');
@@ -388,7 +388,7 @@ test('Log out while the verdict shows, before the round is paid: the payout is s
   await expect.poll(() => api.settles.length).toBe(1);
   expect(api.requests.find((r) => r.endpoint === 'POST /ledger/settle').auth).toBe('Bearer e2e-token');
 
-  await page.getByRole('link', { name: 'Log in' }).click(); // by hand: a reload would drop a kept payout
+  await page.getByRole('link', { name: 'Log in' }).click(); // by hand: no reload
   await page.getByPlaceholder('Username or Email').fill('tester');
   await page.getByPlaceholder('Password').fill('not-a-real-password');
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
@@ -418,7 +418,7 @@ test('a re-sent payout the server refuses is told on the table (#256)', async ({
   await page.getByRole('dialog', { name: 'Log out?' }).getByRole('button', { name: 'Log out' }).click();
   down = false;
 
-  await page.getByRole('link', { name: 'Log in' }).click(); // by hand: a reload would drop the kept payout
+  await page.getByRole('link', { name: 'Log in' }).click(); // by hand: no reload
   await page.getByPlaceholder('Username or Email').fill('tester');
   await page.getByPlaceholder('Password').fill('not-a-real-password');
   await page.getByRole('button', { name: 'Log in', exact: true }).click();
@@ -426,6 +426,32 @@ test('a re-sent payout the server refuses is told on the table (#256)', async ({
   await expect(page.locator('.msg')).toContainText('The server refused your $5 payout; it was not paid.', { timeout: 20_000 });
   await expect(page.locator('#bal')).toHaveText('$990');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+});
+
+// #260: the payout outlives the page. The server has it but the answer never arrives; the reloaded page sends the very same settle and it is paid once.
+test('a payout whose answer is lost warns before a reload, is sent again after it with the same ids, and is paid once (#260)', async ({ page }) => {
+  let down = true;
+  const api = await stubApi(page, { settleLost: () => down });
+  await seedRandom(page, 183);
+  await login(page);
+  await placeBet(page);
+  await page.getByRole('button', { name: 'Deal', exact: true }).click();
+  await page.getByRole('button', { name: 'Surrender' }).click({ timeout: 15_000 });
+  await expect.poll(() => api.settles.length, { timeout: 15_000 }).toBeGreaterThan(0);
+
+  const asked = [];
+  page.once('dialog', (dialog) => { asked.push(dialog.type()); return dialog.accept(); });
+  await page.reload();
+  expect(asked).toEqual(['beforeunload']);
+
+  const before = api.settles.length; // only the new page is left to send
+  down = false;
+  await expect.poll(() => api.settles.length, { timeout: 20_000 }).toBeGreaterThan(before);
+  await expect(page.locator('#bal')).toHaveText('$995'); // 1000 - 10 + 5, once
+  await expect.poll(() => page.evaluate(() => sessionStorage.getItem('bj.owed'))).toBeNull();
+  expect(api.settles[0]).toEqual(settleBody(5));
+  expect(new Set(api.settles.map((body) => JSON.stringify(body))).size).toBe(1); // one requestId, roundId and summary
+  expect(api.bets).toHaveLength(1);
 });
 
 test('closing the tab while a settings save has no answer asks first (#256)', async ({ page }) => {
