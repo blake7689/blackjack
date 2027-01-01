@@ -77,9 +77,11 @@ export function saveRule(countRules, old, next, settings) {
   const replaced = adds ? null : old;
   const error = ruleProblem(countRules, replaced, next, settings);
   if (error) return { error };
-  // the figure this table shows for a removed standard rule brings that rule back, without a Reset
+  // the figure this table shows for a removed standard rule brings that rule back, without a Reset, unless an own rule would hide it
   const like = rulesFor(null, settings).standard.find((r) => r.stored && ruleText(r) === next);
-  const text = like && !listRules(countRules).map(ruleText).includes(like.stored) ? like.stored : next;
+  const back = like && !listRules(countRules).map(ruleText).includes(like.stored)
+    && rulesFor(changeRules(countRules, replaced, like.stored), settings).standard.some((r) => r.stored === like.stored);
+  const text = back ? like.stored : next;
   return { countRules: changeRules(countRules, replaced, text), text };
 }
 

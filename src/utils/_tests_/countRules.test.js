@@ -792,6 +792,12 @@ describe("one count list for both soft 17 rules (#260)", () => {
     expect(saveRule(mine, "h11vAb-3H", "h11vAb-1H", h17)).toEqual({ countRules: `${STANDARD_RULES},h11vAb-1H`, text: "h11vAb-1H" });
   });
 
+  it("L14: stores the typed text where an own 'hit under' would hide the stored rule", () => {
+    const saved = saveRule("h11vAb-3H", null, "h11vAb-1H", h17);
+    expect(saved).toEqual({ countRules: "h11vAb-3H,h11vAb-1H", text: "h11vAb-1H" });
+    expect(rulesFor(saved.countRules, h17).own.map(ruleText)).toContain(saved.text);
+  });
+
   it("refuses the stand-on-17 figure, a 41st rule and a 4th in a cell", () => {
     expect(saveRule(null, "h10vAg3D", "h10vAg4D", h17).error).toMatch("Pick another count");
     const forty = `${STANDARD_RULES},${Array.from({ length: 18 }, (_, i) => `h${5 + (i % 9)}v${3 + Math.floor(i / 9)}g7H`).join(",")}`;
