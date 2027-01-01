@@ -15,9 +15,10 @@ export const recordOf = ({ id, name, chart, deviations, bet, unit, units, countR
 // `base` is the record as last saved (or opened): the draft is dirty while its record differs.
 export const isDirty = (draft) => !!draft && JSON.stringify(recordOf(draft)) !== draft.base;
 
-export function draftOf({ id, name, chart, deviations, betRamp, countRules = null }, exists) {
+// `updatedAt`: the version the draft was opened from, which its save names (#256). Not part of the record, so it never makes a draft dirty.
+export function draftOf({ id, name, chart, deviations, betRamp, countRules = null, updatedAt }, exists) {
   const [unit, units] = (betRamp ?? DEFAULT_RAMP).split(":");
-  const draft = { id, name, chart, deviations, bet: betRamp != null, unit, units: units.split(","), countRules, exists, error: "", note: "" };
+  const draft = { id, name, chart, deviations, bet: betRamp != null, unit, units: units.split(","), countRules, exists, ...(updatedAt && { updatedAt }), error: "", note: "" };
   return { ...draft, base: JSON.stringify(recordOf(draft)) };
 }
 

@@ -1,4 +1,4 @@
-import { apiGet, apiPost, apiPut, apiDelete, getToken, setToken, clearToken, swapToken, COLD_START_TIMEOUT_MS } from "./api";
+import { apiGet, apiPost, apiPut, apiPatch, apiDelete, getToken, setToken, clearToken, swapToken, COLD_START_TIMEOUT_MS } from "./api";
 import { dropDraft } from "./strategy/savedDraft";
 import { cleanPlan, validPlan } from "./strategy/betting";
 
@@ -76,8 +76,10 @@ export const logoutPlayer = () => {
 
 // Ledger (ADR-0003): the server owns the balance and answers with it. //
 // Game settings saved on the server (#36): one flat object, or {} when none are saved.
-export const getSettings = () => apiGet("/player/me/settings");
+export const getSettings = (timeout) => apiGet("/player/me/settings", timeout);
 export const saveSettings = (settings) => apiPut("/player/me/settings", settings, false, COLD_START_TIMEOUT_MS);
+// Only the changed keys (#256), so what another tab or device saved meanwhile stays.
+export const patchSettings = (changes) => apiPatch("/player/me/settings", changes, COLD_START_TIMEOUT_MS);
 
 // A list that may be the first thing asked of a cold API.
 async function getArray(url) {
@@ -93,13 +95,15 @@ export const saveStrategy = ({ id, ...strategy }) => apiPut(`/player/me/strategi
 export const deleteStrategy = (id) => apiDelete(`/player/me/strategies/${id}`, undefined, COLD_START_TIMEOUT_MS);
 
 // The player's own betting strategies (#252), like the strategies above. A row the app could not bet by is left out.
+// `updatedAt` is kept as the exact string sent (never through Date): a save names the version it changes by it (#256).
+export const toPlan = (plan) => ({ id: plan.id, ...cleanPlan(plan), ...(typeof plan.updatedAt === "string" && { updatedAt: plan.updatedAt }) });
 export const getBettingStrategies = async () => (await getArray("/player/me/betting-strategies"))
   .filter((plan) => typeof plan?.id === "string" && validPlan(plan))
-  .map((plan) => ({ id: plan.id, ...cleanPlan(plan) }));
+  .map(toPlan);
 export const saveBettingStrategy = ({ id, ...plan }) => apiPut(`/player/me/betting-strategies/${id}`, plan, false, COLD_START_TIMEOUT_MS);
 export const deleteBettingStrategy = (id) => apiDelete(`/player/me/betting-strategies/${id}`, undefined, COLD_START_TIMEOUT_MS);
 
-// Saved simulator runs (#3), newest first. PUT creates, renames or pins (the client makes the id), so it sends the whole run; at 50 the server
+// Saved simulator runs (#3), newest first. PUT creates (the client makes the id) and PATCH renames or pins (#256); at 50 the server
 // drops the oldest unpinned one. A write may be the first call after the API has gone cold, so it waits that out too.
 // The page prints a row's id, name and date as they are (`params` and `summary` go through their cleaners), so anything but a string stops here.
 const text = (v) => (typeof v === "string" ? v : "");
@@ -107,6 +111,7 @@ export const getSimRuns = async () => (await getArray("/player/me/simruns"))
   .filter((run) => typeof run?.id === "string")
   .map((run) => ({ ...run, name: text(run.name), createdAt: text(run.createdAt) }));
 export const saveSimRun = (id, { name, pinned, params, summary }) => apiPut(`/player/me/simruns/${id}`, { name, pinned, params, summary }, false, COLD_START_TIMEOUT_MS);
+export const patchSimRun = (id, changes) => apiPatch(`/player/me/simruns/${id}`, changes, COLD_START_TIMEOUT_MS);
 export const deleteSimRun = (id) => apiDelete(`/player/me/simruns/${id}`, undefined, COLD_START_TIMEOUT_MS);
 
 // requestId makes a call safe to repeat: the server applies a given id once and replays its answer.

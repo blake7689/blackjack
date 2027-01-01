@@ -79,8 +79,11 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
     const txt = await res.text().catch(unanswered);
     // err.status tells callers a definite refusal (4xx) from a network failure, which has none.
     // retryAfter (429 only): the lockout's whole seconds, as the server sent it.
-    throw Object.assign(new Error(errorMessage(txt) || NO_ANSWER), {
+    // reason, current (a 409 on a save that named the version it changes, #256): why, and what is stored now.
+    const answer = parsed(txt);
+    throw Object.assign(new Error(errorMessage(answer) || NO_ANSWER), {
       status: res.status,
+      ...(answer?.reason && { reason: answer.reason, current: answer.current }),
       ...(res.status === 429 && { retryAfter: res.headers.get("Retry-After") }),
     });
   }
@@ -89,18 +92,18 @@ async function request(method, url, body, timeout = REQUEST_TIMEOUT_MS, ungated 
 
 // API errors are JSON ({ message, errors }); show the specific errors when there are any. Anything else (a gateway's HTML page) is not the API
 // answering, and its text is never shown.
-function errorMessage(text) {
-  try {
-    const body = JSON.parse(text);
-    const details = Array.isArray(body.errors) ? body.errors.flatMap((e) => (typeof e === "string" ? [e] : e.errors ?? [])) : [];
-    return details.length ? details.join(" ") : body.message;
-  } catch {
-    return undefined;
-  }
+function parsed(text) {
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
+function errorMessage(body) {
+  const details = Array.isArray(body?.errors) ? body.errors.flatMap((e) => (typeof e === "string" ? [e] : e?.errors ?? [])) : [];
+  return details.length ? details.join(" ") : body?.message;
 }
 
 // The default 10 s suits the ledger (an unknown outcome is retried); pass a longer timeout where the API may be waking up.
 export const apiGet = (url, timeout) => request("GET", url, undefined, timeout);
 export const apiPost = (url, body, timeout, ungated) => request("POST", url, body, timeout, ungated);
 export const apiPut = (url, body, ungated, timeout) => request("PUT", url, body, timeout, ungated);
+export const apiPatch = (url, body, timeout) => request("PATCH", url, body, timeout);
 export const apiDelete = (url, body, timeout) => request("DELETE", url, body, timeout);

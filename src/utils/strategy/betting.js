@@ -92,10 +92,10 @@ export const planOf = ({ id, name, unit, maxBet, steps, onWin, onLoss, atEnd, by
 });
 
 // `base` is the record as last saved (or opened): the draft is dirty while its record differs.
-export function planDraftOf({ id, name, unit, maxBet, steps, onWin, onLoss, atEnd, count }, exists) {
+export function planDraftOf({ id, name, unit, maxBet, steps, onWin, onLoss, atEnd, count, updatedAt }, exists) {
   const draft = {
     id, name, unit: String(unit), maxBet: String(maxBet), steps, onWin, onLoss, atEnd, byCount: count != null, count: (count ?? DEFAULT_UNITS).split(","),
-    exists, error: "", note: "",
+    exists, ...(updatedAt && { updatedAt }), error: "", note: "",
   };
   return { ...draft, base: JSON.stringify(planOf(draft)) };
 }

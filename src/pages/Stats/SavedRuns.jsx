@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import ConfirmDialog from "../../components/SettingsControls/ConfirmDialog";
+import { RUN_GONE } from "../../hooks/useSavedRuns";
 import { cleanParams } from "../../utils/sim/params";
 import { readSummary } from "../../utils/sim/summary";
 import { timeLabel } from "../../utils/stats";
@@ -24,9 +25,9 @@ function Opened({ run, running, onRunAgain, scope }) {
 
 // The saved runs (#3): `saved` is useSavedRuns(). One is open at a time. //
 export default function SavedRuns({ saved, running, onRunAgain, scope }) {
-  const { status, runs, busy, error, reload, save, remove } = saved;
+  const { status, runs, busy, error, reload, patch, remove } = saved;
   const [open, setOpen] = useState(null);
-  const [renaming, setRenaming] = useState(null); // { id, name }
+  const [renaming, setRenaming] = useState(null); // { id, name, was: the name when opened }
   const [asking, setAsking] = useState(null); // the run to delete
   const toFocus = useRef(null); // an element id, once the next render has it
   useEffect(() => {
@@ -39,11 +40,22 @@ export default function SavedRuns({ saved, running, onRunAgain, scope }) {
     toFocus.current = `run-rename-${renaming.id}`;
     setRenaming(null);
   };
+  // A rename or pin of a run deleted elsewhere: its row goes with the reload, and the rename form with it.
+  const gone = (id) => {
+    setRenaming((r) => (r?.id === id ? null : r));
+    document.getElementById("sim-saved")?.focus();
+  };
   const rename = async (e, run) => {
     e.preventDefault();
     const name = renaming.name.trim();
     if (!name || busy) return;
-    if (await save(run.id, { ...run, name }) === "") endRename();
+    if (name === renaming.was.trim()) return endRename(); // against the name at open: a stale one would undo another tab's rename
+    const words = await patch(run.id, { name });
+    if (words === "") endRename();
+    else if (words === RUN_GONE) gone(run.id);
+  };
+  const pin = async (run) => {
+    if (await patch(run.id, { pinned: !run.pinned }) === RUN_GONE) gone(run.id);
   };
   // The dialog may be closed while the delete waits: the answer then closes and focuses nothing, and a failure shows in the section's own error line.
   const stillAsking = useRef(null);
@@ -78,7 +90,7 @@ export default function SavedRuns({ saved, running, onRunAgain, scope }) {
                 <form className="sim-rename" onSubmit={(e) => rename(e, run)}>
                   <label htmlFor="sim-rename">New name</label>
                   <input id="sim-rename" value={renaming.name} maxLength={60} autoComplete="off" autoFocus aria-invalid={!renaming.name.trim()}
-                    onChange={(e) => setRenaming({ id: run.id, name: e.target.value })} />
+                    onChange={(e) => setRenaming({ ...renaming, name: e.target.value })} />
                   <div className="sim-act">
                     <button type="submit" className="btn" aria-disabled={busy || !renaming.name.trim() || undefined}>Save name</button>
                     <button type="button" className="btn plain" onClick={endRename}>Cancel rename</button>
@@ -89,9 +101,9 @@ export default function SavedRuns({ saved, running, onRunAgain, scope }) {
                   <button type="button" className="btn" aria-expanded={open === run.id} aria-label={`${open === run.id ? "Close" : "Open"} ${run.name}`}
                     onClick={() => setOpen(open === run.id ? null : run.id)}>{open === run.id ? "Close" : "Open"}</button>
                   <button type="button" className="btn" id={`run-rename-${run.id}`} aria-label={`Rename ${run.name}`}
-                    onClick={() => setRenaming({ id: run.id, name: run.name })}>Rename</button>
+                    onClick={() => setRenaming({ id: run.id, name: run.name, was: run.name })}>Rename</button>
                   <button type="button" className="btn" aria-label={`${run.pinned ? "Unpin" : "Pin"} ${run.name}`} aria-disabled={busy || undefined}
-                    onClick={() => !busy && save(run.id, { ...run, pinned: !run.pinned })}>{run.pinned ? "Unpin" : "Pin"}</button>
+                    onClick={() => !busy && pin(run)}>{run.pinned ? "Unpin" : "Pin"}</button>
                   <button type="button" className="btn danger-o" aria-label={`Delete ${run.name}`} aria-disabled={busy || undefined}
                     onClick={() => !busy && setAsking(run)}>Delete</button>
                 </div>

@@ -3,23 +3,29 @@ import { useGameActions, useGameState } from "./useGame";
 import { useBetting, useStrategies } from "./useStrategies";
 import { useLeaveGuard } from "./useLeaveGuard";
 import { UNLOADED_SAVE } from "../utils/ruleCatalog";
-import { planInvalid, planOf } from "../utils/strategy/betting";
-import { rampInvalid, recordOf, writeFailure } from "../utils/strategy/draft";
+import { planDraftOf, planInvalid, planOf } from "../utils/strategy/betting";
+import { draftOf, rampInvalid, recordOf, writeFailure } from "../utils/strategy/draft";
 
 const FAILED_SAVE = "Couldn't save your strategy settings to your account. They apply here until you reload.";
+// Never a stored version: a save naming it learns whether the item is there, and overwrites nothing (#256).
+const LONG_AGO = "2000-01-01T00:00:00Z";
 const without = (keys) => (values) => Object.fromEntries(Object.entries(values).filter(([key]) => !keys.includes(key)));
 
-// Saves one editor's draft (usePlayerItems' store). The answer is written only to the draft it was sent from; a refusal shows in the editor.
-async function saveItem({ draft, setDraft, save }, toRecord, noun) {
+// Saves one editor's draft (usePlayerItems' store). The answer is written only to the draft it was sent from; a refusal shows in the editor, and a
+// newer change elsewhere is put on the draft (`conflict`) for the page to ask about. `anyway`: save over it.
+// `tried` stays on a draft that has been sent: a lost answer may have stored it, so it is then never sent without a version.
+async function saveItem({ draft, setDraft, save }, toRecord, noun, anyway) {
   const record = toRecord(draft);
   const patch = (values) => setDraft((d) => (d?.id === record.id ? { ...d, ...values } : d));
-  patch({ error: "" });
+  const since = anyway ? undefined : draft.updatedAt ?? (draft.exists || draft.tried ? LONG_AGO : undefined);
+  patch({ error: "", conflict: undefined, tried: true });
   try {
-    if (!await save(record)) return false; // already being written, or signed out meanwhile
-    patch({ exists: true, base: JSON.stringify(record) });
+    const stored = await save(record, { since, create: !draft.exists });
+    if (!stored) return false; // already being written, or signed out meanwhile
+    patch({ exists: true, base: JSON.stringify(record), updatedAt: stored.updatedAt });
     return true;
   } catch (err) {
-    patch({ error: writeFailure(err, "save", noun) });
+    patch(err.reason ? { conflict: { message: err.message, current: err.current } } : { error: writeFailure(err, "save", noun) });
     return false;
   }
 }
@@ -45,15 +51,19 @@ export function useStrategyForm(onRefused) {
   if (gone.length) { setEdits(without(gone)); setUnsent(without(gone)); }
 
   const values = { ...settings, ...edits };
-  // An accepted save of anything carries every setting: a failed choice the account now holds is saved.
+  // A failed save's keys go with the next one: a failed choice the account now holds is saved.
   const held = account ? Object.keys(unsent).filter((k) => account[k] === settings[k]) : [];
   if (held.length) setUnsent(without(held));
   const changed = Object.keys({ ...unsent, ...edits }).filter((k) => k in unsent || edits[k] !== settings[k]);
   // `pending`: not on the server (a new draft never saved counts, edited or not, or nothing could save it). `ready`: pending and fit to send.
-  const editors = [[strategies, recordOf, rampInvalid, "strategy"], [betting, planOf, planInvalid, "betting strategy"]].map(([store, toRecord, invalid, noun]) => {
+  const editors = [
+    { store: strategies, toRecord: recordOf, toDraft: draftOf, invalid: rampInvalid, noun: "strategy", title: "Strategy editor" },
+    { store: betting, toRecord: planOf, toDraft: planDraftOf, invalid: planInvalid, noun: "betting strategy", title: "Betting strategy editor" },
+  ].map((editor) => {
+    const { store, invalid } = editor;
     const { draft, dirty } = store;
     const pending = !!draft && (dirty || !draft.exists);
-    return { store, toRecord, noun, pending, ready: pending && !store.writing[draft.id] && !!draft.name.trim() && !invalid(draft) };
+    return { ...editor, pending, ready: pending && !store.writing[draft.id] && !!draft.name.trim() && !invalid(draft) };
   });
   const count = changed.length + editors.filter((e) => e.pending).length;
   const canSave = changed.length > 0 || editors.some((e) => e.ready);
@@ -63,6 +73,9 @@ export function useStrategyForm(onRefused) {
   if (notice && (notice.length ? left.length < notice.length : count > 0)) setNotice(left.length ? left : null);
 
   const pick = (patch) => { setNotice(null); setEdits((e) => ({ ...e, ...patch })); };
+
+  // Resolves the notice's part for an editor that did not save, null when it did.
+  const sendEditor = async (e, anyway) => (e.ready && await saveItem(e.store, e.toRecord, e.noun, anyway) ? null : { part: e.noun, text: `Your ${e.noun} isn't saved yet.` });
 
   const save = async () => {
     if (!canSave || saving) return;
@@ -74,7 +87,7 @@ export function useStrategyForm(onRefused) {
     request?.catch(() => {}); // its failure is told below
     setEdits({});
     setUnsent({});
-    const answers = editors.filter((e) => e.pending).map(async (e) => (e.ready && await saveItem(e.store, e.toRecord, e.noun) ? null : { part: e.noun, text: `Your ${e.noun} isn't saved yet.` }));
+    const answers = editors.filter((e) => e.pending).map((e) => sendEditor(e));
     const problems = (await Promise.all(answers)).filter(Boolean);
     if (problems.length) onRefused();
     if (request) {
@@ -102,9 +115,28 @@ export function useStrategyForm(onRefused) {
     editors.forEach((e) => e.pending && e.store.setDraft(null));
   };
 
+  // The first draft with a newer change elsewhere (#256), one at a time: what the page's dialog says and does. `current` null: it was deleted.
+  const stuck = editors.find((e) => e.store.draft?.conflict);
+  let conflict = null;
+  if (stuck) {
+    const { store, toDraft, noun, title } = stuck;
+    const { message, current } = store.draft.conflict;
+    const settle = (values) => store.setDraft((d) => d && { ...d, conflict: undefined, ...values });
+    conflict = {
+      noun, title, message, deleted: !current,
+      take: () => store.setDraft(current ? (d) => ({ ...toDraft(current, true), fromNew: d?.fromNew }) : null),
+      keepMine: async () => {
+        settle();
+        const problem = await sendEditor(stuck, true);
+        setNotice((n) => [...(n ?? []).filter((p) => p.part !== noun), ...(problem ? [problem] : [])]);
+      },
+      later: () => settle({ error: message }), // Escape destroys nothing: the next save asks again
+    };
+  }
+
   const askLeave = useCallback((go) => setLeaving({ go }), []);
   useLeaveGuard(changed.length > 0 || strategies.dirty || betting.dirty, askLeave);
 
   const shownNotice = notice && (notice.length ? { text: notice.map((p) => p.text).join(" "), error: true } : { text: "Saved" });
-  return { edits, pick, count, canSave, saving, save, discard, notice: shownNotice, leaving, stay: () => setLeaving(null) };
+  return { edits, pick, count, canSave, saving, save, discard, notice: shownNotice, conflict, leaving, stay: () => setLeaving(null) };
 }

@@ -21,12 +21,13 @@ const BAD_INPUT = "Check the numbers: a bankroll up to 1,000,000,000, a bet up t
 const numberOf = (text) => Number(text.replace(/\s|,(?=\d{3}\b)/g, "") || NaN);
 const randomSeed = () => String(crypto.getRandomValues(new Uint32Array(1))[0]); // never Math.random: the e2e seeds count its draws
 
-// Saves the run on show: once saved, the button says so. A failure is said under Saved runs, which outlives this form: a new run takes the form away.
-function SaveRun({ done, busy, save }) {
+// Saves the run on show: once saved, or `stored` (the answer to the save was lost but the list has it: a second PUT would undo a rename or pin
+// made since), the button says so. A failure is said under Saved runs, which outlives this form: a new run takes the form away.
+function SaveRun({ done, stored, busy, save }) {
   const [name, setName] = useState(() => defaultName(done.params));
   const [saved, setSaved] = useState(false);
   const nameless = !name.trim();
-  const off = busy || nameless || saved;
+  const off = busy || nameless || saved || stored;
   const submit = async (e) => {
     e.preventDefault();
     if (off) return;
@@ -40,7 +41,7 @@ function SaveRun({ done, busy, save }) {
         onChange={(e) => setName(e.target.value)} />
       {nameless && <span className="ferr" id="sim-name-err">Give the run a name.</span>}
       <div className="sim-act">
-        <button type="submit" className="btn" aria-disabled={off || undefined}>{saved ? "Saved" : "Save run"}</button>
+        <button type="submit" className="btn" aria-disabled={off || undefined}>{saved || stored ? "Saved" : "Save run"}</button>
       </div>
     </form>
   );
@@ -169,7 +170,7 @@ export default function Simulator({ scope }) {
         <div className="grp">
           <h3>Results</h3>
           <SimResults params={done.params} summary={done.summary} scope={scope} />
-          <SaveRun key={done.id} done={done} busy={saved.busy} save={saved.save} />
+          <SaveRun key={done.id} done={done} stored={saved.runs.some((run) => run.id === done.id)} busy={saved.busy} save={saved.save} />
         </div>
       )}
       <SavedRuns saved={saved} running={running} onRunAgain={runAgain} scope={scope} />

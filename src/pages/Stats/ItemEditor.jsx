@@ -30,7 +30,7 @@ export default function ItemEditor({ store, words, kind, children }) {
   // `fromNew`: New opened it (a copy is new too), so New is the button that closes it, saved since or not.
   const duplicate = () => {
     toHeading.current = true;
-    setDraft({ ...draft, id: newRequestId(), name: copyName(draft.name), exists: false, fromNew: true, base: "", error: "" });
+    setDraft({ ...draft, id: newRequestId(), name: copyName(draft.name), exists: false, fromNew: true, base: "", error: "", updatedAt: undefined, tried: undefined, conflict: undefined });
   };
 
   const unnamed = !!draft && !draft.name.trim();
