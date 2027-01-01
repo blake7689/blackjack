@@ -16,4 +16,8 @@
   /* landscape and wide: in the seat's own 56 px column beside the hand */
   .stage-in.multi .seat .pill { left: calc(100% + 8px); top: 50%; bottom: auto; translate: 0 -50%; }
 }
+/* #260 L28: 568x320: the first hand's "Blackjack!" covered part of the second bet circle */
+@media (max-height: 520px) and (max-width: 666px) {
+  .stage-in.multi .seat .pill.bj { left: calc(100% + 4px); padding: 0 5px; font-size: 12px; }
+}
 /* wide: the same 26 px pill. The mockup's own wide rule (32 px / 17 px) sits above its base .pill rule, so the base wins there and the pill stays 26 / 14 / 13 (L1-16). */

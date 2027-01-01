@@ -20,12 +20,15 @@ const asPercent = (n) => `${n}%`;
 function Misses({ misses, rules }) {
   const answer = useAnalysis(rules && JSON.stringify({ type: "costs", rules, cells: misses.map(({ cell, misses: made }) => ({ cell, misses: made })) }));
   return (
-    <ol className="misses">
-      {misses.map(({ cell, text }) => {
-        const share = Math.round((answer?.costs[cell] ?? 0) * 100);
-        return <li key={cell}>{text}{share > 0 && ` · ≈ −${share}% of the bet each`}</li>;
-      })}
-    </ol>
+    <>
+      <ol className="misses">
+        {misses.map(({ cell, text }) => {
+          const share = Math.round((answer?.costs[cell] ?? 0) * 100);
+          return <li key={cell}>{text}{share > 0 && ` · ≈ −${share}% of the bet each`}</li>;
+        })}
+      </ol>
+      {!rules && <p className="note">Costs show only while your table rules are Custom.</p>}
+    </>
   );
 }
 

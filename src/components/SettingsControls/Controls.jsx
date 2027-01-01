@@ -27,11 +27,13 @@ export function HintLayer({ className, children }) {
   const [tip, setTip] = useState(null);
   const timer = useRef(0);
   const shownFor = useRef(null);
+  const placed = useRef(null); // where the "i" was when the bubble was placed again after Tab's scroll (#260 L32)
 
-  const hide = useCallback(() => { clearTimeout(timer.current); shownFor.current = null; setTip(null); }, []);
+  const hide = useCallback(() => { clearTimeout(timer.current); shownFor.current = null; placed.current = null; setTip(null); }, []);
   const show = (el) => {
     clearTimeout(timer.current);
     shownFor.current = el;
+    placed.current = null;
     const r = el.getBoundingClientRect();
     const half = Math.min(320, window.innerWidth - 16) / 2; // the bubble is at most 320 px wide: keep it on screen
     const below = r.top < 64; // no room above for two lines: show it under the "i"
@@ -40,8 +42,14 @@ export function HintLayer({ className, children }) {
 
   useEffect(() => {
     if (!tip) return undefined;
-    document.addEventListener("scroll", hide, { capture: true, passive: true });
-    return () => document.removeEventListener("scroll", hide, { capture: true });
+    // a scroll's event comes after it: the one from Tab's own scroll finds the "i" where the bubble already is
+    const onScroll = () => {
+      const was = placed.current;
+      const now = was && shownFor.current.getBoundingClientRect();
+      if (!was || now.left !== was.left || now.top !== was.top) hide();
+    };
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, [tip, hide]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -69,7 +77,15 @@ export function HintLayer({ className, children }) {
 
   // Safari ignores scroll-padding when Tab moves the focus, so it could stay behind the head or the save bar; scrollIntoView obeys it (#256 C11). On the
   // key only, so a tap or a click never moves the page. Not for what is fixed or stuck: it shows already, and asking would move the page under it. Nor on Ctrl+Tab (another browser tab).
-  const onKeyUp = (e) => { if (e.key === "Tab" && !e.ctrlKey && !e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) e.target.scrollIntoView({ block: "nearest" }); };
+  const onKeyUp = (e) => {
+    if (e.key !== "Tab" || e.ctrlKey || e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) return;
+    e.target.scrollIntoView({ block: "nearest" });
+    // that scroll would close the bubble the focus has just opened: place it again where the "i" is now (#260 L32)
+    const el = shownFor.current;
+    if (!el) return;
+    show(el);
+    placed.current = el.getBoundingClientRect();
+  };
 
   return (
     <div className={className} onClickCapture={onClickCapture} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onFocus={onFocus} onBlur={hide} onKeyUp={onKeyUp}>

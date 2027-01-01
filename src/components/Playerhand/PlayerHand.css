@@ -94,7 +94,8 @@
   .spot-row:has(.dbl) .ins { transform: translateX(calc(-100% - 3px)); }
   .side-spot i { left: auto; right: 100%; top: 50%; transform: translateY(-50%); margin: 0 4px 0 0; }
   /* #256 C8: the first hand's result would leave the felt's left edge (useSeatsScroll), so every result goes under its cards, on one line, from its circle's left edge to the right */
-  .board .stage-in .seats.under:not(.scroll) .seat > .amt { position: relative; top: calc((var(--ch) - var(--spot)) / 2 + 9px); justify-self: end; justify-content: flex-start; width: var(--spot); min-width: 0; flex-wrap: nowrap; }
+  /* `div`: must outrank the Coach rule further down, which ties without it (#260 L34) */
+  .board .stage-in .seats.under:not(.scroll) .seat > div.amt { position: relative; top: calc((var(--ch) - var(--spot)) / 2 + 9px); justify-self: end; justify-content: flex-start; width: var(--spot); min-width: 0; flex-wrap: nowrap; }
   .stage-in .seats.under .seat > .amt .tag { flex: none; max-width: none; white-space: nowrap; }
 }
 /* landscape phones: no room above the circle (the print and the verdict are there), so the side stacks go on its outer side; the circle's column
@@ -122,7 +123,7 @@
   .stage-in.spots .seat > .amt:has(.even) { margin: 0 0 1px; }
   .stage-in.spots .tag.even { line-height: 1.05; }
 }
-/* three hands on a small one: nor under the cards, so the first word starts at the felt's edge; its end may lie on the blank corner of the first card (#238) */
+/* three hands on a small one: nor under the cards, so the first word starts at the felt's edge (#238), in type tight enough to end short of the first card (#260 L29) */
 @media (max-height: 520px) and (max-width: 666px) {
-  .stage-in.spots .seats:not(.scroll) .seat:first-child:nth-last-child(3):not(.sides) .tag:is(.bj, .surrender) { position: absolute; left: -10px; }
+  .stage-in.spots .seats:not(.scroll) .seat:first-child:nth-last-child(3):not(.sides) .tag:is(.bj, .surrender) { position: absolute; left: -12px; padding: 2px 1px; font-weight: 600; letter-spacing: -.08em; }
 }

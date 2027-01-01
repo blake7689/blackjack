@@ -434,3 +434,73 @@ describe("HintLayer brings what Tab reached into view (#256 C11)", () => {
     expect(scrolls).toEqual([]);
   });
 });
+
+// #260 L32: the Tab keyup's scrollIntoView closed the bubble the focus had just opened. A scroll's event comes after it, so the layer compares where the "i" is.
+describe("HintLayer keeps the bubble through Tab's own scroll (#260 L32)", () => {
+  // jsdom has no focus ring: say the focus came from the keyboard
+  const keyboard = () => {
+    const matches = Element.prototype.matches;
+    vi.spyOn(Element.prototype, "matches").mockImplementation(function focusVisible(selector) { return selector === ":focus-visible" ? true : matches.call(this, selector); });
+  };
+  const tabTo = (name) => {
+    const control = screen.getByRole("switch", { name });
+    act(() => { control.focus(); });
+    fireEvent.keyUp(control, { key: "Tab" });
+  };
+  const scroll = () => fireEvent.scroll(document.body);
+
+  it("stays on a scroll that leaves the 'i' where the bubble is, placed by it; hides on one that moves it", () => {
+    keyboard();
+    const spy = rect({ left: 300, width: 18, top: 700, bottom: 718 });
+    render(<Hints />);
+    const control = screen.getByRole("switch", { name: "Alpha" });
+    act(() => { control.focus(); }); // below the fold
+    spy.mockReturnValue({ left: 300, width: 18, top: 200, bottom: 218 }); // where scrollIntoView leaves it
+    fireEvent.keyUp(control, { key: "Tab" });
+    scroll();
+    expect(tip()?.textContent).toBe("Hint for alpha");
+    expect(tip().style.top).toBe("194px");
+    scroll();
+    expect(tip()).toBeTruthy();
+    spy.mockReturnValue({ left: 300, width: 18, top: 150, bottom: 168 });
+    scroll();
+    expect(tip()).toBeNull();
+  });
+
+  it("a sideways move hides it too", () => {
+    keyboard();
+    const spy = rect({ left: 300, width: 18, top: 200, bottom: 218 });
+    render(<Hints />);
+    tabTo("Alpha");
+    spy.mockReturnValue({ left: 260, width: 18, top: 200, bottom: 218 });
+    scroll();
+    expect(tip()).toBeNull();
+  });
+
+  it("a bubble opened by a click or a hover still hides on any scroll, after a Tab's too", () => {
+    vi.useFakeTimers();
+    keyboard();
+    rect({ left: 300, width: 18, top: 200, bottom: 218 });
+    render(<Hints />);
+    tabTo("Alpha");
+    fireEvent.click(mark("b"));
+    scroll();
+    expect(tip()).toBeNull();
+    fireEvent.click(mark("b"));
+    scroll();
+    expect(tip()).toBeNull();
+    fireEvent.pointerOver(mark("a"), { pointerType: "mouse" });
+    act(() => { vi.advanceTimersByTime(250); });
+    expect(tip()).toBeTruthy();
+    scroll();
+    expect(tip()).toBeNull();
+  });
+
+  it("Tab to a control with no hint places nothing", () => {
+    keyboard();
+    rect({ left: 300, width: 18, top: 200, bottom: 218 });
+    render(<Hints />);
+    tabTo("Gamma");
+    expect(tip()).toBeNull();
+  });
+});
