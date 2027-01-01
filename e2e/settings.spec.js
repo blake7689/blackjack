@@ -157,8 +157,10 @@ test('the preset dropdown shows each preset\'s house edge, works by keyboard, an
 
   await saveChanges(page).click();
   await expect.poll(() => api.saves.length).toBe(1);
-  expect(api.saves[0]).toEqual({ // the preset's keys that differ from Vegas, nothing else (#256)
-    dealerHoleBehaviour: 'drawAfter', dealerHitsSoft17: false, doubleOn: '9-11', maxSplitHands: 0, noHoleCardLoss: 'all', surrender: 'none', blackjackPaysImmediately: false,
+  expect(api.saves[0]).toEqual({ // the preset whole, unmoved keys too, and nothing else (#256)
+    dealerHoleBehaviour: 'drawAfter', deckCount: 6, dealerHitsSoft17: false, blackjackPayout: '3:2', doubleOn: '9-11', doubleAfterSplit: true,
+    maxSplitHands: 0, resplitAces: false, hitSplitAces: false, noHoleCardLoss: 'all', surrender: 'none', insurance: true, splitDeal: 'one',
+    blackJackOnSplit: false, dealerDrawsOnPlayerBust: false, dealerDrawsOnceOn21: false, dealerDrawsOnPlayerBlackjack: true, blackjackPaysImmediately: false,
   });
   expect(api.account.settings).toMatchObject({
     v: 5, deckCount: 6, dealerHoleBehaviour: 'drawAfter', dealerHitsSoft17: false, doubleOn: '9-11', maxSplitHands: 0, noHoleCardLoss: 'all',

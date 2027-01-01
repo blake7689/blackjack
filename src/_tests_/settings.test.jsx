@@ -5,7 +5,7 @@ import { scrolls } from "./setup";
 import { useNavigate } from "react-router-dom";
 import Settings from "../pages/Settings";
 import { GamePhases } from "../utils/constants/gamePhases";
-import { RULE_PRESETS } from "../utils/rulePresets";
+import { RULE_PRESETS, rulePresetOf } from "../utils/rulePresets";
 import { initialGameState } from "../utils/gameReducer";
 import { leaveGuard } from "../utils/leaveGuard";
 import { DEFAULT_CHIP_VALUES } from "../utils/chips";
@@ -340,15 +340,12 @@ describe("Settings: the Table rules section is part of the draft", () => {
     expect(countText()).toBe("2 unsaved changes");
   });
 
-  it("Save sends only the keys that changed, in one changeSettings: a preset sends just what it moves", () => {
+  it("Save sends a picked preset whole, in one changeSettings: the keys this tab did not move too (#256)", () => {
     const { gameActions } = open();
     show("Table rules");
     pickPreset("Atlantic City");
     fireEvent.click(saveButton());
-    const expected = Object.fromEntries(Object.entries(RULE_PRESETS["Atlantic City"]).filter(([key, value]) => initialGameState.settings[key] !== value));
-    expect(Object.keys(expected).length).toBeGreaterThan(0);
-    expect(Object.keys(expected).length).toBeLessThan(Object.keys(RULE_PRESETS["Atlantic City"]).length);
-    expect(gameActions.changeSettings.mock.calls).toEqual([[expected]]);
+    expect(gameActions.changeSettings.mock.calls).toEqual([[RULE_PRESETS["Atlantic City"]]]);
     expect(gameActions.changeSetting).not.toHaveBeenCalled();
   });
 
@@ -2006,3 +2003,35 @@ describe("Settings: a save while the saved settings have not loaded (#196)", () 
   });
 });
 
+
+// Another tab saved meanwhile (#256): the account then holds that tab's change with what this tab sends merged over it, as the API's PATCH does.
+describe("Settings: saving from a tab that has not seen another tab's change (#256)", () => {
+  const saveOver = (gameActions, account) => { fireEvent.click(saveButton()); return { ...account, ...gameActions.changeSettings.mock.calls[0][0] }; };
+
+  it("a picked preset ends as that preset in the account, not as a mix of both (Custom)", () => {
+    const account = { ...initialGameState.settings, ...RULE_PRESETS.Europe }; // saved by the other tab
+    const { gameActions } = open(); // still on Vegas
+    show("Table rules");
+    pickPreset("Atlantic City");
+    const stored = saveOver(gameActions, account);
+    expect(rulePresetOf(stored)).toBe("Atlantic City");
+    expect(stored).toMatchObject(RULE_PRESETS["Atlantic City"]);
+  });
+
+  it("single rules changed in two tabs both stay", () => {
+    const account = { ...initialGameState.settings, surrender: "none" };
+    const { gameActions } = open();
+    show("Table rules");
+    fireEvent.click(radio("Deck size", "8"));
+    expect(saveOver(gameActions, account)).toMatchObject({ deckCount: 8, surrender: "none" });
+    expect(gameActions.changeSettings.mock.calls).toEqual([[{ deckCount: 8 }]]);
+  });
+
+  it("Rebet turned off takes Auto deal with it, though this tab already had it off", () => {
+    const account = { ...initialGameState.settings, resetInitialBet: true, autoDeal: true }; // the other tab turned Auto deal on
+    const { gameActions } = open(withSettings({ resetInitialBet: true }));
+    show("Gameplay");
+    fireEvent.click(screen.getByRole("switch", { name: /^Rebet automatically/ }));
+    expect(saveOver(gameActions, account)).toMatchObject({ resetInitialBet: false, autoDeal: false });
+  });
+});

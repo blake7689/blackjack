@@ -908,7 +908,7 @@ describe("changed or deleted in another tab or device (#256)", () => {
     await save();
     expect(sentVersions()).toEqual([T0]);
     expect(dialog("Betting strategy editor").textContent).toContain(CHANGED);
-    expect(document.activeElement.textContent).toBe("Load that version");
+    expect(document.activeElement.tagName).toBe("H2");
     expect(names()).toEqual(["Theirs"]);
     expect(note()).toBe("Your betting strategy isn't saved yet.");
     await inDialog("Load that version");
@@ -924,7 +924,7 @@ describe("changed or deleted in another tab or device (#256)", () => {
     answers("put", deleted, deleted, ok({ updatedAt: T2 }));
     type("Name", "Mine now");
     await save();
-    expect(document.activeElement.textContent).toBe("Save mine anyway");
+    expect(document.activeElement.tagName).toBe("H2");
     expect(names()).toEqual([]);
     await inDialog("Discard mine");
     expect([editor(), bar(), puts().length]).toEqual([null, null, 1]);
@@ -972,7 +972,7 @@ describe("changed or deleted in another tab or device (#256)", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(dialog("Betting strategy editor")).toBeTruthy();
     expect(note()).toBe("Your betting strategy isn't saved yet.");
-    expect(document.activeElement.textContent).toBe("Load that version");
+    expect(document.activeElement).toBe(within(dialog("Betting strategy editor")).getByRole("heading")); // the second question focuses its own
     await inDialog("Load that version");
     expect([dialog(), field("Name").value, bar()]).toEqual([null, "Theirs", null]);
   });

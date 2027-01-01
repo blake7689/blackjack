@@ -139,6 +139,58 @@ test('settings: different settings changed in two tabs both stay, and for the sa
   expect(account.settings).toMatchObject({ showTotals: false, feltTheme: 'green' });
 });
 
+// The rules: a tab sends what its draft holds, so a preset goes whole and a single rule goes alone.
+const group = (page, name) => page.getByRole('radiogroup', { name, exact: true });
+const option = (page, name, label) => group(page, name).getByRole('radio', { name: new RegExp(`^${label}(?=\\s*[+-]\\d|$)`) });
+const pickPreset = async (page, name) => {
+  await page.getByRole('button', { name: /^Preset/ }).click();
+  await page.getByRole('option', { name: new RegExp(`^${name}`) }).click();
+};
+const saved = async (page) => {
+  await save(page);
+  await expect(note(page)).toHaveText('Saved');
+};
+
+test('a preset picked in a tab that has not seen the other tab\'s preset ends as that preset, not a mix (#256)', async ({ open }) => {
+  const { a, b, account } = await open({ settings: { ...VEGAS, playTimeout: 250 } });
+  await openSettings(a, 'Table rules');
+  await openSettings(b, 'Table rules');
+  await pickPreset(b, 'Europe');
+  await saved(b);
+  await pickPreset(a, 'Atlantic City'); // A still shows Vegas, whose split, doubling and surrender rules Atlantic City shares
+  await saved(a);
+  expect(account.settings).toMatchObject({
+    dealerHoleBehaviour: 'drawAfter', deckCount: 8, dealerHitsSoft17: false, doubleOn: 'any', maxSplitHands: 4,
+    noHoleCardLoss: 'original', surrender: 'late', blackjackPaysImmediately: false,
+  });
+  await a.reload();
+  await expect(section(a, 'Table rules')).toContainText('Atlantic City');
+});
+
+test('single rules changed in two tabs both stay (#256)', async ({ open }) => {
+  const { a, b, apiA, apiB, account } = await open({ settings: { ...VEGAS, playTimeout: 250 } });
+  await openSettings(a, 'Table rules');
+  await openSettings(b, 'Table rules');
+  await option(a, 'Deck size', '8').click();
+  await saved(a);
+  await option(b, 'Surrender', 'None').click();
+  await saved(b);
+  expect(account.settings).toMatchObject({ deckCount: 8, surrender: 'none' });
+  expect([apiA.saves, apiB.saves]).toEqual([[{ deckCount: 8 }], [{ surrender: 'none' }]]);
+});
+
+test('Rebet turned off in a tab that has not seen Auto deal come on turns Auto deal off too (#256)', async ({ open }) => {
+  const { a, b, account } = await open({ settings: { ...VEGAS, playTimeout: 250, resetInitialBet: true } });
+  await openSettings(a, 'Gameplay');
+  await openSettings(b, 'Gameplay');
+  await b.getByRole('switch', { name: /^Auto deal/ }).press('Space');
+  await saved(b);
+  expect(account.settings).toMatchObject({ resetInitialBet: true, autoDeal: true });
+  await a.getByRole('switch', { name: /^Rebet automatically/ }).press('Space');
+  await saved(a);
+  expect(account.settings).toMatchObject({ resetInitialBet: false, autoDeal: false });
+});
+
 // A strategy open in both tabs: A saves (or deletes) first, B saves after.
 async function bothEditing(open) {
   const both = await open({ strategies: [ALPHA] });
@@ -162,7 +214,7 @@ async function changedInA(open) {
 
 test('a strategy changed in another tab: Load that version shows it and keeps it (#256)', async ({ open }) => {
   const { b, apiB, account, box } = await changedInA(open);
-  await expect(box.getByRole('button', { name: 'Load that version' })).toBeFocused();
+  await expect(box.getByRole('heading')).toBeFocused(); // neither button is pressed by a stray Enter
   await box.getByRole('button', { name: 'Load that version' }).click();
   await expect(box).toHaveCount(0);
   await expect(nameIn(b, 'Strategy editor')).toHaveValue('From A');
@@ -189,7 +241,7 @@ for (const answer of ['Discard mine', 'Save mine anyway']) {
     await rename(b, 'Alpha', 'From B');
     const box = dialog(b, 'Strategy editor');
     await expect(box).toContainText(DELETED);
-    await expect(box.getByRole('button', { name: 'Save mine anyway' })).toBeFocused();
+    await expect(box.getByRole('heading')).toBeFocused();
     await expect(list(b, 'strategy')).toHaveCount(0);
     expect(stored(account, 'strategies')).toEqual([]); // not brought back by itself
     await box.getByRole('button', { name: answer }).click();
@@ -243,7 +295,8 @@ test('at phone width the conflict dialog fits, passes the accessibility scan and
   const box = dialog(b, 'Strategy editor');
   const load = box.getByRole('button', { name: 'Load that version' });
   const mine = box.getByRole('button', { name: 'Save mine anyway' });
-  await expect(load).toBeFocused();
+  const heading = box.getByRole('heading');
+  await expect(heading).toBeFocused();
 
   const fits = async () => {
     const frame = await box.boundingBox();
@@ -254,9 +307,13 @@ test('at phone width the conflict dialog fits, passes the accessibility scan and
   await fits();
   await expectNoSeriousA11y(b, 'the changed-elsewhere dialog');
 
-  await b.keyboard.press('Tab');
+  await b.keyboard.press('Enter'); // on the heading: nothing is chosen
+  await b.keyboard.press('Space');
+  await expect(heading).toBeFocused();
+  expect([stored(account, 'strategies'), apiB.strategyPuts.length]).toEqual([['From A'], 1]);
+  await b.keyboard.press('Shift+Tab'); // back from the heading stays inside
   await expect(mine).toBeFocused();
-  await b.keyboard.press('Tab'); // stays inside
+  await b.keyboard.press('Tab');
   await expect(load).toBeFocused();
   await b.keyboard.press('Shift+Tab');
   await expect(mine).toBeFocused();
@@ -268,7 +325,9 @@ test('at phone width the conflict dialog fits, passes the accessibility scan and
   expect([stored(account, 'strategies'), apiB.strategyPuts.length]).toEqual([['From A'], 1]);
 
   await b.keyboard.press('Enter'); // the next save asks again
-  await expect(load).toBeFocused();
+  await expect(heading).toBeFocused();
+  await b.keyboard.press('Tab');
+  await expect(load).toBeFocused(); // the first button after the heading
   await b.keyboard.press('Tab');
   await b.keyboard.press('Enter');
   await expect(note(b)).toHaveText('Saved');

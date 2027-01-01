@@ -1627,7 +1627,7 @@ describe("changed or deleted in another tab or device (#256)", () => {
     return ctx;
   }
 
-  it("asks, with the safe answer focused, and shows the server's version in the list at once", async () => {
+  it("asks, with the heading focused, and shows the server's version in the list at once", async () => {
     await open();
     answers(changed);
     await editAndSave();
@@ -1635,7 +1635,7 @@ describe("changed or deleted in another tab or device (#256)", () => {
     const box = dialog("Strategy editor");
     expect(box.textContent).toContain(CHANGED);
     expect(within(box).getAllByRole("button").map((b) => b.textContent)).toEqual(["Load that version", "Save mine anyway"]);
-    expect(focused()).toBe("Load that version");
+    expect(document.activeElement).toBe(within(box).getByRole("heading"));
     expect(names()).toEqual(["Theirs"]);
     expect(nameBox().value).toBe("Mine now"); // the edit is still there
     expect(note()).toBe(NOT_SAVED);
@@ -1694,13 +1694,13 @@ describe("changed or deleted in another tab or device (#256)", () => {
     expect(dialog("Strategy editor")).toBeTruthy();
   });
 
-  it("deleted: Save mine anyway has the focus, and saves it again without a version", async () => {
+  it("deleted: the heading has the focus, and Save mine anyway saves it again without a version", async () => {
     await open();
     answers(deleted, ok({ updatedAt: T2 }));
     await editAndSave();
     expect(dialog("Strategy editor").textContent).toContain(DELETED);
     expect(within(dialog()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Discard mine", "Save mine anyway"]);
-    expect(focused()).toBe("Save mine anyway");
+    expect(document.activeElement).toBe(within(dialog()).getByRole("heading"));
     expect(names()).toEqual([]);
     expect(nameBox().value).toBe("Mine now");
     await inDialog("Save mine anyway");
@@ -1880,5 +1880,78 @@ describe("changed or deleted in another tab or device (#256)", () => {
     await inDialog("Keep editing");
     expect(dialog("Strategy editor")).toBeTruthy();
     expect(ctx.strategies.draft.name).toBe("Still typing");
+  });
+
+  // What is stored once a save with this body landed.
+  const landedAs = (body, updatedAt) => { const row = { ...body, id: ID(1), updatedAt }; delete row.expectedUpdatedAt; return row; };
+  const changedTo = (current) => no(409, CHANGED, { reason: "changed", current });
+
+  it.each([
+    ["the second never reached the server", async (first) => {
+      server.put = offline;
+      await editAndSave("B");
+      answers(changedTo(first), ok({ updatedAt: T2 }));
+    }],
+    ["the quiet resend got lost too", async (first) => {
+      answers(changedTo(first), offline, changedTo(first), ok({ updatedAt: T2 }));
+      await editAndSave("B");
+    }],
+  ])("two lost answers in a row, then a save, ask nothing: %s", async (_, second) => {
+    await open();
+    server.put = offline; // it lands; the answer does not
+    await editAndSave("A");
+    await second(landedAs(puts()[0], T1));
+    await editAndSave("C");
+    expect(dialog()).toBeNull();
+    expect(puts().at(-1)).toMatchObject({ name: "C", expectedUpdatedAt: T1 });
+    expect(note()).toBe("Saved");
+  });
+
+  it("Save mine anyway still sends when the draft was typed back to how it was opened while the save was out", async () => {
+    await open();
+    const held = deferred();
+    server.put = () => held.promise;
+    await editAndSave();
+    type("Name", "Alpha");
+    await act(async () => held.resolve(changed()));
+    await flush();
+    answers(ok({ updatedAt: T2 }));
+    await inDialog("Save mine anyway");
+    expect(puts().map((b) => [b.name, b.expectedUpdatedAt])).toEqual([["Mine now", T0], ["Alpha", undefined]]);
+    expect(note()).toBe("Saved");
+  });
+
+  it.each(["Close", "New strategy"])("%s pressed while a save is out: its refusal leaves only the question about the other version", async (pressed) => {
+    await open();
+    const held = deferred();
+    server.put = () => held.promise;
+    await editAndSave();
+    await press("Delete"); // inert while the save is out
+    expect(dialog()).toBeNull();
+    await press(pressed);
+    expect(dialog("Discard your changes?")).toBeTruthy();
+    await act(async () => held.resolve(changed()));
+    await flush();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(dialog("Strategy editor").textContent).toContain(CHANGED);
+  });
+
+  it.each([["changed", changed], ["deleted", deleted]])("the '%s' question focuses its heading, not a button, and Tab stays inside", async (_, answer) => {
+    await open();
+    answers(answer);
+    await editAndSave();
+    const heading = within(dialog()).getByRole("heading", { name: "Strategy editor" });
+    expect(document.activeElement).toBe(heading);
+    expect(fireEvent.keyDown(document, { key: "Tab" })).toBe(true); // not taken over: the browser goes on to the first button
+    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
+    expect(focused()).toBe("Save mine anyway"); // not out of the dialog
+    expect(puts()).toHaveLength(1);
+  });
+
+  it("the other questions still focus their safe button, and their headings take no focus", async () => {
+    await open();
+    await press("Delete");
+    expect(focused()).toBe("Keep it");
+    expect(within(dialog()).getByRole("heading").hasAttribute("tabindex")).toBe(false);
   });
 });

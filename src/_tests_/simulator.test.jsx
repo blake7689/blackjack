@@ -993,6 +993,51 @@ describe("saved runs", () => {
       expect(server.runs[0].name).toBe("Renamed elsewhere");
     });
 
+    it("after a rename that failed, the name the form was opened with is sent too: the failed one may be stored", async () => {
+      server.runs = [stored()];
+      await view();
+      await click("Rename First run");
+      set("New name", "Better");
+      server.runs = [stored({ name: "Better" })]; // it landed; the answer was lost
+      server.patch = { network: true };
+      await click("Save name");
+      server.patch = undefined;
+      set("New name", "First run");
+      await click("Save name");
+      expect(sent("PATCH").map((r) => r.body)).toEqual([{ name: "Better" }, { name: "First run" }]);
+      expect(server.runs[0].name).toBe("First run");
+      expect(screen.queryByLabelText("New name")).toBeNull();
+    });
+
+    // Opens First run's rename and sends it; the answer is the returned promise's to give.
+    async function renameOut() {
+      server.runs = [stored(), second()];
+      await view();
+      await click("Rename First run");
+      set("New name", "Better");
+      const slow = deferred();
+      server.patch = () => slow.promise;
+      await click("Save name");
+      return async () => { await act(async () => slow.resolve({ network: true })); await flush(); server.patch = undefined; };
+    }
+
+    it("a rename that fails after another run's form was opened leaves that form alone: its unchanged name sends nothing", async () => {
+      const fail = await renameOut();
+      await click("Rename Second run");
+      await fail();
+      await click("Save name");
+      expect(sent("PATCH")).toHaveLength(1);
+      expect(screen.queryByLabelText("New name")).toBeNull();
+    });
+
+    it("a rename that fails after the section was closed does nothing more", async () => {
+      const fail = await renameOut();
+      fireEvent.click(section());
+      await fail();
+      expect(alerts()).toEqual([]);
+      expect(sent("PATCH")).toHaveLength(1);
+    });
+
     it("the same holds after the list was read again under the open form", async () => {
       server.runs = [stored(), second()];
       await view();
