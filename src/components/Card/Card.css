@@ -9,7 +9,11 @@
 .cin { position: absolute; inset: 0; }
 .cf, .cb { position: absolute; inset: 0; border-radius: calc(var(--cw, 70px) * .07); overflow: hidden; }
 .cf { background: #fff; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .12); }
-.cf img { position: absolute; left: 3%; top: 2.2%; width: 94%; height: 95.6%; display: block; user-select: none; }
+.cf img, .cf-idx { position: absolute; left: 3%; top: 2.2%; width: 94%; height: 95.6%; display: block; user-select: none; }
+/* the corner as text (#260), in the picture's own 360 x 523 and under it: the picture is opaque there, so the text is seen only while there is no picture */
+.cf-idx { font: 700 64px/1 Arial, Helvetica, sans-serif; text-anchor: middle; fill: #111; }
+.cf-idx.red { fill: #c80000; }
+.cf img[data-lost] { opacity: 0; } /* a picture that failed: no broken-image mark and no alt text on the card; the name stays for screen readers */
 .cf::after { content: ""; position: absolute; inset: 0; background: linear-gradient(150deg, rgb(255 255 255 / .1), transparent 38%, transparent 70%, rgb(0 0 0 / .06)); }
 .cb svg { display: block; width: 100%; height: 100%; }
 .card.down .cf, .card.up .cb { display: none; }
@@ -27,6 +31,5 @@
 .fly-copy .cin { transform-style: preserve-3d; }
 .fly-copy .cf, .fly-copy .cb { backface-visibility: hidden; -webkit-backface-visibility: hidden; box-shadow: 2px 6px 10px rgb(0 0 0 / .35); }
 .fly-copy .cf { transform: rotateY(180deg); }
-.fly-copy svg { display: block; width: 100%; height: 100%; }
 /* the sweep (end of round): the same copy, turning face down as it leaves for the discard pile; a card that was face up starts at the turn's far end */
 .fly-copy.sweep.up .cin { transform: rotateY(180deg); }

@@ -1,10 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent } from "@testing-library/react";
 import { StrictMode, useLayoutEffect } from "react";
 import { Flight, finishAnimations } from "./testUtils";
 import { animations } from "./setup";
 import FlyCard from "../components/Card/FlyCard";
 import { GLIDE, cardTiming, landed, queue, spots } from "../utils/cardAnimation";
+import { preloadCards } from "../utils/cardImages";
 import { stackedShoe } from "../utils/_tests_/stackedShoe";
 
 const [king] = stackedShoe(["K"]);
@@ -483,5 +484,60 @@ describe("FlyCard: holds the board until it is over", () => {
     advance(timing.stagger); // the second card's turn starts, too
     finishAnimations();
     expect(holds()).toBe(0);
+  });
+});
+
+// The corner as text (#260): what a card shows while its picture is not there.
+describe("FlyCard: the corner as text", () => {
+  const corner = (root) => root.querySelector(".cf svg.cf-idx");
+  const still = { enabled: false }; // on the table at first render
+
+  it.each([
+    ["10", "10", "hearts", true], ["J", "jack", "diamonds", true], ["Q", "queen", "clubs", false], ["K", "king", "spades", false], ["A", "ace", "hearts", true],
+  ])("%s of %s %s: rank and suit under the picture, heard by nobody", (shown, rank, suit, red) => {
+    const { container } = mount({ card: { id: "c", rank, suit } }, still);
+    const svg = corner(container);
+    const mark = { hearts: "\u2665", diamonds: "\u2666", clubs: "\u2663", spades: "\u2660" }[suit];
+    expect([...svg.querySelectorAll("text")].map((t) => t.textContent)).toEqual([shown, mark]);
+    expect(svg.classList.contains("red")).toBe(red);
+    expect(svg.getAttribute("aria-hidden")).toBe("true");
+    expect(svg.getAttribute("viewBox")).toBe("0 0 360 523"); // the picture's own size
+    expect(svg.nextElementSibling).toBe(container.querySelector("img.fly-front")); // the picture is painted over it
+    expect(container.querySelector("img.fly-front").getAttribute("src")).toBe(`/cards/${rank}_of_${suit}.webp`);
+  });
+
+  it("is on the flying copy too, from the moment it turns, and not before", () => {
+    mount({ card: king });
+    advance(0);
+    const copy = document.querySelector(".fly-copy");
+    expect(corner(copy)).toBeNull();
+    advance(TURN_AT);
+    expect([...corner(copy).querySelectorAll("text")].map((t) => t.textContent)).toEqual(["K", "\u2665"]);
+    expect(corner(copy).nextElementSibling.tagName).toBe("IMG");
+  });
+
+  it("a face-down card has neither a corner nor a picture, on the table or in the air", () => {
+    const { container } = mount({});
+    advance(0);
+    expect(container.querySelectorAll(".cf-idx, img")).toHaveLength(0);
+    finishAnimations();
+    expect(container.querySelectorAll(".cf-idx, img")).toHaveLength(0);
+  });
+
+  it("a picture that fails is marked lost (hidden by CSS), and gets its picture when the deck's try succeeds", () => {
+    const asked = [];
+    vi.stubGlobal("Image", class { set src(url) { this.url = url; asked.push(this); } });
+    const { container } = mount({ card: king }, still);
+    const img = container.querySelector("img.fly-front");
+    expect(img.hasAttribute("data-lost")).toBe(false);
+    fireEvent.error(img);
+    expect(img.getAttribute("data-lost")).toBe("");
+    expect(img.getAttribute("alt")).toBe("king of hearts"); // the name stays for a screen reader
+    expect(corner(container)).not.toBeNull();
+    preloadCards();
+    for (let i = 0; i < 52; i++) asked[i].onload();
+    expect(asked).toHaveLength(52);
+    expect(img.hasAttribute("data-lost")).toBe(false);
+    expect(img.getAttribute("src")).toBe("/cards/king_of_hearts.webp");
   });
 });

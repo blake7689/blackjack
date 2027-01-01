@@ -85,7 +85,7 @@ function CenterMessage({ gamePhase, waiting, reconnecting, notice, offers, bet =
           <>
             <span className={`verdict ${verdict.kind}`}>
               <b>{verdict.word}</b>
-              {verdict.amt && <span className="num">{verdict.amt}</span>}
+              {verdict.amt && <span className="num sr-only">{verdict.amt}</span>}
               {verdict.extra && <em>{verdict.extra}</em>}
             </span>
             <span className="sr-only">{heard}</span>

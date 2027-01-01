@@ -4,6 +4,7 @@ import RulesSheet from "../RulesSheet/lazy";
 import { FlightContext } from "../../context/FlightContext";
 import { cardTiming, clearLanded, landed, queue, reserve, spots } from "../../utils/cardAnimation";
 import { sweepCards } from "../../utils/cardFx";
+import { preloadCards } from "../../utils/cardImages";
 import { playSound, setSoundPrefs, vibrate } from "../../utils/sound";
 import { MOOD, resultsLine, verdictOf } from "../../utils/verdict";
 import { GamePhases } from "../../utils/constants/gamePhases";
@@ -51,6 +52,8 @@ export default function GameBoard() {
     seenIds, shoeSeq, shoeMid, nextHandTag, payoutNotice, payoutNoticeOld, settingsUnloaded } = state;
   const { continueRound, addBet } = useGameActions();
   const { player, reconnecting } = usePlayer();
+  const signedIn = !!player;
+  useEffect(() => { if (signedIn) preloadCards(); }, [signedIn]); // after the first paint; the sign-in calls are done by now (#260)
   const [rules, setRules] = useState(false); // the Table rules sheet (#87)
   const openRules = useCallback(() => setRules(true), []);
   setSoundPrefs(settings); // in render: the seats' own effects (an automatic rebet on mount) run before any effect here

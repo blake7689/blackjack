@@ -106,7 +106,7 @@ describe("CenterMessage: what takes the line", () => {
 
 describe("results for a screen reader (#85): one polite live region, resultsLine in it", () => {
   const live = () => document.querySelector(".msg");
-  const heard = () => live().querySelector(".sr-only")?.textContent;
+  const heard = () => live().querySelector(":scope > .sr-only")?.textContent;
   const say = (round, showTotals = true) => resultsLine(round.state.hands, round.state.dealer, showTotals);
 
   it("each hand's outcome and total, then the dealer's", () => {
@@ -136,7 +136,7 @@ describe("results for a screen reader (#85): one polite live region, resultsLine
     board(playRound({ cards: ["10", "10", "9", "7"] }));
     expect(live().getAttribute("aria-live")).toBe("polite");
     expect(heard()).toBe("Hand 1: win, 19. Dealer: 17.");
-    expect(live().textContent).toContain("WIN+$10"); // the visible verdict rides in the same line
+    expect(live().textContent).toContain("WIN+$10"); // the verdict, and its amount (hidden), ride in the same line
     expect(document.querySelectorAll("[aria-live]")).toHaveLength(1);
   });
 
