@@ -94,4 +94,18 @@ describe("a kept draft and the chunk reload (#256)", () => {
     await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
     expect(asked).toBe(false);
   });
+
+  it("warns about a draft again once a reload was asked and the page is still there (#260)", async () => {
+    sessionStorage.clear(); // the reload before this one is not used up
+    await mount();
+    edit("strategy", strategyDraft);
+    edit("betting", planDraft);
+    let asked;
+    const reload = vi.fn(() => { asked = leaving(); }); // the browser asks, then something stops the reload
+    vi.stubGlobal("location", { ...window.location, reload });
+    guardImport(() => Promise.reject(new Error("gone")), () => "stuck")();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+    expect(asked).toBe(false);
+    await vi.waitFor(() => expect(leaving()).toBe(true));
+  });
 });

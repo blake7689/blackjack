@@ -7,8 +7,11 @@ import { PlayerProvider } from "./providers/PlayerProvider";
 import { GameProvider } from "./providers/GameProvider";
 import { initialGameState } from "./utils/gameReducer";
 import { applyTheme, readLook } from "./utils/theme";
+import { watchRestoredPage } from "./utils/restoredPage";
 import "./tokens.css";
 import "./index.css";
+
+watchRestoredPage();
 
 // Paint the last saved look at once; GameProvider's useTheme takes over (same values) and the saved settings then replace them.
 applyTheme(readLook(initialGameState.settings), !!window.matchMedia?.("(prefers-color-scheme: light)").matches);

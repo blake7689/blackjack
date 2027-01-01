@@ -837,7 +837,6 @@ for (const [link, leave, arrives] of [
   ['the Settings button', (page) => btn(page, 'Settings').click(), (page) => expect(page).toHaveURL(/\/settings$/)],
   ['the menu\'s Settings', (page) => fromMenu(page, 'Settings'), (page) => expect(page).toHaveURL(/\/settings$/)],
   ['the menu\'s Home', (page) => fromMenu(page, 'Home'), (page) => expect(page).toHaveURL(/\/$/)],
-  ['the menu\'s Log out', (page) => fromMenu(page, 'Log out'), (page) => expect(page.getByRole('dialog', { name: 'Log out?' })).toBeVisible()],
   ['the rules sheet\'s Change rules', async (page) => {
     await fromMenu(page, 'Table rules');
     await page.getByRole('dialog').getByRole('link', { name: 'Change rules' }).click();
@@ -856,6 +855,24 @@ for (const [link, leave, arrives] of [
   await leave(page);
   await discardAsk(page).getByRole('button', { name: 'Discard and leave' }).click();
   await arrives(page);
+  expect([api.saves, api.strategyPuts]).toEqual([[], []]);
+});
+
+test('the menu\'s Log out asks only "Log out?", which says the changes will be lost, and discards nothing before the yes (#260)', async ({ page }) => {
+  const api = await analytics(page);
+  await flipOdds(page);
+  await btn(page, 'Edit Alpha').click();
+  await page.getByLabel('Name', { exact: true }).fill('Not kept');
+  await fromMenu(page, 'Log out');
+  const ask = page.getByRole('dialog', { name: 'Log out?' });
+  await expect(ask).toContainText('Unsaved changes will be lost.');
+  await expect(discardAsk(page)).toHaveCount(0);
+  await ask.getByRole('button', { name: 'Stay logged in' }).click();
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('Not kept');
+  await expect(showOdds(page)).toBeChecked();
+  await fromMenu(page, 'Log out');
+  await ask.getByRole('button', { name: 'Log out' }).click();
+  await expect(page).toHaveURL(/\/$/);
   expect([api.saves, api.strategyPuts]).toEqual([[], []]);
 });
 

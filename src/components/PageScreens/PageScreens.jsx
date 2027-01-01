@@ -59,25 +59,34 @@ export function ErrorScreen({ onRetry, onHome, crash = false }) {
   );
 }
 
-// A lazy page or sheet that could not be loaded while a reload would cost something (#256, utils/lazyReload.js). //
+// A lazy page or sheet that could not be loaded while a reload would cost something (#256), or after the one automatic reload (#260, utils/lazyReload.js).
+// The page offers Reload itself (an installed app window may have none), but not offline; the app's unload warnings still apply. //
 export function PageFailed() {
   return (
     <Page>
       <Wordmark className="wm" />
       <div role="alert"><h1>Couldn&apos;t load this page.</h1></div>
-      <Link className="btn primary" to="/game">Back to the table</Link>
+      <div className="btn-col">
+        <Link className="btn primary" to="/game">Back to the table</Link>
+        {navigator.onLine && <button type="button" className="btn" onClick={() => window.location.reload()}>Reload</button>}
+      </div>
     </Page>
   );
 }
 
 export function SheetFailed({ onClose }) {
+  return <NoticeDialog title="Couldn't load the table rules." onClose={onClose} />;
+}
+
+// One sentence and Close: also a settings save that failed after its page had gone (providers/GameProvider.jsx). //
+export function NoticeDialog({ title, onClose }) {
   const ref = useRef(null);
   const titleId = useId();
   useDialogFocus(ref, onClose);
   return createPortal(
     <div className="dlg-overlay">
       <div ref={ref} className="dlg" role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <h2 id={titleId}>Couldn&apos;t load the table rules.</h2>
+        <h2 id={titleId}>{title}</h2>
         <div className="dlg-act"><button type="button" className="btn plain" onClick={onClose}>Close</button></div>
       </div>
     </div>,

@@ -80,6 +80,7 @@ export function PlayerProvider({ children }) {
   }, []);
   const changingRef = useRef(false); // a password change is running (`changePassword`)
   const signingInRef = useRef(false); // a log-in or sign-up is running (`signInOnce`)
+  const deletingRef = useRef(new Set()); // per account deletion that is out, the account's identities (`deletePlayer`)
   // Payouts sent or queued and not answered yet. A closed tab loses them and any kept ones, a reload an unanswered top-up, so it warns.
   const unpaidRef = useRef(0);
   const topUpsRef = useRef(0); // top-ups unanswered: not reset by a sign-out, the server may still apply one (#256)
@@ -108,6 +109,24 @@ export function PlayerProvider({ children }) {
     : !!playerRef.current && !!owedRef.current.get(identityOf(playerRef.current))?.some(payoutOf)), []);
   const hasUnpaidTopUp = useCallback(() => ownTopUpsRef.current > 0, []); // for the Log out confirm: a sign-out drops a queued one
 
+  // A late yes (#260): the call was on its way at a sign-out. The kept copy is forgotten, under whatever name it is kept (a late rename moves it),
+  // except the signed-in player's: that re-send reads the balance after it. While a sign-in runs its player is not known yet, so it waits for the end.
+  const lateRef = useRef(new Set());
+  const paid = useCallback((requestId) => {
+    if (signingInRef.current) {
+      lateRef.current.add(requestId);
+      return;
+    }
+    const mine = playerRef.current && identityOf(playerRef.current);
+    for (const [who, jobs] of owedRef.current) {
+      if (who === mine) continue;
+      const left = jobs.filter((job) => job.requestId !== requestId);
+      if (left.length) owedRef.current.set(who, left);
+      else owedRef.current.delete(who);
+    }
+    countUnpaid(unpaidRef.current);
+  }, [countUnpaid]);
+
   const setCredits = useCallback((credits) => {
     playerRef.current = { ...playerRef.current, credits };
     setPlayer(playerRef.current);
@@ -127,23 +146,36 @@ export function PlayerProvider({ children }) {
     const waiting = (on) => { if (sessionRef.current === session) setReconnecting(on); };
     const payout = payoutOf(job);
     const newRound = job?.kind === "bet" ? job.newRound : undefined;
+    let counted = !!payout; // still part of `unpaidRef`
     if (job) {
       openRef.current.add(job);
       countUnpaid(unpaidRef.current + (payout ? 1 : 0));
     }
+    const stop = () => !playerRef.current || sessionRef.current !== session;
+    // A re-send the server said yes to is paid, even while the balance after it cannot be read (#260): no longer kept, counted or warned of.
+    const forget = () => {
+      openRef.current.delete(job);
+      countUnpaid(unpaidRef.current - (counted ? 1 : 0));
+      counted = false;
+    };
     // A replayed answer holds the balance of its own time (#256): a re-send reads today's after the call, and both are retried until they answer.
     // A refused read is not a refused call, so it counts as no answer; a 401 still ends it, and a server error still counts toward giving up (#260).
-    const once = job ? () => sendJob(job) : call;
+    const once = job ? async () => {
+      const res = await sendJob(job);
+      if (stop()) paid(job.requestId);
+      else if (resend) forget();
+      return res;
+    } : call;
     const send = resend
       ? () => once().then(() => getMe().catch((err) => {
         throw err.status === 401 || err.status === 408 || err.status === 429 || err.status >= 500 ? err : new Error("The balance was not read", { cause: err });
       }))
       : once;
-    const stop = () => !playerRef.current || sessionRef.current !== session;
     // The server would not answer for a re-sent call: its round is kept again, in order, and what is queued behind it goes ahead (#260).
     const keepAgain = () => {
       const who = identityOf(playerRef.current);
       const round = [...openRef.current].filter((other) => other.roundId === job.roundId);
+      if (!round.length) return; // paid, only its balance read is missing: nothing to keep
       round.forEach((other) => openRef.current.delete(other));
       owedRef.current.set(who, [...(owedRef.current.get(who) ?? []), ...round]);
       countUnpaid(unpaidRef.current);
@@ -211,9 +243,9 @@ export function PlayerProvider({ children }) {
         report(seq, "rejected");
       }
     }).finally(() => {
-      if (payout && sessionRef.current === session) countUnpaid(unpaidRef.current - 1); // a sign-out already reset the count
+      if (counted && sessionRef.current === session) countUnpaid(unpaidRef.current - 1); // a sign-out already reset the count
     });
-  }, [setCredits, dropBadge, countUnpaid]);
+  }, [setCredits, dropBadge, countUnpaid, paid]);
 
   // Sends what was kept for `who`, who must be the player signed in (#256).
   // The game is told only of a refused payout: the outcome is never "rejected" after a sign-out, so it reaches no other player.
@@ -239,16 +271,6 @@ export function PlayerProvider({ children }) {
     return job;
   }, []);
 
-  // A kept call the server has now accepted is forgotten, under whatever name it is kept (a late rename moves it).
-  const dropKept = useCallback((requestId) => {
-    for (const [who, jobs] of owedRef.current) {
-      const left = jobs.filter((job) => job.requestId !== requestId);
-      if (left.length) owedRef.current.set(who, left);
-      else owedRef.current.delete(who);
-    }
-    countUnpaid(unpaidRef.current);
-  }, [countUnpaid]);
-
   // A sign-out keeps every unanswered call of a decided round, one with a settle not answered or its results on show (#256), lost ones included (the
   // history counts them); the same player's next sign-in sends them before anything new. A round with no settle is dropped.
   const signIn = useCallback((p) => {
@@ -259,10 +281,9 @@ export function PlayerProvider({ children }) {
       if (event) {
         const job = settleJob(event);
         kept.push(job);
-        // With the token still there (Log out) it also goes now, not waited for: a yes forgets it, anything else leaves it kept. Not during a
-        // password change: the request would wait for the swap and then go with whatever token there is by then. A yes during a sign-in forgets
-        // nothing: its /me may predate the payout, so it re-sends and reads the balance again.
-        if (getToken() && !changingRef.current) sendJob(job).then(() => { if (!signingInRef.current) dropKept(job.requestId); }, () => {});
+        // With the token still there (Log out) it also goes now, not waited for: a yes forgets it (`paid`), anything else leaves it kept. Not during
+        // a password change: the request would wait for the swap and then go with whatever token there is by then.
+        if (getToken() && !changingRef.current) sendJob(job).then(() => paid(job.requestId), () => {});
       }
       // After what is already kept for them (a re-send given up, #260).
       if (kept.length) owedRef.current.set(identityOf(leaving), [...(owedRef.current.get(identityOf(leaving)) ?? []), ...kept]);
@@ -286,7 +307,7 @@ export function PlayerProvider({ children }) {
     if (p) sendOwed(identityOf(p));
     setPlayer(p);
     return p;
-  }, [countUnpaid, sendOwed, settleJob, dropKept]);
+  }, [countUnpaid, sendOwed, settleJob, paid]);
 
   // Restore a session after a page refresh; an expired token (401, which clears it) just leaves you signed out; any other failure keeps the token and
   // sets `restoreFailed`. Ignore a late answer if you logged out or in as someone else meanwhile (the session changed).
@@ -324,8 +345,11 @@ export function PlayerProvider({ children }) {
       return signIn(await request(payload));
     } finally {
       signingInRef.current = false;
+      // Yeses that came meanwhile: the player signed in has theirs in the queue again; after a failed sign-in all are forgotten.
+      lateRef.current.forEach(paid);
+      lateRef.current.clear();
     }
-  }, [signIn]);
+  }, [signIn, paid]);
   const login = useCallback((credentials) => signInOnce(loginPlayer, credentials), [signInOnce]);
   const lostSignUpsRef = useRef(new Set()); // never the password
   const addPlayer = useCallback((payload) => signInOnce((p) => signUp(p, lostSignUpsRef.current), payload), [signInOnce]);
@@ -342,6 +366,7 @@ export function PlayerProvider({ children }) {
     }
     // The server renamed the account that asked, so what is owed to it follows the new name (#256).
     const renamed = identityOf(updated);
+    deletingRef.current.forEach((names) => { if (names.has(who)) names.add(renamed); });
     const kept = owedRef.current.get(who);
     if (kept) {
       owedRef.current.delete(who);
@@ -374,14 +399,20 @@ export function PlayerProvider({ children }) {
   }, [signIn]);
   const deletePlayer = useCallback(async (currentPassword) => {
     const session = sessionRef.current;
-    const who = playerRef.current && identityOf(playerRef.current);
-    await deleteMe(currentPassword);
+    const names = new Set(playerRef.current && [identityOf(playerRef.current)]); // the account's, a rename answered meanwhile included
+    deletingRef.current.add(names);
+    try {
+      await deleteMe(currentPassword);
+    } finally {
+      deletingRef.current.delete(names);
+    }
     const same = sessionRef.current === session;
-    if (same) {
+    // Also when a 401 signed it out while this was out and it has signed in again since (#260).
+    if (same || (playerRef.current && names.has(identityOf(playerRef.current)))) {
       logoutPlayer();
       signIn(null);
     }
-    owedRef.current.delete(who); // a deleted account is owed nothing, also when a 401 signed it out while this was out (#256)
+    names.forEach((who) => owedRef.current.delete(who)); // a deleted account is owed nothing (#256)
     countUnpaid(unpaidRef.current);
     if (!same) return false;
   }, [signIn, countUnpaid]);

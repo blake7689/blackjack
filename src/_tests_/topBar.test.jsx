@@ -355,7 +355,9 @@ describe("the menu away from the table", () => {
     expect(screen.getByText("1 unsaved change")).toBeTruthy();
     open();
     fireEvent.click(item("Log out"));
-    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(screen.queryByRole("dialog", { name: "Discard your changes?" })).toBeNull(); // one question (#260)
+    expect(screen.getByRole("dialog", { name: "Log out?" }).textContent).toContain("Unsaved changes will be lost.");
+    expect(playerCtx.logout).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("dialog", { name: "Log out?" })).getByRole("button", { name: "Log out" }));
     expect(playerCtx.logout).toHaveBeenCalledTimes(1);
   });
