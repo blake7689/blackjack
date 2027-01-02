@@ -745,13 +745,13 @@ describe("the simulator", () => {
     await press("Run");
     workers.at(-1).run();
     await flush();
-    expect(workers.at(-1).job.params.betting).toEqual({ name: "Martingale", unit: 25, maxBet: 800, steps: "1,2,4,8,16,32", onWin: "first", onLoss: "next", atEnd: "first", count: null });
+    expect(workers.at(-1).job.params.betting).toEqual({ name: "Martingale", unit: 10, maxBet: 320, steps: "1,2,4,8,16,32", onWin: "first", onLoss: "next", atEnd: "first", count: null }); // a $1,000 bankroll (#260)
     expect(screen.getByText("This run beside basic strategy at a flat bet on the same shoes")).toBeTruthy();
     expect(screen.getByText(/bets by Martingale/)).toBeTruthy();
     expect(screen.getByText(/^Basic strategy · Martingale ·/)).toBeTruthy();
     const average = figs().find((row) => row[0] === "Average bet");
-    expect(average[2]).toBe("$25");
-    expect(Number(average[1].replace(/[$,]/g, ""))).toBeGreaterThan(25);
+    expect(average[2]).toBe("$10");
+    expect(Number(average[1].replace(/[$,]/g, ""))).toBeGreaterThan(10);
     expect(document.querySelector(".sim-res").textContent).toContain(HOUSE_EDGE_NOTE);
   });
 

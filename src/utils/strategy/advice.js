@@ -10,7 +10,7 @@ import { SurrenderOptions } from "../constants/ruleOptions";
 import { money, signed } from "../money";
 import { percent } from "../stats";
 import { bestMove, oddsRequest, percentOf, playOn, turnMoves } from "../odds/view";
-import { countBand, planBet, UNLOADED_PLAN } from "./betting";
+import { countBand, planBet, planInForce, sized, UNLOADED_PLAN } from "./betting";
 import { basicNote, blockedNote, closeNote, explain, INSURANCE_NOTE, LATE_NOTE, signedCount, winsMoreNote } from "./explain";
 import { blockedChoice, recommend, recommendOffer, steady, STRATEGIES, strategyOf, UNLOADED } from "./recommend";
 import { roundTip } from "./roundTips";
@@ -127,12 +127,13 @@ export function tipFor(state, { credits, busy, failed }) {
       if (session.decisions > 0) sofar.push(`${percent(session.decisions - session.misses, session.decisions)}% correct moves`);
     }
     const next = [];
-    // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp
-    const { betting: plan, betStep } = state;
+    // the suggested bet: the chosen betting plan's (#252), else the playing strategy's own ramp; a preset's sized to the balance (#260)
+    const { betStep, betUnit } = state;
+    const plan = planInForce(state.betting, strategy);
     if (coach && settings.suggestBets && phase === GamePhases.PRE_DEAL && plan !== UNLOADED_PLAN && (plan || strategy.betRamp)) {
       const count = tc();
       // chips already in the circles have left `credits` but can still be bet
-      const bet = affordable(plan ? planBet(plan, betStep, count) : suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
+      const bet = affordable(plan ? planBet(sized(plan, betUnit), betStep, count) : suggestedBet(strategy.betRamp, count), credits + state.betCircle, settings);
       if (bet !== null) next.push(bet ? `Suggested bet ${money(bet)}${settings.handSpots > 1 ? " per spot" : ""}` : "Suggested: sit out");
     }
     const lines = [line ?? sofar, next].filter((row) => row.length);

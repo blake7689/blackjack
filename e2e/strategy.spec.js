@@ -55,7 +55,7 @@ test('Strategy help is off until picked on /stats, which Settings links to; save
   await expectNoSeriousA11y(page, '/stats, Strategy settings saved');
   await btn(page, 'Table').click();
 
-  await expect(line(page)).toHaveText('Suggested bet $25'); // the deviations ramp, before the deal
+  await expect(line(page)).toHaveText('Suggested bet $10'); // the deviations ramp in units of the $1,000 balance (#260), before the deal
   expect(await height(page.locator('.tip-line'))).toBe(page.viewportSize().height <= 520 ? 24 : 28);
 });
 
@@ -692,7 +692,7 @@ test('at 320 px every chart cell is at least 27 px wide, nothing scrolls sideway
 
 test('Bet suggestions off on /stats: saved, still off after a reload, and Coach suggests no bet (#252)', async ({ page }) => {
   const api = await sit(page, 'coach', { strategyId: 'basic-dev' });
-  await expect(line(page)).toHaveText('Suggested bet $25');
+  await expect(line(page)).toHaveText('Suggested bet $10');
   await openStrategy(page);
   const toggle = page.getByRole('switch', { name: /^Bet suggestions/ });
   await expect(toggle).toBeChecked();

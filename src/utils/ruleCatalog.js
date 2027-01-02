@@ -169,15 +169,23 @@ export const strategyNote = ({ id, deviations, countRules }, matching = true, su
 // Shown while the player's own list (`what`: "strategies" | "betting strategies") is not there: `status` is usePlayerItems'.
 export const loadingWords = (status, what) => (status === "loading" ? `Loading your ${what}...` : `Couldn't load your ${what}. Trying again.`);
 
-// Betting strategies (#252). The presets' figures are those of strategy/betting.js PRESETS (change them together); amounts show in the chosen currency.
+// Betting strategies (#252). The presets' multiples of a unit are those of strategy/betting.js PRESETS (change them together); the unit comes from
+// the sized plan (#260), and amounts show in the chosen currency.
 export const HOUSE_EDGE_NOTE = "Win and loss systems, such as Martingale, don't change the house edge. They change how much you bet, not your chances. A win or a loss is the whole round's total; a push changes nothing.";
 const PRESET_NOTES = {
-  flat: () => `${money(25)} every round.`,
-  count: () => `${money(25)}, rising with the true count: ${money(50)} at +3, ${money(100)} at +4, ${money(200)} at +5 or more.`,
-  martingale: () => `${money(25)}, doubled after each loss up to ${money(800)}; a win goes back to ${money(25)}. After six losses in a row it starts again at ${money(25)} without winning them back. If your balance can't cover a bet, it is smaller.`,
-  paroli: () => `${money(25)}, doubled after each win: ${money(25)}, ${money(50)}, ${money(100)}. A loss, or a third win in a row, goes back to ${money(25)}.`,
-  1326: () => `${money(25)}, then ${money(75)}, ${money(50)} and ${money(150)} as you win. A loss, or a fourth win in a row, goes back to ${money(25)}.`,
+  flat: ({ unit }) => `${money(unit)} every round.`,
+  count: ({ unit }) => `${money(unit)}, rising with the true count: ${money(2 * unit)} at +3, ${money(4 * unit)} at +4, ${money(8 * unit)} at +5 or more.`,
+  martingale: ({ unit }) => `${money(unit)}, doubled after each loss up to ${money(32 * unit)}; a win goes back to ${money(unit)}. After six losses in a row it starts again at ${money(unit)} without winning them back. If your balance can't cover a bet, it is smaller.`,
+  paroli: ({ unit }) => `${money(unit)}, doubled after each win: ${money(unit)}, ${money(2 * unit)}, ${money(4 * unit)}. A loss, or a third win in a row, goes back to ${money(unit)}.`,
+  1326: ({ unit }) => `${money(unit)}, then ${money(3 * unit)}, ${money(2 * unit)} and ${money(6 * unit)} as you win. A loss, or a fourth win in a row, goes back to ${money(unit)}.`,
 };
+// What a preset's unit is a share of: the table's `balance` or the simulator's `bankroll`. Not said at the ladder's ends, where it would be false
+// (the least unit over 2% of it, or the most under 0.5%).
+function unitNote(unit, { balance, bankroll }) {
+  const of = bankroll ?? balance;
+  if ((unit === 1 && !(of >= 50)) || (unit === 25000 && of > 5e6)) return "";
+  return bankroll === undefined ? " One unit is about 1% of your balance and moves with it." : " One unit is about 1% of the bankroll.";
+}
 const MOVED_TO = { first: "the first step", next: "the next step", back: "one step back", stay: "the same step" };
 function planNote({ unit, maxBet, steps, onWin, onLoss, atEnd, count }) {
   const list = steps.split(",");
@@ -191,12 +199,14 @@ function planNote({ unit, maxBet, steps, onWin, onLoss, atEnd, count }) {
 }
 // What the chosen betting strategy bets. `plan` is matchOf's or a saved or preset plan, `strategy` the playing one; `help` (the Strategy help setting; left out by the
 // simulator, which needs none) adds that only Coach shows the suggestion. `suggest` off (Bet suggestions): the bets alone, and that it is off.
-export function bettingNote(plan, strategy, help, suggest = true) {
+// A preset comes sized (betting.js `sized`), with `funds`: { balance } or { bankroll }.
+export function bettingNote(plan, strategy, help, suggest = true, funds = {}) {
   const matching = plan.id === "strategy";
   const own = strategy.betRamp
     ? `${suggest ? "Suggests your" : "Your"} strategy's own bet for the true count.`
     : `Your strategy sets no bet${suggest ? ", so none is suggested" : ""}.`;
-  const words = matching ? own : PRESET_NOTES[plan.id]?.() ?? planNote(plan);
+  const preset = PRESET_NOTES[plan.id];
+  const words = matching ? own : preset ? `${preset(plan)}${unitNote(plan.unit, funds)}` : planNote(plan);
   if (!suggest) return `${words} Bet suggestions are off.`;
   return help && help !== "coach" && (!matching || strategy.betRamp) ? `${words} The suggested bet shows with Coach on.` : words;
 }

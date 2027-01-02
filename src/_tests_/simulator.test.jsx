@@ -148,7 +148,26 @@ describe("the form", () => {
     expect(field("Betting strategy").value).toBe("count"); // its ramp bets as Count spread does
     expect(screen.getByText("Bets follow the betting strategy.")).toBeTruthy();
     await click("Run");
-    expect(worker().sent[0].params).toMatchObject({ bet: 10, strategy: { betRamp: null, deviations: true }, betting: { name: "Count spread", unit: 25, maxBet: 200, count: "1,1,2,4,8" } });
+    expect(worker().sent[0].params).toMatchObject({ bet: 10, strategy: { betRamp: null, deviations: true }, betting: { name: "Count spread", unit: 10, maxBet: 80, count: "1,1,2,4,8" } }); // a $1,000 bankroll
+  });
+
+  // #260: a preset's unit is 1% of the typed bankroll, fixed for the run; the run holds plain amounts.
+  it.each([["1000", 10], ["2,500", 25], ["50000", 500], ["60", 1]])("sizes a preset from the typed bankroll of %s: a unit of $%i, in the note and the run", async (bankroll, unit) => {
+    await view();
+    set("Betting strategy", "martingale");
+    set("Bankroll", bankroll);
+    const note = document.getElementById("sim-betting-note").textContent;
+    expect(note).toMatch(new RegExp(`^\\$${unit}, doubled after each loss up to \\$${(unit * 32).toLocaleString("en-US")};`));
+    expect(note).toContain("One unit is about 1% of the bankroll.");
+    await click("Run");
+    expect(worker().sent[0].params.betting).toEqual({ name: "Martingale", unit, maxBet: unit * 32, steps: "1,2,4,8,16,32", onWin: "first", onLoss: "next", atEnd: "first", count: null });
+  });
+
+  it.each(["", "abc", "40"])("says nothing of units for a bankroll of '%s', the least unit being far from 1%%", async (bankroll) => {
+    await view();
+    set("Betting strategy", "flat");
+    set("Bankroll", bankroll);
+    expect(document.getElementById("sim-betting-note").textContent).toBe("$1 every round.");
   });
 
   it("says a player's own bet ramp sets the bets, and sends it", async () => {
@@ -850,6 +869,24 @@ describe("saved runs", () => {
     await click("Open Second run");
     expect(document.querySelectorAll(".run-open")).toHaveLength(1);
     expect(items()[1].querySelector(".run-open")).toBeTruthy();
+  });
+
+  // #260: runs saved when every preset bet in $25 keep those amounts, whatever their bankroll would give today.
+  it.each([
+    ["a Martingale", { betting: { name: "Martingale", unit: 25, maxBet: 800, steps: "1,2,4,8,16,32", onWin: "first", onLoss: "next", atEnd: "first", count: null } }, "bets by Martingale"],
+    ["the old deviations ramp", { strategy: { ...STRATEGIES["basic-dev"], betRamp: "25:1,1,2,4,8" } }, "bets by the ramp"],
+  ])("a run saved with %s, in 25s, opens, reads and runs again unchanged", async (_, patch, words) => {
+    const p = params({ bankroll: 50_000, ...patch });
+    server.runs = [stored({}, p)];
+    await view();
+    await click("Open First run");
+    expect(results().textContent).toContain(words);
+    await click("Run again");
+    expect(worker().sent[0].params).toEqual(p);
+    worker().run();
+    await flush();
+    const [fresh, opened] = document.querySelectorAll(".sim-res");
+    expect(fresh.querySelector(".figs").textContent).toBe(opened.querySelector(".figs").textContent);
   });
 
   it("survive stored data that is nonsense: nothing to read, nothing to run", async () => {

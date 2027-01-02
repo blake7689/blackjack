@@ -1,12 +1,12 @@
 // Thousands of random rounds through the real reducer, each held to judge.js, a second opinion that shares no code with the game (#238): what
-// every hand paid, when the dealer drew, the count, the step of the betting plan, the balance, the legal moves and Coach against the published charts.
+// every hand paid, when the dealer drew, the count, the step and unit of the betting plan, the balance, the legal moves and Coach against the published charts.
 // The suite plays 3,000 rounds from fixed seeds (about 3 s). `MOCK_ROUNDS=200000 npx vitest run mockRounds` plays more, `MOCK_SEED=<n>` starts at
 // another seed; a problem names its session's seed, which replays it.
 import { describe, it, expect } from "vitest";
 import { handActions, spotHands } from "../blackjackLogic";
 import { cardsRemaining } from "../cards";
-import { planBet } from "../strategy/betting";
-import { BETTING, chartMove, dealerFault, dealerMustDraw, hiLo, legalMoves, money, nextBet, nextStep, payout, trueCount } from "./judge";
+import { planBet, sized } from "../strategy/betting";
+import { BETTING, chartMove, dealerFault, dealerMustDraw, heldUnit, hiLo, legalMoves, money, nextBet, nextStep, payout, trueCount, unitOf } from "./judge";
 import { movesOf, plain, playSession } from "./mockTable";
 import { chartFor } from "./publishedCharts";
 
@@ -80,11 +80,16 @@ describe("the judge, on rounds worked out by hand", () => {
   it("counts, bets and steps", () => {
     expect(ranks("2 3 4 5 6 7 8 9 10 J Q K A").map(hiLo)).toEqual([1, 1, 1, 1, 1, 0, 0, 0, -1, -1, -1, -1, -1]);
     expect([trueCount(6, 156), trueCount(7, 104), trueCount(3, 20)]).toEqual([2, 4, 3]); // 6 over 3 decks, 7 over 2, never less than one deck
-    expect([-3, 1, 2, 3, 4, 5, 9].map((count) => nextBet(BETTING.count, 0, count))).toEqual([25, 25, 25, 50, 100, 200, 200]);
+    expect([-3, 1, 2, 3, 4, 5, 9].map((count) => nextBet(BETTING.count, 0, count))).toEqual([1, 1, 1, 2, 4, 8, 8]);
     const walk = (plan, nets) => nets.map(((step) => (net) => nextBet(plan, step = nextStep(plan, step, net), 0))(0));
-    expect(walk(BETTING.martingale, [-1, -1, 0, -1, 1, -1, -1, -1, -1, -1, -1])).toEqual([50, 100, 100, 200, 25, 50, 100, 200, 400, 800, 25]);
-    expect(walk(BETTING.paroli, [1, 1, 1, 1, -1])).toEqual([50, 100, 25, 50, 25]);
-    expect(walk(BETTING[1326], [1, 1, 0, 1, 1, 1, -1])).toEqual([75, 50, 50, 150, 25, 75, 25]);
+    expect(walk(BETTING.martingale, [-1, -1, 0, -1, 1, -1, -1, -1, -1, -1, -1])).toEqual([2, 4, 4, 8, 1, 2, 4, 8, 16, 32, 1]);
+    expect(walk(BETTING.paroli, [1, 1, 1, 1, -1])).toEqual([2, 4, 1, 2, 1]);
+    expect(walk(BETTING[1326], [1, 1, 0, 1, 1, 1, -1])).toEqual([3, 2, 2, 6, 1, 3, 1]);
+  });
+
+  it("sizes a unit at 1% of the balance down the ladder, and holds it between 0.5% and 2%", () => {
+    expect([0, 60, 199, 200, 1000, 2500, 10000, 50000, 1e7].map(unitOf)).toEqual([1, 1, 1, 2, 10, 25, 100, 500, 25000]);
+    expect([heldUnit(0, 1000), heldUnit(10, 2000), heldUnit(10, 2001), heldUnit(10, 500), heldUnit(10, 499), heldUnit(2, 450)]).toEqual([10, 10, 20, 10, 2, 2]);
   });
 
   it("knows the legal moves and reads the chart", () => {
@@ -115,8 +120,16 @@ function referee(seed, problems, seen) {
   let counted = new Set();
   let running = 0;
   let betStep = 0;
+  let unit = 0;
   return {
-    step({ before, after, fresh, action }) {
+    step({ before, after, bank, fresh, action }) {
+      // between runs and before a deal the unit follows the balance, the chips in the circles included
+      if ((after.phase === "none" || after.phase === "preDeal") && betStep === 0) {
+        const next = heldUnit(unit, bank + after.betCircle);
+        if (unit && next !== unit) seen.resized++;
+        unit = next;
+      }
+      if (after.betUnit !== unit) wrong(`the unit after ${action.type}`, { game: after.betUnit, judge: unit, balance: bank + after.betCircle, betStep });
       const wants = action.type === "START_GAME" || (action.type === "END_ROUND" && before.settings.includeCutCard && (before.cutCardFound || !before.shoe.some((c) => c.type === "cut")));
       const took = fresh && after.shoe.some((c) => fresh.has(c.id));
       if (action.type === "END_ROUND" && took !== wants) wrong("a new shoe without the cut card, or none with it", { wants });
@@ -135,11 +148,11 @@ function referee(seed, problems, seen) {
     },
     betting({ s, bank, bettingId, tip }) {
       const count = trueCount(running, cardsRemaining(s.shoe));
-      const bet = nextBet(BETTING[bettingId], betStep, count);
-      const game = planBet(s.betting, s.betStep, count);
-      if (game !== bet) wrong(`${bettingId}'s bet`, { game, judge: bet, betStep, count });
-      // Coach's line names it, wherever the balance covers it on every spot (the chips, 5, 25 and 100, make every bet of the plans)
-      const line = `Suggested bet $${bet}${s.settings.handSpots > 1 ? " per spot" : ""}`;
+      const bet = nextBet(BETTING[bettingId], betStep, count) * unit;
+      const game = planBet(sized(s.betting, s.betUnit), s.betStep, count);
+      if (game !== bet) wrong(`${bettingId}'s bet`, { game, judge: bet, betStep, unit, count });
+      // Coach's line names it, wherever the balance covers it on every spot (the chips, 1, 5, 25 and 100, make every bet of the plans)
+      const line = `Suggested bet $${bet.toLocaleString("en-US")}${s.settings.handSpots > 1 ? " per spot" : ""}`;
       if (bank + s.betCircle >= bet * s.settings.handSpots && !tip.lines.at(-1).includes(line)) wrong("the suggested bet", { line, lines: tip.lines });
     },
     decision({ s, bank, coach, preset }) {
@@ -185,13 +198,13 @@ describe("the game against the judge", () => {
   const target = Number(MOCK_ROUNDS ?? 3000);
   it(`${target} random rounds`, () => {
     const problems = [];
-    const seen = { rounds: 0, sessions: 0, decisions: 0, charted: 0, refills: 0 };
+    const seen = { rounds: 0, sessions: 0, decisions: 0, charted: 0, refills: 0, resized: 0 };
     for (let seed = Number(MOCK_SEED ?? 1); seen.rounds < target && problems.length < 20; seed++) {
       seen.sessions++;
       seen.rounds += playSession(seed, 25, referee(seed, problems, seen));
     }
     if (MOCK_ROUNDS) console.log(JSON.stringify(seen));
     expect(problems).toEqual([]);
-    expect(Math.min(seen.charted, seen.refills)).toBeGreaterThan(0); // the run reached what it is for
+    expect(Math.min(seen.charted, seen.refills, seen.resized)).toBeGreaterThan(0); // the run reached what it is for
   }, 3_600_000);
 });

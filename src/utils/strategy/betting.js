@@ -2,27 +2,40 @@
 // atEnd, count }: `unit` whole money, `maxBet` the most per spot, `steps` "1,3,2,6" units, onWin / onLoss "first" | "next" | "back" | "stay" (a push
 // always stays), `atEnd` what "next" does on the last step, `count` five multipliers "1,1,2,4,8" for true count <=1, 2, 3, 4, >=5, or null.
 // The setting `bettingId` is "strategy" (no plan: the playing strategy's own betRamp), a preset's id or a saved plan's GUID.
+// The presets (#260, `scales`) hold their sizes in units (`unit` 1), and `sized` gives them money: one unit is about 1% of the balance.
 
 // No plan: the playing strategy's own bet ramp, named for what that does.
 export const matchOf = ({ name, betRamp }) => ({ id: "strategy", name: betRamp ? `${name}'${/s$/i.test(name) ? "" : "s"} own bets` : "None" });
 
-const preset = (id, name, maxBet, steps, onWin, onLoss, atEnd, count = null) => ({ id, name, unit: 25, maxBet, steps, onWin, onLoss, atEnd, count });
+const preset = (id, name, maxBet, steps, onWin, onLoss, atEnd, count = null) => ({ id, name, unit: 1, maxBet, steps, onWin, onLoss, atEnd, count, scales: true });
 export const PRESETS = [
-  preset("flat", "Flat", 25, "1", "stay", "stay", "stay"),
-  preset("count", "Count spread", 200, "1", "stay", "stay", "stay", "1,1,2,4,8"),
-  preset("martingale", "Martingale", 800, "1,2,4,8,16,32", "first", "next", "first"),
-  preset("paroli", "Paroli", 100, "1,2,4", "next", "first", "first"),
-  preset("1326", "1-3-2-6", 150, "1,3,2,6", "next", "first", "first"),
+  preset("flat", "Flat", 1, "1", "stay", "stay", "stay"),
+  preset("count", "Count spread", 8, "1", "stay", "stay", "stay", "1,1,2,4,8"),
+  preset("martingale", "Martingale", 32, "1,2,4,8,16,32", "first", "next", "first"),
+  preset("paroli", "Paroli", 4, "1,2,4", "next", "first", "first"),
+  preset("1326", "1-3-2-6", 6, "1,3,2,6", "next", "first", "first"),
 ];
 
+// A preset in money for this unit (0 = not worked out yet = 1); a saved plan, or no plan, is returned untouched.
+export const sized = (plan, unit) => (plan?.scales ? { ...plan, unit: unit || 1, maxBet: plan.maxBet * (unit || 1), scales: false } : plan);
+
+const UNITS = [1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000, 10000, 20000, 25000];
+// 1% of the balance, rounded down the ladder.
+export const unitFor = (balance) => UNITS.findLast((unit) => unit * 100 <= balance) ?? 1;
+// The held unit stays while it is 0.5% to 2% of the balance, so it does not move with every round.
+export const nextUnit = (held, balance) => (held && held * 200 >= balance && held * 50 <= balance ? held : unitFor(balance));
+
 // Stands in for a saved plan whose list has not arrived (#238), as UNLOADED does for a strategy: it suggests no bet, and its step never moves.
-export const UNLOADED_PLAN = preset("unloaded", "", 25, "1", "stay", "stay", "stay");
+export const UNLOADED_PLAN = preset("unloaded", "", 1, "1", "stay", "stay", "stay");
 
 // The plan an id stands for in a store of them ({ all, status }, usePlayerItems): null, no plan, for "strategy" and for one that is not there.
 export const planFor = ({ all, status }, id) => all.find((p) => p.id === id) ?? (status === "loaded" || id === "strategy" ? null : UNLOADED_PLAN);
 
 // The built-in deviations' own ramp bets exactly as this preset does, so it has no entry of its own: the preset is shown as the choice.
 const SAME_AS = { "basic-dev": "count" };
+
+// The plan the suggested bet goes by: the chosen one, else the preset that stands for this strategy's ramp, else none (its own betRamp).
+export const planInForce = (plan, strategy) => plan ?? PRESETS.find((p) => p.id === SAME_AS[strategy.id]) ?? null;
 
 // The betting choices with this strategy, and the one that `value` (the bettingId setting) stands for. An id with no plan is "strategy".
 export function bettingChoices(strategy, plans, value) {
@@ -79,7 +92,7 @@ export function smallestBet({ unit, maxBet, steps, count }) {
 }
 
 // Whether two plans (or null) bet the same way: a rename, or a list loaded again, is no change.
-const betsAs = (p) => p && JSON.stringify([p.unit, p.maxBet, p.steps, p.onWin, p.onLoss, p.atEnd, p.count ?? null]);
+const betsAs = (p) => p && JSON.stringify([!!p.scales, p.unit, p.maxBet, p.steps, p.onWin, p.onLoss, p.atEnd, p.count ?? null]); // a preset's figures are units, a saved plan's money
 export const samePlan = (a, b) => betsAs(a) === betsAs(b);
 
 // ---- the editor's working copy: a plan's fields as its inputs hold them ----
