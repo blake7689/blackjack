@@ -64,12 +64,15 @@ export const listRules = (countRules) => (countRules ?? STANDARD_RULES).split(",
 // -1", and is still a double index (`doubles`). From https://www.blackjacktrainer.fyi/charts/deviations (6-deck H17; its stands-on-17 column
 // equals DEVIATIONS on these hands); 10 and 15 vs A also https://blackjackstrategy.io/strategy/deviations and
 // https://payoutcompass.com/games/blackjack/illustrious-18/.
+// 11 vs A and 12 vs 6 also https://black-jack-training.com/learn/illustrious-18-fab-4 (6-deck H17; #260 L15).
 const H17 = {
   h10vA: { index: 3 },
   h15vA: { index: -1, noneBelow: true },
   h12v6: { index: -3 },
   h11vA: { index: -1, action: "hit", below: true, doubles: true },
 };
+
+export const differsAtH17 = (cell) => Object.hasOwn(H17, cell);
 
 // An unmoved standard rule takes the H17 figure and keeps the text it is stored as (`stored`); a moved one keeps the player's count.
 function atH17(rule) {
@@ -92,7 +95,12 @@ const hitting = new WeakMap(); // what `written` gave -> the same for a dealer w
 export function rulesFor(countRules, settings) {
   const found = written(countRules);
   if (!settings?.dealerHitsSoft17) return found;
-  if (!hitting.has(found)) hitting.set(found, { own: found.own, standard: found.standard.map(atH17) });
+  if (!hitting.has(found)) {
+    // #260 L12: 11 v A's H17 figure is another shape ("hit under"), so a player's own "hit under" rule there is their version of it: the
+    // standard one steps aside here only, and stays in the text for a stand-on-17 table
+    const theirs = found.own.some((r) => r.cell === "h11vA" && r.below && r.action === "hit");
+    hitting.set(found, { own: found.own, standard: found.standard.map(atH17).filter((r) => !(theirs && r.doubles)) });
+  }
   return hitting.get(found);
 }
 

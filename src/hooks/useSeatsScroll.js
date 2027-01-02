@@ -10,23 +10,23 @@ function leftIn(row, el) {
 
 // Whether the seats scroll one hand at a time (DESIGN section 4), and keeping the hand in play centred while they do.
 // Up to four hands share one centred row; five or more scroll, and so does a row that does not fit (four on a small landscape phone):
-// anything of a seat reaching past the row's edge. The decision is made once per hand count and stage width (a re-render never resets it),
+// anything of a seat reaching past the row's edge. The decision is made once per hand count and stage size (a re-render never resets it),
 // and only ever turns scrolling on within that pair. Returns [`scroll`, `sync`]: `sync` decides and puts the class on the row at once, so
 // CardWidthSync can call it before the seats measure (#193); this hook's own effect checks again after them (for a size a seat's effect set).
 // `layoutKey` (#140, GameBoard): a string that changes whenever a box measured here changes size (cards, bets, tags, phase...); the overflow check runs
-// only when it, the stage width, the hand count or `scroll` changes, never on a plain re-render.
+// only when it, the stage size, the hand count or `scroll` changes, never on a plain re-render.
 // `betting` (#59): the row holds the empty betting seats, decided apart from a round with as many hands (or it could stay scrolling after one). //
 export function useSeatsScroll(seatsRef, stageRef, count, active, layoutKey, betting = false) {
-  const [width, setWidth] = useState(0);
+  const [size, setSize] = useState(""); // height too: it changes the card width (#260 L30)
   const [scroll, setScroll] = useState(false);
-  const decided = useRef(""); // the count@width the row was decided for
+  const decided = useRef(""); // the count@size the row was decided for
   const measured = useRef(""); // ... with the layoutKey it was last measured at
-  const pair = `${count}@${width}${betting ? " betting" : ""}`;
+  const pair = `${count}@${size}${betting ? " betting" : ""}`;
   const stamp = `${pair},${layoutKey}`;
 
   useEffect(() => {
     const stage = stageRef.current;
-    const update = () => setWidth(Math.round(stage.clientWidth));
+    const update = () => setSize(`${Math.round(stage.clientWidth)}x${Math.round(stage.clientHeight)}`);
     update();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(update);
     observer?.observe(stage);
@@ -61,7 +61,7 @@ export function useSeatsScroll(seatsRef, stageRef, count, active, layoutKey, bet
     decide();
     // `decide` reads nothing that is not listed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [seatsRef, count, width, scroll, layoutKey]);
+  }, [seatsRef, count, size, scroll, layoutKey]);
 
   // A mouse wheel only turns one way and the row has no scrollbar, so over a scrolling row it moves one hand (#252): a smaller step would snap back.
   // A sideways or shift wheel already scrolls it, and a ctrl wheel is a zoom.

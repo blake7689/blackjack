@@ -877,16 +877,42 @@ test.describe('the first BLACKJACK of four hands at 900x700 (#256 C8)', () => {
   });
 });
 
+// #260 L30: a resize in height alone measures again whether the results go under the cards. At these two heights the stage keeps its width (checked),
+// so nothing else would: the words are swapped in the page (the row only measures on a render or a stage resize), then only the height changes.
+test.describe('three hands, the window resized in height alone at the results (#260 L30)', () => {
+  test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
+  test.use(phone([700, 400]));
+  test('puts the results under the cards, and takes them back', async ({ page }) => {
+    await dealThree(page, 8956, [NO, NO, NO]);
+    await standAll(page);
+    const row = page.locator('.seats');
+    const tag = page.locator('.seat').first().locator('.amt > .tag');
+    const width = () => page.locator('.stage-in').evaluate((el) => el.clientWidth);
+    const was = { width: await width(), words: await tag.textContent() };
+    await expect(row).not.toHaveClass(/\bunder\b/);
+    await tag.evaluate((el) => { el.className = 'tag surrender'; el.textContent = 'A RESULT FAR TOO LONG TO SIT LEFT OF ITS CIRCLE'; }); // a long word spills left
+    await page.setViewportSize({ width: 700, height: 460 });
+    await expect(row).toHaveClass(/\bunder\b/);
+    expect(await width()).toBe(was.width);
+    expect(await offFelt(page)).toEqual([]);
+    await tag.evaluate((el, words) => { el.textContent = words; }, was.words);
+    await page.setViewportSize({ width: 700, height: 400 });
+    await expect(row).not.toHaveClass(/\bunder\b/);
+    expect(await width()).toBe(was.width);
+  });
+});
+
 test.describe('EVEN MONEY at 568x320 (#256 C8)', () => {
   test.skip(({ isMobile }) => isMobile, 'the chromium project sets the sizes');
   test.use(phone([568, 320]));
 
-  // Only the results here: this deal's full audit still finds the first hand's "Blackjack!" total pill on spot 2's bet circle, as on main.
-  test('the real result is whole inside the felt', async ({ page }) => {
+  // #260 L28: the full audit too, which used to find the first hand's "Blackjack!" total pill on spot 2's bet circle.
+  test('the real result is whole inside the felt, and the whole screen passes', async ({ page }) => {
     await dealThree(page, 397, [/^Even money/, NO, NO]);
     await standAll(page);
     await expect(page.locator('.seat').first().locator('.amt > .tag')).toHaveText('EVEN MONEY');
     expect(await offFelt(page)).toEqual([]);
+    await audit(page, '568x320', 'a natural on the first hand of three, results');
   });
 
   test('and the whole screen passes with those words on a first hand, without a waiver', async ({ page }) => {

@@ -11,7 +11,7 @@ export default defineConfig({
   testDir: 'e2e',
   fullyParallel: true, // shards split by test, not by file, so the legs take about the same time (#256)
   timeout: 60_000, // the cold-start test holds sign-in and /player/me for 15 s + 11 s, ~28 s in all
-  globalTimeout: ci ? 14 * 60_000 : undefined, // per matrix leg: chromium runs as 6 shards, phone as 2, webkit as 4; ends before the step/job limits so Playwright fails with a report
+  globalTimeout: ci ? 14 * 60_000 : undefined, // per matrix leg: chromium runs as 6 shards, phone as 2, webkit as 5; ends before the step/job limits so Playwright fails with a report
   retries: ci ? 1 : 0,
   reporter: ci ? [['list'], ['html', { open: 'never' }], ['./e2e/flakyReporter.js']] : 'list',
   use: {

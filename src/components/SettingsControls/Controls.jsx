@@ -20,6 +20,13 @@ export const HintText = ({ id, text }) => text && <span className="sr-only" id={
 const TIP_MS = 2600;
 const HOVER_MS = 250;
 
+// The "i" to show for a focused control, when its focus is one that shows a hint.
+const focusHint = (layer, target) => {
+  const id = target.getAttribute("aria-describedby")?.split(" ")[0];
+  const el = id && layer.querySelector(`.hint-i[data-for="${id}"]`);
+  return el && target.matches(":focus-visible") ? el : null;
+};
+
 // Wraps the page and shows the hint bubble: a tap or click on an "i" shows it for 2.6 s (or until the next tap; it never toggles the control),
 // 250 ms of hover on the "i" with a pointer does too, and so does keyboard focus on a control it describes. One bubble at a time, fixed to the
 // viewport, so any scroll hides it. //
@@ -27,11 +34,13 @@ export function HintLayer({ className, children }) {
   const [tip, setTip] = useState(null);
   const timer = useRef(0);
   const shownFor = useRef(null);
+  const placed = useRef(null); // where the "i" was when the bubble was placed again after Tab's scroll (#260 L32)
 
-  const hide = useCallback(() => { clearTimeout(timer.current); shownFor.current = null; setTip(null); }, []);
+  const hide = useCallback(() => { clearTimeout(timer.current); shownFor.current = null; placed.current = null; setTip(null); }, []);
   const show = (el) => {
     clearTimeout(timer.current);
     shownFor.current = el;
+    placed.current = null;
     const r = el.getBoundingClientRect();
     const half = Math.min(320, window.innerWidth - 16) / 2; // the bubble is at most 320 px wide: keep it on screen
     const below = r.top < 64; // no room above for two lines: show it under the "i"
@@ -40,8 +49,14 @@ export function HintLayer({ className, children }) {
 
   useEffect(() => {
     if (!tip) return undefined;
-    document.addEventListener("scroll", hide, { capture: true, passive: true });
-    return () => document.removeEventListener("scroll", hide, { capture: true });
+    // a scroll's event comes after it: the one from Tab's own scroll finds the "i" where the bubble already is
+    const onScroll = () => {
+      const was = placed.current;
+      const now = was && shownFor.current.getBoundingClientRect();
+      if (!was || now.left !== was.left || now.top !== was.top) hide();
+    };
+    document.addEventListener("scroll", onScroll, { capture: true, passive: true });
+    return () => document.removeEventListener("scroll", onScroll, { capture: true });
   }, [tip, hide]);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -62,14 +77,22 @@ export function HintLayer({ className, children }) {
   };
   const onPointerOut = (e) => { if (e.pointerType !== "touch" && e.target.closest(".hint-i")) hide(); };
   const onFocus = (e) => {
-    const id = e.target.getAttribute("aria-describedby")?.split(" ")[0];
-    const el = id && e.currentTarget.querySelector(`.hint-i[data-for="${id}"]`);
-    if (el && e.target.matches(":focus-visible")) show(el); else hide();
+    const el = focusHint(e.currentTarget, e.target);
+    if (el) show(el); else hide();
   };
 
   // Safari ignores scroll-padding when Tab moves the focus, so it could stay behind the head or the save bar; scrollIntoView obeys it (#256 C11). On the
   // key only, so a tap or a click never moves the page. Not for what is fixed or stuck: it shows already, and asking would move the page under it. Nor on Ctrl+Tab (another browser tab).
-  const onKeyUp = (e) => { if (e.key === "Tab" && !e.ctrlKey && !e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) e.target.scrollIntoView({ block: "nearest" }); };
+  const onKeyUp = (e) => {
+    if (e.key !== "Tab" || e.ctrlKey || e.target.closest(".s-head, .dirty, .ed-tools, .dlg")) return;
+    e.target.scrollIntoView({ block: "nearest" });
+    // that scroll would close the bubble, and the browser's own, which comes while the key is still down, already has: open it (again) where the
+    // "i" is now (#260 L32)
+    const el = shownFor.current ?? focusHint(e.currentTarget, e.target);
+    if (!el) return;
+    show(el);
+    placed.current = el.getBoundingClientRect();
+  };
 
   return (
     <div className={className} onClickCapture={onClickCapture} onPointerOver={onPointerOver} onPointerOut={onPointerOut} onFocus={onFocus} onBlur={hide} onKeyUp={onKeyUp}>

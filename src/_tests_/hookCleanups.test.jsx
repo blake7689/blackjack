@@ -272,6 +272,38 @@ describe("#140 useSeatsScroll decisions", () => {
     expect(left).toBe(120);
   });
 
+  it("a resize in height alone measures again: the row scrolls once it no longer fits (#260 L30)", () => {
+    let height = 300;
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+    const { container } = render(<Harness count={3} />);
+    expect(on(container)).toBe(false);
+    spill.on = true; // bigger cards: the height sets their width
+    height = 500;
+    act(() => observe());
+    expect(on(container)).toBe(true);
+  });
+
+  it("a resize in height alone decides again whether the results go under the cards (#260 L30)", () => {
+    let height = 300;
+    let off = false; // the first hand's tag starts left of the row
+    vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(() => height);
+    vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function left() { return off && this.classList.contains("tag") ? -3 : 0; });
+    const Results = () => {
+      const seatsRef = useRef(null);
+      const stageRef = useRef(null);
+      useSeatsScroll(seatsRef, stageRef, 2, 0, "k");
+      return <div ref={stageRef}><div ref={seatsRef} data-row>{[0, 1].map((i) => <div key={i} className="seat"><div className="amt"><span className="tag">WIN</span></div></div>)}</div></div>;
+    };
+    const { container } = render(<Results />);
+    const under = () => container.querySelector("[data-row]").classList.contains("under");
+    const resize = (to, leaves) => { height = to; off = leaves; act(() => observe()); };
+    expect(under()).toBe(false);
+    resize(500, true);
+    expect(under()).toBe(true);
+    resize(300, false);
+    expect(under()).toBe(false);
+  });
+
   it("a one-hand row is never measured", () => {
     spill.on = true;
     const { container } = render(<Harness count={1} />);

@@ -598,3 +598,28 @@ for (const name of ['Save changes', 'Discard']) {
     expect(await clearOfHead(section(page, 'Gameplay'))).toBe(true);
   });
 }
+
+// #260 L32: Safari scrolls to what Tab reached only on the key's release (C11), and that scroll used to close the hint bubble the focus had just opened.
+test('Tab to a control below the fold keeps its hint bubble on show, until the page is scrolled (#260 L32)', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 480 });
+  await stubApi(page);
+  await openSettings(page, 'Gameplay');
+  const target = page.getByRole('switch', { name: /^Show the count/ });
+  const mark = page.locator('.hint-i[data-for="hd-showCardCount"]');
+  const bubble = page.locator('.hint-tip');
+  const scroller = page.locator('.settings-screen');
+  await target.focus();
+  await page.keyboard.press('Shift+Tab'); // the stop before it
+  await scroller.evaluate((el) => { el.scrollTop = 0; });
+  await expect(bubble).toHaveCount(0);
+  expect((await mark.boundingBox()).y, 'below the fold').toBeGreaterThan(480);
+  await page.keyboard.press('Tab', { delay: 100 }); // a real key is held long enough for the browser's own scroll to come first
+  await expect(target).toBeFocused();
+  await expect(mark).toBeInViewport();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); // the scroll's event has come
+  await expect(bubble).toHaveText(await mark.getAttribute('data-hint'));
+  const [i, tip] = [await mark.boundingBox(), await bubble.boundingBox()];
+  expect(Math.min(Math.abs(tip.y + tip.height - i.y), Math.abs(tip.y - (i.y + i.height))), 'the bubble sits by its "i"').toBeLessThan(10);
+  await scroller.evaluate((el) => { el.scrollTop -= 40; });
+  await expect(bubble).toHaveCount(0);
+});
