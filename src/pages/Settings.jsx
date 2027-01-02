@@ -212,6 +212,7 @@ export default function Settings() {
     // The player has left the page (#260): what was sent and failed is told in a dialog, not a field that was never sent.
     const untold = [failed && PROFILE_UNSAVED, settingsFailure].filter(Boolean).join(" ");
     if (!mounted.current && untold) tellFailure(untold); // an empty one would clear another save's dialog
+    await null; // with nothing sent, the old line is not off the page yet: the same words again would not be heard (#260)
     setNotice(problems.length ? { text: problems.join(" "), error: true } : { text: "Saved" });
     setSaving(false);
   };
@@ -222,6 +223,7 @@ export default function Settings() {
   };
 
   const savePassword = async () => {
+    setNotice(null); // "Password changed" twice running is heard twice (#260)
     try {
       if (await changePassword(passwords.current, passwords.next) === false) return; // ignored: one is already running
       setPasswords({ current: "", next: "" });
@@ -268,9 +270,7 @@ export default function Settings() {
 
   return (
     <HintLayer className="settings-screen">
-      <PageHead title="Settings" onBack={back} felt={draft.feltTheme} onFelt={(feltTheme) => edit({ feltTheme })}>
-        {notice && <div role="status" className={`s-note${notice.error ? " error" : ""}`}>{notice.text}</div>}
-      </PageHead>
+      <PageHead title="Settings" onBack={back} felt={draft.feltTheme} onFelt={(feltTheme) => edit({ feltTheme })} notice={notice} />
       <div className="s-body">
         {section("rules", <RulesSection settings={draft} onApply={edit} />)}
 

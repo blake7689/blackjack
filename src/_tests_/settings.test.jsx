@@ -21,9 +21,12 @@ const bar = () => screen.queryByRole("region", { name: "Unsaved changes" });
 const saveButton = () => screen.getByRole("button", { name: "Save changes" });
 const discardButton = () => screen.getByRole("button", { name: "Discard" });
 const countText = () => within(bar()).getByText(/unsaved change/).textContent;
-// The page's one status line sits in its header (a slider's <output> is a status too).
-const note = () => within(screen.getByRole("heading", { level: 1 }).closest("header")).getByRole("status");
-const noNote = () => expect(within(screen.getByRole("heading", { level: 1 }).closest("header")).queryByRole("status")).toBeNull();
+// The page's one status line sits in its header (a slider's <output> is a status too). It is always there, its message only while there is one.
+const status = () => within(screen.getByRole("heading", { level: 1 }).closest("header")).getByRole("status");
+const note = () => status().firstElementChild;
+const noNote = () => expect([status().childElementCount, status().textContent]).toEqual([0, ""]);
+// The save bar's spoken line, always on the page, outside the bar (#260).
+const heard = () => document.querySelector(".settings-screen > [aria-live]");
 const radio = (group, name) => within(screen.getByRole("radiogroup", { name: group })).getByRole("radio", { name: new RegExp(`^${name}`) });
 const field = (label) => screen.getByLabelText(label);
 const type = (label, value) => fireEvent.change(field(label), { target: { value } });
@@ -482,7 +485,7 @@ describe("Settings: the Save and Discard bar", () => {
     fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
     expect(countText()).toBe("1 unsaved change");
     expect(within(bar()).getAllByRole("button").map((b) => b.textContent)).toEqual(["Discard", "Save changes"]);
-    expect(within(bar()).getByText(/unsaved change/).getAttribute("aria-live")).toBe("polite");
+    expect([heard().getAttribute("aria-live"), heard().textContent, bar().querySelector("[aria-live]")]).toEqual(["polite", "Unsaved changes: 1", null]);
     fireEvent.click(screen.getByRole("switch", { name: /^Show hand totals/ }));
     expect(countText()).toBe("2 unsaved changes");
   });
@@ -596,6 +599,52 @@ describe("Settings: the Save and Discard bar", () => {
   });
 });
 
+// A live region put on the page with its text already in it is not announced: both are there first, and only their text changes (#260).
+describe("Settings: the spoken lines are on the page before their words", () => {
+  const same = (live, head) => expect([heard() === live, status() === head]).toEqual([true, true]);
+
+  it("first change, second change, Discard, a failed save and Saved", async () => {
+    const changeSettings = vi.fn().mockRejectedValueOnce(new Error("no")).mockResolvedValue();
+    open({}, { actions: { changeSettings } });
+    const [live, head] = [heard(), status()];
+    expect([live.textContent, head.textContent]).toEqual(["", ""]);
+    show("Gameplay");
+    const count = () => fireEvent.click(screen.getByRole("switch", { name: /^Show the count/ }));
+    count();
+    expect(live.textContent).toBe("Unsaved changes: 1");
+    fireEvent.click(screen.getByRole("switch", { name: /^Show hand totals/ }));
+    expect(live.textContent).toBe("Unsaved changes: 2");
+    same(live, head);
+    fireEvent.click(discardButton());
+    expect(live.textContent).toBe("");
+    same(live, head);
+    for (const words of ["Couldn't save your settings to your account. They apply here until you reload.", "Saved"]) {
+      count();
+      expect(head.textContent).toBe("");
+      fireEvent.click(saveButton());
+      await flush();
+      expect([head.textContent, live.textContent]).toEqual([words, ""]);
+      same(live, head);
+    }
+  });
+
+  it("the same message a second time is a new line, not the old one left in place", async () => {
+    let answer;
+    const changePassword = vi.fn(() => new Promise((resolve) => { answer = resolve; }));
+    open({}, { player: { changePassword } });
+    show("Account");
+    const head = status();
+    for (let i = 0; i < 2; i++) {
+      type("Current password", "old-pass");
+      type("New password", "new-pass1");
+      fireEvent.click(screen.getByRole("button", { name: "Change password" }));
+      noNote();
+      await act(async () => { answer(true); });
+      expect(head.textContent).toBe("Password changed");
+    }
+  });
+});
+
 describe("Settings: profile fields are part of the draft too", () => {
   it("saves a valid profile change, whole, and shows 'Saved'", async () => {
     const updatePlayer = vi.fn().mockResolvedValue(true);
@@ -625,7 +674,7 @@ describe("Settings: profile fields are part of the draft too", () => {
     expect(countText()).toBe("1 unsaved change");
     fireEvent.click(saveButton());
     expect(updatePlayer).not.toHaveBeenCalled();
-    expect(screen.queryByRole("status")).toBeNull();
+    noNote();
   });
 
   it("the settings do not wait for the profile's answer (#238); 'Saved' does", async () => {

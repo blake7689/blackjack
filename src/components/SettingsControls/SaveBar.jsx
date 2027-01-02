@@ -16,11 +16,17 @@ export default function SaveBar({ count, note, canSave, saving, onSave, onDiscar
     hadBar.current = shown;
   });
 
-  return shown && (
-    <div className="dirty" role="region" aria-label="Unsaved changes">
-      <span className="dirty-txt" aria-live="polite">{count ? `${count} unsaved change${count === 1 ? "" : "s"}` : note}</span>
-      <button type="button" className="btn plain" onClick={onDiscard}>Discard</button>
-      <button type="button" className="btn primary" aria-disabled={!canSave || saving} onClick={onSave}>Save changes</button>
-    </div>
+  return (
+    <>
+      {/* on the page before its words, or a screen reader does not hear them (#260); the count is put another way, so the bar's stays the only such text */}
+      <span className="sr-only" aria-live="polite">{count ? `Unsaved changes: ${count}` : note}</span>
+      {shown && (
+        <div className="dirty" role="region" aria-label="Unsaved changes">
+          <span className="dirty-txt">{count ? `${count} unsaved change${count === 1 ? "" : "s"}` : note}</span>
+          <button type="button" className="btn plain" onClick={onDiscard}>Discard</button>
+          <button type="button" className="btn primary" aria-disabled={!canSave || saving} onClick={onSave}>Save changes</button>
+        </div>
+      )}
+    </>
   );
 }

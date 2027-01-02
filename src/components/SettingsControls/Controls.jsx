@@ -103,8 +103,8 @@ export function HintLayer({ className, children }) {
 }
 
 // The sticky head of Settings and Analytics: the table's menu (`felt` / `onFelt`: TableMenu), back to the table, the page's name, then whatever
-// the page adds. //
-export function PageHead({ title, onBack, felt, onFelt, children }) {
+// the page adds, and the page's message (`notice`: { text, error }). //
+export function PageHead({ title, onBack, felt, onFelt, notice, children }) {
   // --note-h: the message under the head makes it taller by as many lines as it wraps to; the scroll padding and the chart's column headings follow (#256 C11).
   // shortcut: measured at each render, not on a resize; a ResizeObserver if a rotated phone shows it
   const measure = (head) => head?.parentElement.style.setProperty("--note-h", `${head.querySelector(".s-note")?.offsetHeight ?? 0}px`);
@@ -114,6 +114,8 @@ export function PageHead({ title, onBack, felt, onFelt, children }) {
       <button type="button" className="back" onClick={onBack}><svg aria-hidden="true" focusable="false"><use href="#i-back" /></svg><span>Table</span></button>
       <h1 className="s-title">{title}</h1>
       {children}
+      {/* on the page before its words, or a screen reader does not hear them (#260) */}
+      <div role="status" className="s-status">{notice && <div className={`s-note${notice.error ? " error" : ""}`}>{notice.text}</div>}</div>
     </header>
   );
 }

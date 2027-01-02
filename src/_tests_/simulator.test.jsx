@@ -1,7 +1,7 @@
 // The Simulator section of /stats (#3, criteria 19 to 21): the real page, hooks, playerEngine and api.js. Only fetch and Worker are fake; the fake
 // worker answers with the real `simulate`, so a run's figures are real.
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { screen, fireEvent, act, renderHook } from "@testing-library/react";
+import { screen, fireEvent, act, renderHook, within } from "@testing-library/react";
 import { renderUI } from "./testUtils";
 import { scrolls } from "./setup";
 import Stats from "../pages/Stats/Stats";
@@ -412,7 +412,7 @@ describe("results", () => {
     expect(results().querySelector(".figs thead")).toBeNull();
     expect(results().querySelector(".misses")).toBeNull();
     expect(screen.getByRole("slider", { name: "Bankroll: net by round" }).getAttribute("aria-valuemax")).toBe(String(summary.series.length));
-    expect(screen.getByRole("status").textContent).toBe("Simulation finished");
+    expect(within(document.getElementById("sec-simulator")).getByRole("status").textContent).toBe("Simulation finished");
   });
 
   it("compare a custom strategy with basic on the same shoes and list where they differ", async () => {
