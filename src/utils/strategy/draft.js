@@ -1,7 +1,7 @@
 // The strategy editor's working copy (#3): a record's fields, with the bet ramp split into what its inputs hold.
 import { canDouble, earlyOffer } from "../blackjackLogic";
 import { SurrenderOptions } from "../constants/ruleOptions";
-import { appliesTo, chartBeats, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, surrendersFirst } from "./deviations";
+import { appliesTo, chartBeats, DEVIATIONS, differsAtH17, listRules, MAX_CELL_RULES, MAX_RULES, MAX_TEXT, parseRule, readRules, rulesFor, ruleText, sameMove, surrendersFirst } from "./deviations";
 import { signedCount } from "./explain";
 import { card } from "./recommend";
 
@@ -50,40 +50,130 @@ export function changeRules(countRules, old, next) {
   return list.join(",");
 }
 
+// A rule from rulesFor as the list holds it: not what it shows where the dealer hits soft 17, or with a table's letter.
+export const storedAs = (rule) => rule.stored ?? ruleText(rule);
+
+// A cell's rules as this table shows them.
+function shownAt(countRules, cell, settings) {
+  const { own, standard } = rulesFor(countRules, settings);
+  return [...own, ...standard].filter((r) => r.cell === cell);
+}
+
+const FULL = `A strategy holds up to ${MAX_RULES} count rules. Remove one first.`;
+
 // Why no rule can be added to `cell`, in words; null when one can.
-export function noRoom(countRules, cell) {
-  const list = listRules(countRules);
-  if (list.filter((r) => r.cell === cell).length >= MAX_CELL_RULES) return `A cell takes up to ${MAX_CELL_RULES} count rules.`;
-  return list.length >= MAX_RULES ? `A strategy holds up to ${MAX_RULES} count rules. Remove one first.` : null;
+export function noRoom(countRules, cell, settings) {
+  if (shownAt(countRules, cell, settings).length >= MAX_CELL_RULES) return `A cell takes up to ${MAX_CELL_RULES} count rules${differsAtH17(cell) ? " for each kind of table" : ""}.`;
+  return listRules(countRules).length >= MAX_RULES ? FULL : null;
 }
 
 // Why `next` can't be added (`old` null) or take `old`'s place, in words; null when it can.
 export function ruleProblem(countRules, old, next, settings) {
   const rule = parseRule(next);
-  // stored as the standard rule, it would be read back as this table's figure, not the count picked
-  if (rulesFor(next, settings).standard[0]?.stored) return "That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.";
-  // both as stored and as shown at this table
-  const taken = [...listRules(countRules), ...rulesFor(countRules, settings).standard]
-    .some((r) => (r.stored ?? ruleText(r)) !== old && r.cell === rule.cell && r.index === rule.index && !r.below === !rule.below);
+  const taken = shownAt(countRules, rule.cell, settings).some((r) => storedAs(r) !== old && r.index === rule.index && !r.below === !rule.below);
   if (taken) return "There is already a rule for that count.";
-  return old === null ? noRoom(countRules, rule.cell) : null;
+  return old === null ? noRoom(countRules, rule.cell, settings) : null;
 }
 
-// The editor's save (#260 L12-L14): { error }, or { countRules, text } with `text` the rule as stored. One list serves both soft 17 rules, and
-// a standard rule is known by its stand-on-17 text.
+const viewOf = (texts, table) => {
+  const { own, standard } = readRules(texts.join(","), table);
+  return [...own, ...standard];
+};
+const marked = (rule) => ruleText(rule) + (rule.own ? "*" : "");
+
+// A change, addition (`old` null) or removal (`next` null) on one of the four cells is for the player's kind of table only (#260 L13): the
+// other one plays as before, and this one shows what it did, less `old`, plus `next`. Tries every choice of rules for both tables (no letter),
+// adds lettered ones where that falls short, and keeps the fewest rules, then the fewest letters, then the new rule in the old one's form and
+// the fewest new texts (both so that a change and back is no change), then the other table's rules unlettered.
+function forTable(countRules, cell, old, next, settings) {
+  const mine = settings?.dealerHitsSoft17 ? "h" : "s";
+  const other = mine === "h" ? "s" : "h";
+  const list = listRules(countRules).map(ruleText);
+  const here = list.filter((text) => parseRule(text).cell === cell);
+  const at = old === null ? list.length : list.indexOf(old);
+  // [rule, its place in the list]
+  const entries = (table) => viewOf(here, table).map((r) => [r, list.indexOf(storedAs(r))]);
+  const typed = next && viewOf([next + mine], mine)[0];
+  // #260 L12: an added "hit under" of the player's own on 11 v A takes the place of the standard one on show (the H17 figure), however stored
+  const aside = old === null && cell === "h11vA" && typed.own && typed.below && typed.action === "hit";
+  const want = { [mine]: entries(mine).filter(([r]) => storedAs(r) !== old && !(aside && !r.own && r.below)), [other]: entries(other) };
+  if (next) want[mine].push([typed, at]);
+
+  // The choices for a rule for both tables: text -> its place in the list, the first one offered. So in this order: the ones stored, the other
+  // table's (whose order must stay), the new one, then the rest.
+  const pool = new Map();
+  const offer = (text, place) => { if (!pool.has(text)) pool.set(text, place); };
+  const standard = ruleText(DEVIATIONS.find((d) => d.cell === cell));
+  const offerRules = (rules) => rules.forEach(([r, place]) => {
+    offer(ruleText(r), place);
+    if (!r.own) offer(standard, place); // the one text that reads as this table's figure
+  });
+  here.forEach((text) => { if (!/[hs]$/.test(text)) offer(text, list.indexOf(text)); });
+  offerRules(want[other]);
+  if (next) offer(next, at);
+  here.forEach((text) => offer(text.replace(/[hs]$/, ""), list.indexOf(text)));
+  offerRules(want[mine]);
+  offer(standard, at);
+  // The new rule keeps the old one's form: with no letter only if that was this table's alone and had none, else with this table's.
+  const plain = old !== null && !old.endsWith(mine) && !want[other].some(([r]) => storedAs(r) === old);
+  const otherForm = next && (plain ? next + mine : next);
+  // shortcut: 2^n choices, so past 12 (only a list the editor did not write) the rest are only ever lettered
+  const choices = [...pool].slice(0, 12);
+  let best;
+  for (let mask = 0; mask < 1 << choices.length; mask++) {
+    const both = choices.filter((_, i) => mask & (1 << i));
+    const texts = both.map(([text]) => text);
+    // the lettered rules a table still needs: what it lacks, and what must take the place of one it should not show
+    const lettered = [mine, other].flatMap((table) => {
+      const added = new Map();
+      for (;;) {
+        const have = viewOf([...texts, ...added.keys()], table);
+        const unwanted = have.filter((h) => !want[table].some(([r]) => marked(r) === marked(h)));
+        const more = want[table].filter(([r]) => !added.has(ruleText(r) + table)
+          && (!have.some((h) => marked(h) === marked(r)) || unwanted.some((u) => sameMove(u, r))));
+        if (!more.length) return [...added];
+        more.forEach(([r, place]) => added.set(ruleText(r) + table, place));
+      }
+    });
+    const all = [...both, ...lettered];
+    const result = all.map(([text]) => text);
+    const same = (say) => [mine, other].every((table) => {
+      const words = (rules) => [...new Set(rules.map(say))].sort().join();
+      return words(viewOf(result, table)) === words(want[table].map(([r]) => r));
+    });
+    if (!same(ruleText)) continue; // mask 0 (all lettered) always passes
+    // inexact: a figure that was the player's own reads as the table's standard one, the only way left to say it
+    const count = (test) => result.filter(test).length;
+    const score = (same(marked) ? 0 : 1e9) + result.length * 1e7 + count((text) => /[hs]$/.test(text)) * 1e5
+      + (result.includes(otherForm) ? 1e4 : 0) + count((text) => !here.includes(text)) * 100 + count((text) => text.endsWith(other));
+    if (!best || score < best.score) best = { score, all };
+  }
+  const rest = list.map((text, place) => [text, place]).filter(([text]) => !here.includes(text));
+  return [...rest, ...best.all].sort(([x, i], [y, j]) => i - j || x.endsWith(mine) - y.endsWith(mine)).map(([text]) => text).join(",");
+}
+
+// { countRules }, or { error } where the API would refuse it: a lettered rule can make the text longer, even at a removal.
+function fits(countRules) {
+  if (countRules.split(",").length > MAX_RULES) return { error: FULL };
+  if (countRules.length > MAX_TEXT) return { error: "Your count rules would be too long to save. Remove another rule first." };
+  return { countRules };
+}
+
+// The editor's save: { error }, or { countRules, text } with `text` the rule as stored.
 export function saveRule(countRules, old, next, settings) {
-  // changing hit soft 17's 11 v A "hit under" adds a rule, so h11vAg1D stays listed for a dealer who stands. The new one is listed there too, and
-  // above +1 it is still tried first: the stored text has no table tag.
-  const adds = rulesFor(countRules, settings).standard.some((r) => r.stored === old && r.doubles);
-  const replaced = adds ? null : old;
-  const error = ruleProblem(countRules, replaced, next, settings);
+  const error = ruleProblem(countRules, old, next, settings);
   if (error) return { error };
-  // the figure this table shows for a removed standard rule brings that rule back, without a Reset, unless an own rule would hide it
-  const like = rulesFor(null, settings).standard.find((r) => r.stored && ruleText(r) === next);
-  const back = like && !listRules(countRules).map(ruleText).includes(like.stored)
-    && rulesFor(changeRules(countRules, replaced, like.stored), settings).standard.some((r) => r.stored === like.stored);
-  const text = back ? like.stored : next;
-  return { countRules: changeRules(countRules, replaced, text), text };
+  const { cell } = parseRule(next);
+  const saved = fits(differsAtH17(cell) ? forTable(countRules, cell, old, next, settings) : changeRules(countRules, old, next));
+  if (saved.error) return saved;
+  const rule = shownAt(saved.countRules, cell, settings).find((r) => ruleText(r) === next);
+  return { ...saved, text: rule ? storedAs(rule) : next };
+}
+
+// The editor's removal of a rule from rulesFor: { error } or { countRules }.
+export function removeRule(countRules, rule, settings) {
+  const old = storedAs(rule);
+  return fits(differsAtH17(rule.cell) ? forTable(countRules, rule.cell, old, null, settings) : changeRules(countRules, old, null));
 }
 
 // Two cards that make the hand of a chart cell.
@@ -129,7 +219,7 @@ function acting(cell, code, settings) {
 export function afterSurrender(cell, code, settings, countRules, chart) {
   const { cells } = acting(cell, code, settings);
   const first = (settings.surrender !== SurrenderOptions.NONE && "Rrq".includes(code))
-    || rulesFor(countRules).standard.some((d) => d.action === "surrender" && cells.includes(d.cell) && !unusedRule(d, cell, settings, chart));
+    || rulesFor(countRules, settings).standard.some((d) => d.action === "surrender" && cells.includes(d.cell) && !unusedRule(d, cell, settings, chart));
   return first ? " when you can't surrender" : "";
 }
 
