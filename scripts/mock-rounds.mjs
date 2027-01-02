@@ -18,7 +18,7 @@ const SEED = Number(arg("seed") ?? 1);
 const ONLY = arg("only")?.split(",").map(Number);
 
 const load = async (path) => (await runnerImport(fileURLToPath(new URL(`../src/utils/_tests_/${path}`, import.meta.url)))).module;
-const { add, BETTING, chartMove, dealerFault, hiLo, isNatural, legalMoves, money: cents, nextBet, nextStep, payout, trueCount, valueOf } = await load("judge.js");
+const { add, BETTING, chartMove, dealerFault, heldUnit, hiLo, isNatural, legalMoves, money: cents, nextBet, nextStep, payout, trueCount, valueOf } = await load("judge.js");
 const { chartFor, HANDS } = await load("publishedCharts.js");
 
 // ---- the tables, as the rules screen names them; typed here, so a preset that changed by mistake shows up as wrong payouts or keys ----
@@ -151,20 +151,24 @@ class Table {
 
   pick(list) { return list[Math.floor(this.rng() * list.length)]; }
 
-  // What a new sign-in or a reload starts again: the session line, the count and the betting step.
+  // What a new sign-in or a reload starts again: the session line, the count, the betting step and unit.
   fresh() {
     this.session = { rounds: 0, net: 0, wins: 0, losses: 0, decisions: 0, misses: 0, blackjacks: 0, dealerBlackjacks: 0, streak: 0, beats: 0, sureOfBeats: this.spec.odds };
     this.running = 0;
     this.gone = 0;
     this.step = 0;
+    this.unit = 0;
     this.last = null;
   }
+
+  // The presets' unit (#260): it follows the balance between runs.
+  size() { if (this.step === 0) this.unit = heldUnit(this.unit, credits); }
 
   async open(browser) {
     const { spec, rules } = this;
     const id = (kind, name) => own[kind][name]?.id ?? name;
     await call("PUT", "/player/me/settings", token, { v: 5, ...rules, handSpots: spec.spots, playTimeout: 250, strategyHelp: spec.help, showOdds: spec.odds, strategyId: id("strategies", spec.strategy === "own" || spec.strategy === "ownNoRules" ? `${spec.strategy} ${spec.preset}` : spec.strategy),
-      bettingId: id("plans", spec.betting), suggestBets: true, autoDeal: spec.auto, resetInitialBet: spec.auto, autoDealDelay: spec.delay, chipValues: "5,25,100", currency: "USD", tableMessages: "all" });
+      bettingId: id("plans", spec.betting), suggestBets: true, autoDeal: spec.auto, resetInitialBet: spec.auto, autoDealDelay: spec.delay, chipValues: "1,5,25,100", currency: "USD", tableMessages: "all" });
     this.context = await browser.newContext({ viewport: { width: 1280, height: 800 }, reducedMotion: spec.motion ? "no-preference" : "reduce" });
     const page = this.page = await this.context.newPage();
     page.setDefaultTimeout(20_000);
@@ -252,8 +256,8 @@ class Table {
   suggestion(tc) {
     const { betting, strategy } = this.spec;
     if (betting in ownPlans) return ownPlans[betting].bet(this.step, tc);
-    if (betting !== "strategy") return nextBet(BETTING[betting], this.step, tc);
-    if (strategy === "basic-dev") return nextBet(BETTING.count, 0, tc);
+    if (betting !== "strategy") return nextBet(BETTING[betting], this.step, tc) * this.unit;
+    if (strategy === "basic-dev") return nextBet(BETTING.count, 0, tc) * this.unit;
     return strategy.startsWith("own") ? OWN_RAMP[Math.max(1, Math.min(5, tc)) - 1] : null;
   }
 
@@ -270,6 +274,7 @@ class Table {
     const { spec } = this;
     if (this.spec.kind === "broke") return [25];
     const tc = look.count[1];
+    this.size();
     const suggested = this.suggestion(tc);
     if (spec.help === "coach") {
       const line = look.rows.at(-1) ?? "";
@@ -289,7 +294,7 @@ class Table {
     if (this.last && same(this.last, amounts) && look.keys.some((k) => k.label === "Rebet" && !k.off)) { await this.press("Rebet"); saw("rebets"); return; }
     for (const [spot, amount] of amounts.entries()) {
       let left = amount;
-      for (const chip of [100, 25, 5]) {
+      for (const chip of [100, 25, 5, 1]) {
         for (; left >= chip; left -= chip) {
           await page.locator(`.rack [data-chip="${chip}"]:not([aria-pressed="true"])`).click({ timeout: 500 }).catch(() => {});
           await page.locator("button.spot").nth(spot).click();
@@ -402,6 +407,7 @@ class Table {
     else this.check("a tip with help off", look.tip, "");
     const { betting } = spec;
     this.step = betting in ownPlans ? ownPlans[betting].next(this.step, net) : betting === "strategy" ? 0 : nextStep(BETTING[betting], this.step, net);
+    this.size(); // also for a round auto deal places without `bets`
 
     // on to the next hand: a shoe whose cut card came out is shuffled
     [this.running] = look.cut ? [0] : this.counts(look);

@@ -28,11 +28,12 @@ export function sweepCards() {
     const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
     const w = el.offsetWidth, h = el.offsetHeight;
     const img = el.querySelector(".cf img");
+    const corner = el.querySelector(".cf-idx")?.outerHTML ?? "";
     const sideways = el.style.rotate === "90deg";
     const copy = document.createElement("div");
     copy.className = `fly-copy sweep ${img ? "up" : "down"}`;
     copy.setAttribute("aria-hidden", "true");
-    copy.innerHTML = `<div class="cin"><div class="cf">${img ? `<img src="${img.getAttribute("src")}" alt="" draggable="false">` : ""}</div><div class="cb">${CARD_BACK}</div></div>`;
+    copy.innerHTML = `<div class="cin"><div class="cf">${img ? `${corner}<img src="${img.getAttribute("src")}" alt="" decoding="sync" draggable="false">` : ""}</div><div class="cb">${CARD_BACK}</div></div>`;
     Object.assign(copy.style, { position: "absolute", left: `${cx - w / 2 - o.left}px`, top: `${cy - h / 2 - o.top}px`, width: `${w}px`, height: `${h}px`, borderRadius: `${w * 0.07}px`, zIndex: 40 + i, willChange: "transform" });
     layer.appendChild(copy);
     el.style.visibility = "hidden";

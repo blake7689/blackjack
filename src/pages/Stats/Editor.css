@@ -93,7 +93,7 @@
 .rule-form .btn-row { flex-basis: 100%; }
 .rule-form label { display: flex; flex: 1 1 80px; flex-direction: column; gap: 4px; min-width: 0; font-size: 13px; font-weight: 500; color: var(--tx-2); }
 .rule-form select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 8px; border: 1px solid var(--line-2); border-radius: var(--r2); background: var(--surf); color: var(--tx); font-size: 16px; }
-.rule-form .ferr { flex-basis: 100%; margin: 0; }
+.rule-form .ferr, .rule-form .note { flex-basis: 100%; margin: 0; }
 
 /* narrow phones (#252): the chart's own section reaches further into the page gutters, its row labels are slimmer, and the chart out to the section's border, so a cell is 27 px wide at 320 px */
 @media (max-width: 399px) {

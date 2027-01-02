@@ -78,6 +78,18 @@ describe("sweepCards (end of round)", () => {
     expect(copies[0].style.top).toBe("40px");
   });
 
+  it("a face-up card's copy keeps the corner under its picture (#260): a card that never got one still reads while it is swept", () => {
+    table();
+    const cf = document.querySelector("#d1 .cf");
+    cf.insertAdjacentHTML("afterbegin", '<svg class="cf-idx red"><text>K</text></svg>');
+    cf.querySelector("img").setAttribute("data-lost", "");
+    sweepCards();
+    const [dealer, down] = document.querySelectorAll(".fly-copy.sweep");
+    expect(dealer.querySelector(".cf .cf-idx.red").textContent).toBe("K");
+    expect(dealer.querySelector(".cf-idx").nextElementSibling.tagName).toBe("IMG");
+    expect(down.querySelector(".cf-idx, img")).toBeNull();
+  });
+
   it("removes the copies a moment after they land", () => {
     table();
     const fx = sweepCards();

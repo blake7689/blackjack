@@ -2,6 +2,7 @@ import { useCallback, useState } from "react";
 import { useGameActions, useGameState } from "./useGame";
 import { useBetting, useStrategies } from "./useStrategies";
 import { useLeaveGuard } from "./useLeaveGuard";
+import { useMounted } from "./useMounted";
 import { UNLOADED_SAVE } from "../utils/ruleCatalog";
 import { planDraftOf, planInvalid, planOf } from "../utils/strategy/betting";
 import { draftOf, rampInvalid, recordOf, writeFailure } from "../utils/strategy/draft";
@@ -35,7 +36,8 @@ async function saveItem({ draft, setDraft, save }, toRecord, noun, anyway) {
 // not save. While anything is unsaved, the app's own links and the browser's Back ask first (`leaving`).
 export function useStrategyForm(onRefused) {
   const { settings, settingsUnloaded, savedSettings: account } = useGameState();
-  const { changeSettings } = useGameActions();
+  const { changeSettings, saveFailureTeller } = useGameActions();
+  const mounted = useMounted();
   const strategies = useStrategies();
   const betting = useBetting();
   const [edits, setEdits] = useState({});
@@ -55,7 +57,8 @@ export function useStrategyForm(onRefused) {
   const held = account ? Object.keys(unsent).filter((k) => account[k] === settings[k]) : [];
   if (held.length) setUnsent(without(held));
   const changed = Object.keys({ ...unsent, ...edits }).filter((k) => k in unsent || edits[k] !== settings[k]);
-  // `pending`: not on the server (a new draft never saved counts, edited or not, or nothing could save it). `ready`: pending and fit to send.
+  // `pending`: not on the server (a new draft never saved too, edited or not, or nothing could save it). `ready`: pending and fit to send.
+  // `untouched`: a new draft as it was opened (#260): savable, but not counted as a change.
   const editors = [
     { store: strategies, toRecord: recordOf, toDraft: draftOf, invalid: rampInvalid, noun: "strategy", title: "Strategy editor" },
     { store: betting, toRecord: planOf, toDraft: planDraftOf, invalid: planInvalid, noun: "betting strategy", title: "Betting strategy editor" },
@@ -64,20 +67,23 @@ export function useStrategyForm(onRefused) {
     const { draft, dirty } = store;
     const pending = !!draft && (dirty || !draft.exists);
     const sendable = !!draft && !store.writing[draft.id] && !!draft.name.trim() && !invalid(draft);
-    return { ...editor, pending, sendable, ready: pending && sendable };
+    return { ...editor, pending, sendable, ready: pending && sendable, untouched: !!draft && !draft.exists && !dirty };
   });
-  const count = changed.length + editors.filter((e) => e.pending).length;
+  const count = changed.length + editors.filter((e) => e.pending && !e.untouched).length;
   const canSave = changed.length > 0 || editors.some((e) => e.ready);
+  // What the bar says when untouched new drafts are all there is.
+  const untouched = editors.filter((e) => e.untouched);
+  const note = !count && untouched.length ? `New ${untouched.length > 1 ? "strategies" : untouched[0].noun} not saved` : null;
   // "Saved" goes with the next change, a failure with the work it names (saved, discarded or deleted).
   const waiting = { choices: changed.length > 0, strategy: editors[0].pending, "betting strategy": editors[1].pending };
   const left = notice?.filter((p) => waiting[p.part]);
-  if (notice && (notice.length ? left.length < notice.length : count > 0)) setNotice(left.length ? left : null);
+  if (notice && (notice.length ? left.length < notice.length : count > 0 || !!note)) setNotice(left.length ? left : null);
 
   const pick = (patch) => { setNotice(null); setEdits((e) => ({ ...e, ...patch })); };
 
   // Resolves the notice's part for an editor that did not save, null when it did.
   // `anyway` overwrites the other copy, so it goes even when the draft was typed back to its base while the save was out.
-  const sendEditor = async (e, anyway) => ((anyway ? e.sendable : e.ready) && await saveItem(e.store, e.toRecord, e.noun, anyway) ? null : { part: e.noun, text: `Your ${e.noun} isn't saved yet.` });
+  const sendEditor = async (e, anyway) => ((anyway ? e.sendable : e.ready) && await saveItem(e.store, e.toRecord, e.noun, anyway) ? null : { part: e.noun, text: `Your ${e.noun} isn't saved yet.`, unsent: !e.ready });
 
   const save = async () => {
     if (!canSave || saving) return;
@@ -86,6 +92,7 @@ export function useStrategyForm(onRefused) {
     // Everything is sent at once, so a Discard meanwhile cannot send what it just dropped.
     const sent = Object.fromEntries(changed.map((k) => [k, values[k]]));
     const request = changed.length ? changeSettings(sent) : null;
+    const tellFailure = saveFailureTeller(); // for this sign-in: the editors' answers are awaited first
     request?.catch(() => {}); // its failure is told below
     setEdits({});
     setUnsent({});
@@ -102,6 +109,9 @@ export function useStrategyForm(onRefused) {
         problems.push({ part: "choices", text: settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE });
       }
     }
+    // The player has left the page (#260): what was sent and failed is told in a dialog, not a draft that was never sent.
+    const untold = problems.filter((p) => !p.unsent).map((p) => p.text).join(" ");
+    if (!mounted.current && untold) tellFailure(untold); // an empty one would clear another save's dialog
     setNotice(problems);
     setSaving(false);
   };
@@ -129,7 +139,9 @@ export function useStrategyForm(onRefused) {
       take: () => store.setDraft(current ? (d) => ({ ...toDraft(current, true), fromNew: d?.fromNew }) : null),
       keepMine: async () => {
         settle();
+        const tellFailure = saveFailureTeller();
         const problem = await sendEditor(stuck, true);
+        if (problem && !mounted.current) tellFailure(problem.text); // the player has left the page (#260)
         setNotice((n) => [...(n ?? []).filter((p) => p.part !== noun), ...(problem ? [problem] : [])]);
       },
       later: () => settle({ error: message }), // Escape destroys nothing: the next save asks again
@@ -137,8 +149,10 @@ export function useStrategyForm(onRefused) {
   }
 
   const askLeave = useCallback((go) => setLeaving({ go }), []);
-  useLeaveGuard(changed.length > 0 || strategies.dirty || betting.dirty, askLeave);
+  // The page's own unload warning is for the choices only: a draft has its own (usePlayerItems), which lets the chunk reload through when the
+  // kept copy is this draft (#260).
+  useLeaveGuard(changed.length > 0 || strategies.dirty || betting.dirty, askLeave, changed.length > 0);
 
   const shownNotice = notice && (notice.length ? { text: notice.map((p) => p.text).join(" "), error: true } : { text: "Saved" });
-  return { edits, pick, count, canSave, saving, save, discard, notice: shownNotice, conflict, leaving, stay: () => setLeaving(null) };
+  return { edits, pick, count, note, canSave, saving, save, discard, notice: shownNotice, conflict, leaving, stay: () => setLeaving(null) };
 }

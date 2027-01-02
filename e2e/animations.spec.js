@@ -146,3 +146,153 @@ test('a push: one verdict and no tag, the balance badge shows what moved, and no
   expect(chips.lifted, 'the stake was replaced by a moving copy').toBeGreaterThan(0);
   expect(chips.blinks, 'times a stack hid without its copy already on show').toBe(0);
 });
+
+// Card pictures (#260). Seed 183's first card is the king of diamonds; the dealer's second card is face down.
+const KING = '**/cards/king_of_diamonds.webp';
+async function dealKing(page) {
+  await stubApi(page);
+  await seedRandom(page, 183);
+  await login(page);
+  await placeBet(page);
+  await page.getByRole('button', { name: 'Deal', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Hit', exact: true })).toBeEnabled({ timeout: 20_000 }); // every card has landed
+}
+const kingCard = (page) => page.locator('.seats .card', { has: page.getByRole('img', { name: 'king of diamonds' }) });
+const pictureWidth = (img) => img.evaluate((el) => (el.complete ? el.naturalWidth : 0));
+// The corner as text is on screen when taking it away changes the pixels where it is written, and covered by the picture when it does not.
+// Only strong changes count: under load two shots of one card can differ faintly, which a byte comparison read as the corner showing.
+async function cornerShows(card) {
+  const page = card.page();
+  const corner = card.locator('.cf-idx');
+  const boxes = await corner.locator('text').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  const x = Math.min(...boxes.map((b) => b.left)), y = Math.min(...boxes.map((b) => b.top));
+  const clip = { x, y, width: Math.max(...boxes.map((b) => b.right)) - x, height: Math.max(...boxes.map((b) => b.bottom)) - y };
+  const shot = async () => (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
+  const before = await shot();
+  await corner.evaluate((el) => { el.style.visibility = 'hidden'; });
+  const without = await shot();
+  await corner.evaluate((el) => { el.style.visibility = ''; });
+  // The share of the area's pixels with a channel more than 64 of 255 apart. Decoded from bytes, so no data: URL or fetch for a CSP to block.
+  const changed = await page.evaluate(async (pngs) => {
+    const [a, b] = await Promise.all(pngs.map(async (png) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+      const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }));
+    let strong = 0;
+    for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a[i + c] - b[i + c]) > 64)) strong++;
+    return strong / (a.length / 4);
+  }, [before, without]);
+  return changed > 0.05;
+}
+
+test('a picture still on its way: the card shows its rank and suit until it arrives, and a face-down card has neither (#260)', async ({ page }) => {
+  let release;
+  const held = new Promise((resolve) => { release = resolve; });
+  await page.route(KING, async (route) => { await held; await route.continue(); });
+  await dealKing(page);
+  const card = kingCard(page);
+  await expect(card.locator('.cf-idx')).toHaveText('K\u2666');
+  await expect(card.locator('.cf-idx')).toHaveClass(/red/);
+  const img = card.locator('img');
+  expect(await pictureWidth(img), 'the picture is not there yet').toBe(0);
+  expect(await cornerShows(card), 'the corner is what the player sees').toBe(true);
+  const down = page.locator('.dealer-hand .card.down');
+  await expect(down).toHaveCount(1);
+  await expect(down.locator('.cf-idx, img')).toHaveCount(0);
+  release();
+  await expect.poll(() => pictureWidth(img)).toBeGreaterThan(0);
+  await expect.poll(() => cornerShows(card), { message: 'the picture covers the corner' }).toBe(false); // painted a frame or so after it loads
+});
+
+test('a picture that fails: the card shows its corner, and gets the picture when a later try succeeds (#260)', async ({ page }) => {
+  test.setTimeout(90_000); // the app's own waits between tries (1, 2, 4, 8, 16, 30 s)
+  let down = true;
+  let refused = 0;
+  await page.route(KING, (route) => {
+    if (!down) return route.continue();
+    refused++;
+    return route.abort();
+  });
+  await dealKing(page);
+  const card = kingCard(page);
+  const img = card.locator('img');
+  await expect(img).toHaveAttribute('data-lost', '');
+  await expect(card.locator('.cf-idx')).toHaveText('K\u2666');
+  expect(await cornerShows(card)).toBe(true);
+  expect(refused).toBeGreaterThan(0);
+  down = false;
+  await expect.poll(() => pictureWidth(img), { timeout: 40_000 }).toBeGreaterThan(0);
+  await expect(img).not.toHaveAttribute('data-lost');
+  await expect.poll(() => cornerShows(card), { message: 'the picture covers the corner' }).toBe(false); // painted a frame or so after it loads
+});
+
+test('with the deck loaded, a round is dealt, played and swept with no further request for a card (#260)', async ({ page }) => {
+  const asked = [];
+  let loaded = 0;
+  page.on('request', (r) => { if (r.url().includes('/cards/')) asked.push(r.url()); });
+  page.on('requestfinished', (r) => { if (r.url().includes('/cards/')) loaded++; });
+  await stubApi(page);
+  await seedRandom(page, 183);
+  await login(page);
+  await expect.poll(() => loaded, { timeout: 20_000 }).toBe(52);
+  await placeBet(page);
+  await page.getByRole('button', { name: 'Deal', exact: true }).click();
+  await page.getByRole('button', { name: 'Hit' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Stand' }).click({ timeout: 15_000 });
+  await page.getByRole('button', { name: 'Next hand' }).click({ timeout: 30_000 });
+  await expect(page.getByText('Place your bets', { exact: true })).toBeVisible({ timeout: 15_000 });
+  await expect(page.locator('.fly-card, .fly-copy')).toHaveCount(0); // the sweep is over
+  expect(asked).toHaveLength(52);
+});
+
+// The amount won or lost (#260): the dock shows it, the middle of the table does not (a screen reader still hears it there).
+const amountsSeenInTheMiddle = (page) => page.locator('.msg').evaluate((msg) => {
+  const seen = [];
+  const walk = document.createTreeWalker(msg, NodeFilter.SHOW_TEXT);
+  for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+    if (!/[$\u00a3\u20ac]/.test(node.textContent)) continue;
+    let hidden = false;
+    for (let el = node.parentElement; el !== msg; el = el.parentElement) hidden ||= getComputedStyle(el).clipPath === 'inset(50%)'; // .sr-only
+    if (!hidden) seen.push(node.textContent);
+  }
+  return seen;
+});
+const onTop = (locator) => locator.evaluate((el) => {
+  const r = el.getBoundingClientRect();
+  return el.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
+});
+
+const AUTO = { autoDeal: true, resetInitialBet: true, autoDealDelay: 10_000 };
+const ROUNDS = [
+  { name: 'a blackjack', seed: 19, keys: [], word: 'BLACKJACK!', amount: '+$15', middle: [] },
+  { name: 'a win, auto deal on', seed: 46, keys: ['Stand'], word: 'WIN', amount: '+$10', middle: [], settings: AUTO },
+  { name: 'a loss', seed: 28, keys: ['Stand'], word: 'LOSE', amount: '-$10', middle: [] },
+  { name: 'an insured dealer blackjack', seed: 207, keys: [/^Insurance \$5/], word: 'LOSE', amount: '$0', middle: ['Insurance pays $15'] },
+  { name: 'a split, auto deal on', seed: 262, keys: ['Split', 'Stand', 'Stand'], word: 'LOSE', amount: '-$20', middle: [], settings: AUTO },
+];
+for (const round of ROUNDS) {
+  test(`${round.name}: the amount is in the dock and not in the middle, also on a small landscape phone (#260)`, async ({ page }) => {
+    await stubApi(page, { settings: { ...VEGAS, playTimeout: 250, ...round.settings } });
+    await seedRandom(page, round.seed);
+    await login(page);
+    await placeBet(page);
+    await page.getByRole('button', { name: 'Deal', exact: true }).click();
+    for (const name of round.keys) await page.getByRole('button', { name }).click({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Next hand' })).toBeVisible({ timeout: 30_000 });
+    const amount = page.locator('.dock .summary .s-l b');
+    const check = async (size) => {
+      await expect(page.locator('.msg .verdict b'), size).toHaveText(round.word);
+      expect(await amountsSeenInTheMiddle(page), size).toEqual(round.middle);
+      await expect(amount, size).toHaveText(round.amount);
+      await expect(amount, size).toBeInViewport({ ratio: 1 });
+      expect(await onTop(amount), `${size}: nothing lies over the amount`).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), `${size}: no sideways scroll`).toBe(true);
+    };
+    await check('own size');
+    await page.setViewportSize({ width: 568, height: 320 });
+    await check('568x320');
+  });
+}

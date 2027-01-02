@@ -455,7 +455,13 @@ test('a chunk that fails mid-round does not reload: the sheet and the page say s
   await fromTableMenu(page, 'Analytics');
   await expect(page.getByRole('heading', { name: "Couldn't load this page." })).toBeVisible();
   const back = page.getByRole('link', { name: 'Back to the table' });
-  expect((await back.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  const size = page.viewportSize();
+  for (const width of [320, 375]) { // #260: two buttons now
+    await page.setViewportSize({ width, height: 667 });
+    for (const key of [back, page.getByRole('button', { name: 'Reload' })]) expect((await key.boundingBox()).height).toBeGreaterThanOrEqual(44);
+    expect(await noSidewaysScroll(page)).toBe(true);
+  }
+  await page.setViewportSize(size);
   expect(await noSidewaysScroll(page)).toBe(true);
   await expectNoSeriousA11y(page, 'a page that could not be loaded');
   await back.click();

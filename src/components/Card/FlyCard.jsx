@@ -1,6 +1,7 @@
 import { useContext, useLayoutEffect, useRef, useState } from "react";
 import { FlightContext } from "../../context/FlightContext";
 import { EASING, FLIP_EASING, GLIDE, SIDE_ROOM, TURN_AT, flightFrames, hold, markLanded, queue, reducedMotion, reserve, spotOf, spots } from "../../utils/cardAnimation";
+import { cardSrc, cornerOf } from "../../utils/cardImages";
 import { playSound } from "../../utils/sound";
 import "./Card.css";
 
@@ -24,6 +25,7 @@ export default function FlyCard({ card, fk, dealOrder, moved = false, sideways =
   const [flipped, setFlipped] = useState(!!card && !fly);
   const [turning, setTurning] = useState(false);
   const faceId = card?.id; // the card object is a new copy on every reducer step; only its arrival and id matter here
+  const corner = card && cornerOf(card);
 
   // Sideways double: the separate `rotate` property, so the flight and flip transforms don't override it, and room in the row.
   useLayoutEffect(() => {
@@ -83,7 +85,9 @@ export default function FlyCard({ card, fk, dealOrder, moved = false, sideways =
     const land = () => { cancelAnimationFrame(raf); follow(); setShown(true); };
     const done = () => { land(); if (faced) setFlipped(true); }; // the turn is over: the real card is face up
     const turnOver = () => {
-      copy.querySelector(".cf").innerHTML = `<img src="/cards/${card.rank}_of_${card.suit}.webp" alt="" draggable="false">`;
+      const { rank, mark, className } = cornerOf(card);
+      copy.querySelector(".cf").innerHTML = `<svg class="${className}" viewBox="0 0 360 523" aria-hidden="true" focusable="false"><text x="40" y="66">${rank}</text><text x="40" y="122">${mark}</text></svg>`
+        + `<img src="${cardSrc(card)}" alt="" decoding="sync" draggable="false">`;
       turn = copy.firstChild.animate([{ transform: "rotateY(0deg)" }, { transform: "rotateY(180deg)" }], { duration: timing.flip, easing: FLIP_EASING, fill: "forwards" });
       lift = copy.animate([{ scale: 1 }, { scale: 1.07, offset: 0.5 }, { scale: 1 }], { duration: timing.flip, easing: FLIP_EASING }); // rises 7 % edge-on
       turn.onfinish = done;
@@ -136,7 +140,14 @@ export default function FlyCard({ card, fk, dealOrder, moved = false, sideways =
       <div ref={ref} className={`card fly-card ${flipped ? "up" : turning ? "turning" : "down"}`} style={shown ? undefined : { visibility: "hidden" }}>
         <div ref={innerRef} className="cin fly-inner">
           <div className="cf">
-            {card && shown && <img className="fly-front" src={`/cards/${card.rank}_of_${card.suit}.webp`} alt={`${card.rank} of ${card.suit}`} draggable={false} />}
+            {card && shown && (
+              <>
+                {/* The corner as text, under the picture: seen only until the picture is there (#260) */}
+                <svg className={corner.className} viewBox="0 0 360 523" aria-hidden="true" focusable="false"><text x="40" y="66">{corner.rank}</text><text x="40" y="122">{corner.mark}</text></svg>
+                <img className="fly-front" src={cardSrc(card)} alt={`${card.rank} of ${card.suit}`} decoding="sync" draggable={false}
+                  onError={(e) => { e.currentTarget.dataset.lost = ""; }} />
+              </>
+            )}
           </div>
           <div className="cb fly-back" aria-hidden="true"><svg viewBox="0 0 250 363" focusable="false"><use href="#cardback" /></svg></div>
         </div>

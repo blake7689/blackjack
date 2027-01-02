@@ -15,6 +15,7 @@ import { oddsRequest } from "../utils/odds/view";
 import { retryWait } from "../utils/retryWait";
 import { readLook, saveLook } from "../utils/theme";
 import { setCurrency } from "../utils/money";
+import { NoticeDialog } from "../components/PageScreens/PageScreens";
 
 const ENTRY_ROUTES = new Set(["/", "/login", "/signup"]);
 // The least the automatic deal waits while a refused payout is on the line (#207): the deal wipes it.
@@ -68,11 +69,14 @@ export function GameProvider({ children }) {
   }, []);
   // null: nothing wrong. {}: the first load failed, retrying. { saved }: a retry answered; it waits for a break between rounds.
   const [late, setLate] = useState(null);
+  // The sentence of a settings save that failed after the page that made it had gone (#260): said in a dialog, never over a hand in play.
+  const [failedSave, setFailedSave] = useState(null);
   useEffect(() => {
     loadedRef.current = false;
     savesRef.current = {};
     setSavedSettings(undefined);
     setLate(null);
+    setFailedSave(null);
     if (!signedIn) { setStarted(false); dispatch({ type: "SIGN_OUT" }); return; }
     let current = true;
     let timer;
@@ -116,6 +120,13 @@ export function GameProvider({ children }) {
       appliedSeq.current = event.seq;
     }
   }, [state.creditEvents, applyCreditEvent]);
+
+  // The built-in betting strategies' unit follows the balance (#260). Declared after the credit events, so the credits and this render's circle agree;
+  // they are added here, as the reducer's circle may already hold a bet queued ahead of this action.
+  const { betCircle, phase, betStep, betUnit } = state;
+  useEffect(() => {
+    if (signedIn) dispatch({ type: "SIZE_BETS", balance: getCredits() + betCircle });
+  }, [signedIn, player?.credits, betCircle, phase, betStep, betUnit, getCredits]);
 
   // A sign-out asks for the settle it would lose (#256): the reducer is pure, so this is what paying the results on show would emit.
   // At Log out stateRef still holds them: resetGame's render comes after logout() has asked.
@@ -180,7 +191,8 @@ export function GameProvider({ children }) {
 
   // Saves only the changed keys (#256), one save at a time (#238): two on the way could land in either order. Waiting saves merge their keys, and a
   // failed save's keys go with the next one. Every caller's promise ends as the save that carried its values does; one that fails while a newer one
-  // waits ends as that one. A save still waiting at a sign-out is never sent (it would reach the next account) and resolves false.
+  // waits ends as that one. A save still waiting at a sign-out is never sent by this queue (it would reach the next account; Log out sends it first,
+  // `sendWaitingSave`) and resolves false, as does one that fails after its sign-in ended (#260).
   // An account whose object has no `v`, or an older one, is first written whole with `v` (`all`): a PATCH would leave it without keys `v` vouches for.
   const save = useCallback((values, all) => {
     const queue = savesRef.current;
@@ -192,6 +204,7 @@ export function GameProvider({ children }) {
       if (queue !== savesRef.current || (afterFailure && !getToken())) return false;
       const changes = queue.changes;
       queue.changes = {};
+      queue.onWire = changes;
       let accepted = changes;
       const writeWhole = async () => {
         const body = queue.newest;
@@ -213,7 +226,7 @@ export function GameProvider({ children }) {
         queue.changes = { ...changes, ...queue.changes }; // newer values win
       });
       queue.sent = sent;
-      return sent.catch((err) => queue.waiting ?? Promise.reject(err));
+      return sent.catch((err) => (queue !== savesRef.current ? false : queue.waiting ?? Promise.reject(err)));
     };
     if (!queue.sent && !queue.waiting) return send();
     queue.waiting ??= queue.sent.then(() => send(), () => send(true));
@@ -268,6 +281,18 @@ export function GameProvider({ children }) {
       return loadedRef.current ? warnWhileUnsaved(save(values, next)) : Promise.reject(new Error("Settings have not loaded yet"));
     },
     getPhase: () => stateRef.current.phase,
+    hasWaitingSave: () => !!savesRef.current.waiting, // queued behind the one on the wire: a sign-out would drop it
+    // Log out, before it clears the token: what waits goes now, with the keys on the wire (they may never arrive; what waits wins). Not the
+    // whole-object write of an old account: it reads the stored settings first, and would not get that far.
+    sendWaitingSave: () => {
+      const { waiting, full, onWire, changes } = savesRef.current;
+      if (waiting && !full && getToken()) warnWhileUnsaved(patchSettings({ ...onWire, ...changes }));
+    },
+    // Taken before a save's answers are awaited: the teller speaks only while the sign-in that saved is still on (its queue, and a token).
+    saveFailureTeller: () => {
+      const queue = savesRef.current;
+      return (text) => { if (queue === savesRef.current && getToken()) setFailedSave(text); };
+    },
   }), [makeShoe, getCredits, save, warnWhileUnsaved, giveUpRound]);
 
   // `starting`: signed in but the table not started yet, so Home shows Loading instead of its Start Game button (a provider flag, not round state).
@@ -279,6 +304,7 @@ export function GameProvider({ children }) {
     <GameActionsContext.Provider value={actions}>
       <GameStateContext.Provider value={shown}>
         <StrategyProvider strategyId={state.settings.strategyId} active={state.strategy} bettingId={state.settings.bettingId} betting={state.betting} dispatch={dispatch}>{children}</StrategyProvider>
+        {failedSave && !inPlay && <NoticeDialog title={failedSave} onClose={() => setFailedSave(null)} />}
       </GameStateContext.Provider>
     </GameActionsContext.Provider>
   );

@@ -1032,12 +1032,12 @@ describe("unsaved edits", () => {
     expect(listGets()).toBe(1); // loaded once per sign-in
   });
 
-  it("are named in the Log out question once /stats is left, and only then; on /stats the discard question comes first (#256)", async () => {
+  it("are in the Log out question, named away from /stats, with no discard question before it (#260)", async () => {
     const ctx = await changed();
     await press("Nav Log out");
-    expect(dialog("Log out?")).toBeNull();
-    expect(dialog("Discard your changes?")).toBeTruthy();
-    await inDialog("Keep editing");
+    expect(dialog("Discard your changes?")).toBeNull();
+    expect(dialog("Log out?").textContent).toContain("Your balance stays on your account. Unsaved changes will be lost."); // /stats holds them (#260)
+    await inDialog("Stay logged in");
     expect(nameBox().value).toBe("Draft");
     await ctx.go("/settings");
     await press("Nav Log out");
@@ -1859,11 +1859,54 @@ describe("changed or deleted in another tab or device (#256)", () => {
     await ctx.go("/settings");
     await act(async () => held.resolve(changed()));
     await flush();
-    expect(dialog()).toBeNull(); // nothing pops up on another page
+    expect(dialog("Your strategy isn't saved yet.")).toBeTruthy(); // the failed save is told there (#260); the question waits for /stats
+    await inDialog("Close");
+    expect(dialog()).toBeNull();
     await ctx.go("/stats#strategy");
     answers(ok({ updatedAt: T2 }));
     await inDialog("Save mine anyway");
     expect([note(), bar()]).toEqual(["Saved", null]);
+  });
+
+  describe("'Save mine anyway' still out when the page is left (#260)", () => {
+    async function mineAnyway({ leave = true } = {}) {
+      const ctx = await open();
+      const held = deferred();
+      answers(changed, () => held.promise);
+      await editAndSave();
+      await inDialog("Save mine anyway");
+      expect(puts()).toHaveLength(2);
+      if (leave) await ctx.go("/settings");
+      const answer = async (res = reply(500, { message: "Boom" })) => { await act(async () => held.resolve(res)); await flush(); };
+      return { ctx, answer };
+    }
+
+    it("says so in a dialog when it fails", async () => {
+      const { answer } = await mineAnyway();
+      await answer();
+      expect(dialog(NOT_SAVED)).toBeTruthy();
+    });
+
+    it("shows no dialog when it saves", async () => {
+      const { answer } = await mineAnyway();
+      await answer(reply(200, { updatedAt: T2 }));
+      expect(dialog()).toBeNull();
+    });
+
+    it("shows no dialog while the page is still there", async () => {
+      const { answer } = await mineAnyway({ leave: false });
+      await answer();
+      expect([dialog(), note()]).toEqual([null, NOT_SAVED]);
+    });
+
+    it("says nothing after a sign-out, nor to the next account", async () => {
+      const { ctx, answer } = await mineAnyway();
+      await ctx.signOut();
+      await answer();
+      expect(dialog()).toBeNull();
+      await ctx.signIn("bob");
+      expect(dialog()).toBeNull();
+    });
   });
 
   it("the question about leaving comes first; the conflict is asked once it is answered", async () => {
@@ -1872,7 +1915,7 @@ describe("changed or deleted in another tab or device (#256)", () => {
     server.put = () => held.promise;
     await editAndSave();
     type("Name", "Still typing"); // unsaved again, so leaving asks
-    await press("Nav Log out");
+    await press("Nav Home");
     expect(dialog("Discard your changes?")).toBeTruthy();
     await act(async () => held.resolve(changed()));
     await flush();

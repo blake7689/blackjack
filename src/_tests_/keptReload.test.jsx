@@ -370,10 +370,52 @@ describe("L4: a re-send the server keeps answering with an error gives way (#260
   it("the same when it is the balance read after the call that fails", async () => {
     const ctx = await resend({ me: [undefined, ...times(7, 503)] });
     await untilGivenUp();
-    expect([ctx.player.reconnecting, ctx.player.hasUnpaidPayout(), jobs().length, guarded()]).toEqual([false, true, 1, true]);
+    expect([ctx.player.reconnecting, ctx.player.hasUnpaidPayout(), jobs().length, guarded()]).toEqual([false, false, 0, false]); // it had its yes: nothing is kept
+    const sent = settles().length; // the original and the tries of the pair, all one request
     await signInAgain(ctx);
-    expect(new Set(raws(settles())).size).toBe(1);
+    expect([settles().length, new Set(raws(settles())).size]).toEqual([sent, 1]); // nothing goes again
     expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+  });
+
+  it("a yes whose balance read fails: not owed at once, the read tried as long as before, and a later ledger answer corrects the balance", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    await ctx.logOut();
+    await tick(1000);
+    server.faults.me.push(undefined, ...times(20, 503)); // the sign-in's own read, then the re-send's
+    await ctx.login();
+    expect([ctx.player.reconnecting, ctx.player.hasUnpaidPayout(), guarded(), stored()]).toEqual([true, false, false, null]);
+    await tick(23_000);
+    expect([20 - server.faults.me.length, ctx.player.reconnecting]).toEqual([6, true]); // not given up early
+    await tick(8000);
+    expect([20 - server.faults.me.length, ctx.player.reconnecting, guarded(), stored()]).toEqual([7, false, false, null]);
+    await tick(5 * 60_000);
+    expect(server.faults.me).toHaveLength(13); // not tried again
+
+    await ctx.bet(5);
+    expect([ctx.player.player.credits, alice().balance]).toEqual([1005, 1005]);
+  });
+
+  it("a 401 while only the balance read is missing: no payout is called owed", async () => {
+    const ctx = await resend({ me: [undefined, ...times(3, 503)] });
+    await ctx.revoke();
+    expect([ctx.player.notice, guarded()]).toEqual(["You were signed out.", false]);
+  });
+
+  it("the bet's yes with its balance read failing leaves only the settle kept, and it goes alone", async () => {
+    const ctx = await setup();
+    server.faults.bet.push("down");
+    await ctx.bet();
+    await ctx.settle(20);
+    await ctx.logOut();
+    await tick(1000);
+    server.faults.me.push(undefined, ...times(7, 503));
+    await ctx.login();
+    await untilGivenUp();
+    expect([jobs().map((j) => j.kind), ctx.player.hasUnpaidPayout(), guarded(), settles().length]).toEqual([["settle"], true, true, 0]); // its round waits, but not the bet it had a yes for
+    const bets = server.sent.filter((r) => r.kind === "bet").length;
+    await signInAgain(ctx);
+    expect([server.sent.filter((r) => r.kind === "bet").length, settles().length, ctx.player.player.credits, guarded()]).toEqual([bets, 1, 1010, false]);
   });
 
   it("a bet that gives up takes its settle with it: the settle is never sent first, and both go in order later", async () => {

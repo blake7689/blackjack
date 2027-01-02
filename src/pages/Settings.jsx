@@ -7,6 +7,7 @@ import LeaveWords from "../components/SettingsControls/LeaveWords";
 import { useTheme } from "../hooks/useTheme";
 import { useSections } from "../hooks/useSections";
 import { useLeaveGuard } from "../hooks/useLeaveGuard";
+import { useMounted } from "../hooks/useMounted";
 import { SignedOut } from "../components/PageScreens/PageScreens";
 import { GamePhases } from "../utils/constants/gamePhases";
 import { RESET_SETTINGS, SETTING_RANGES } from "../utils/gameReducer";
@@ -43,6 +44,7 @@ const LOOK_KEYS = ["feltTheme", "accent", "mode", "currency"];
 const SOUND_KEYS = ["soundOn", "soundVolume", "hapticsOn"];
 const MODES = [["dark", "Dark"], ["light", "Light"], ["system", "Device"]];
 const FAILED_SAVE = "Couldn't save your settings to your account. They apply here until you reload.";
+const PROFILE_UNSAVED = "Your profile isn't saved yet.";
 const STATS_LINKS = [["overview", "Analytics"], ["strategy", "Strategy"], ["simulator", "Simulator"]];
 const hintOf = (choices, value) => choices.find((c) => c.value === value).hint;
 
@@ -95,7 +97,8 @@ function DeleteDialog({ onKeep, onDelete }) {
 export default function Settings() {
   const { player, notice: signInNotice, updatePlayer, changePassword, changingPassword, deletePlayer } = usePlayer();
   const { settings, phase, settingsUnloaded } = useGameState();
-  const { changeSettings, resetGame } = useGameActions();
+  const { changeSettings, resetGame, saveFailureTeller } = useGameActions();
+  const mounted = useMounted();
   const { goStats, logOut, confirm } = useNavActions();
   const nav = useNavigate();
   const [edits, setEdits] = useState({}); // only unsaved edits, so settings that load after the page opens (#36) still show
@@ -160,8 +163,10 @@ export default function Settings() {
     setSaving(true);
     setNotice(null);
     setProfileError(""); // a refusal from the last try must not outlive a good save
+    const tellFailure = saveFailureTeller(); // for this sign-in: the profile's answer is awaited first
     const problems = [];
     let failed = false;
+    let settingsFailure;
     // The settings apply here at once; the promise is the save to the account, awaited below. After the profile's answer they could reset a hand dealt meanwhile (#238).
     // A preset picked in an old tab goes whole (#256): only what differs here would leave another tab's rules mixed into it. Likewise auto deal with rebet.
     const along = [...(resetsTable(pick(settingsChanged)) ? RESET_SETTINGS : []), ...(settingsChanged.includes("resetInitialBet") ? ["autoDeal"] : [])];
@@ -191,7 +196,7 @@ export default function Settings() {
         }
       }
       if (failed || missing || invalid.length) {
-        problems.push("Your profile isn't saved yet.");
+        problems.push(PROFILE_UNSAVED);
         toFocus.current = missing || wrong;
         reveal("account");
       }
@@ -199,8 +204,14 @@ export default function Settings() {
     if (request) {
       try {
         if (await request === false) return setSaving(false); // signed out meanwhile, as above
-      } catch { problems.push(settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE); }
+      } catch {
+        settingsFailure = settingsUnloaded ? UNLOADED_SAVE : FAILED_SAVE;
+        problems.push(settingsFailure);
+      }
     }
+    // The player has left the page (#260): what was sent and failed is told in a dialog, not a field that was never sent.
+    const untold = [failed && PROFILE_UNSAVED, settingsFailure].filter(Boolean).join(" ");
+    if (!mounted.current && untold) tellFailure(untold); // an empty one would clear another save's dialog
     setNotice(problems.length ? { text: problems.join(" "), error: true } : { text: "Saved" });
     setSaving(false);
   };

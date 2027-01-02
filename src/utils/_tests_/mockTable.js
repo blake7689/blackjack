@@ -16,7 +16,7 @@ function mockSettings(rng) {
   const pick = (list) => list[Math.floor(rng() * list.length)];
   const yes = (p = 0.5) => rng() < p;
   const common = { includeCutCard: yes(0.8), handSpots: pick([1, 1, 2, 3]), tripleDown: yes(0.3), tripleDrawsOnBust: yes(), doubleFaceDown: yes(0.3),
-    resetInitialBet: yes(), strategyHelp: "coach", chipValues: "5,25,100", currency: "USD" };
+    resetInitialBet: yes(), strategyHelp: "coach", chipValues: "1,5,25,100", currency: "USD" };
   const preset = yes() ? pick(Object.keys(RULE_PRESETS)) : null;
   const rules = preset ? { ...RULE_PRESETS[preset], deckCount: pick([1, 2, 4, 6, 8]) } : {
     deckCount: pick([1, 1, 2, 3, 6, 8]), dealerHoleBehaviour: pick(HOLES), dealerHitsSoft17: yes(), blackjackPayout: pick(["3:2", "6:5"]),
@@ -37,7 +37,7 @@ export const movesOf = (s, bank) => {
   return legalMoves(plain(hand), s.dealer.cards[0].rank, s.hands.filter((h) => h.spot === hand.spot).length, bank, s.settings);
 };
 
-// `watch` (each optional) sees: step({ before, after, fresh }) after every action, `fresh` being the ids of a new shoe asked for in it;
+// `watch` (each optional) sees: step({ before, after, bank, fresh }) after every action, `fresh` being the ids of a new shoe asked for in it;
 // betting({ s, bank, bettingId, tip }) before each deal, decision({ s, bank, coach, preset }) before every choice (true ends the session there), and
 // round({ s, start, bank, staked }) once it is settled. Answers the rounds played.
 export function playSession(seed, rounds, watch) {
@@ -69,7 +69,8 @@ export function playSession(seed, rounds, watch) {
       bank += e.kind !== "bet" ? e.amount : e.alreadyDeducted ? 0 : -e.amount;
     }
     while (s.pendingBets.length) s = gameReducer(s, { type: "BET_CONFIRMED", seq: s.pendingBets[0].seq });
-    watch.step?.({ before, after: s, fresh, action });
+    s = gameReducer(s, { type: "SIZE_BETS", balance: bank + s.betCircle }); // GameProvider's effect (#260)
+    watch.step?.({ before, after: s, bank, fresh, action });
   };
 
   step({ type: "START_GAME" });

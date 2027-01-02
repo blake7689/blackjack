@@ -112,6 +112,11 @@ describe('staticwebapp.config.json', () => {
     expect(Object.keys(config.globalHeaders).filter((name) => name.startsWith('Access-Control-'))).toEqual([]);
   });
 
+  it('caches /cards/* for a week (#260), and nothing else by a route', () => {
+    expect(config.routes).toEqual([{ route: '/cards/*', headers: { 'Cache-Control': 'public, max-age=604800' } }]);
+    expect(config.globalHeaders['Cache-Control']).toBeUndefined();
+  });
+
   it('sends the security headers: nosniff, a referrer policy and a CSP that allows only itself and the API', () => {
     const headers = config.globalHeaders;
     expect(headers['X-Content-Type-Options']).toBe('nosniff');

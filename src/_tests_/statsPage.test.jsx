@@ -765,3 +765,25 @@ describe("History and insurance money", () => {
     expect(insuranceNet(undefined) === 0).toBe(true); // -0: the row's `!== 0` hides it
   });
 });
+
+// A Custom round's misses are priced only under today's own Custom rules; where today's are a preset's, the list says why it has no costs (#260 L33).
+describe("Most missed with the Custom filter (#260 L33)", () => {
+  const LINE = "Costs for Custom rounds show only while your table rules are Custom.";
+  const shown = async (filter, rules) => {
+    cleanup();
+    await view({ path: "/stats#strategy", game: { settings: { ...initialGameState.settings, ...rules } } });
+    if (filter) await choose("Rules", filter);
+    expect(body("strategy").querySelector(".misses li")).not.toBeNull();
+    return within(body("strategy")).queryByText(LINE) !== null;
+  };
+
+  it("says so under the list only while today's table rules are a preset's", async () => {
+    expect(await shown("Custom")).toBe(true); // the default table is Vegas
+    expect(await shown("Custom", { blackjackPayout: "6:5" })).toBe(false);
+  });
+
+  it.each([null, "Vegas", "Europe"])("says nothing with the Rules filter at %s", async (filter) => {
+    expect(await shown(filter)).toBe(false);
+    expect(await shown(filter, { blackjackPayout: "6:5" })).toBe(false);
+  });
+});

@@ -222,3 +222,126 @@ test('auto deal leaves the cards of three hands a second each before taking them
   expect(await bar.evaluate((el) => el.getAnimations()[0].effect.getTiming().duration)).toBe(3000);
   await expect.poll(() => api.bets.length, { timeout: 30_000 }).toBeGreaterThan(3); // then the next round deals itself
 });
+
+// #260 L28, L29, L34: 568x320, a phone held sideways at its narrowest. The viewport is set here, so the phone and webkit projects check it too.
+// Seeds (as above): 397 deals K,K,6 under an ace with A,A,6 behind (naturals on spots 1 and 2); 24 one spot: A,J under a 6.
+test.describe('the results at 568x320 (#260)', () => {
+  test.use({ viewport: { width: 568, height: 320 }, reducedMotion: 'reduce' });
+
+  async function bet(page, seed, spots, help) {
+    await stubApi(page, { startCredits: 5000, settings: { ...VEGAS, handSpots: spots, playTimeout: 250, strategyHelp: help } });
+    await seedRandom(page, seed);
+    await login(page);
+    await btn(page, '$10 chip').click();
+    for (let n = 1; n <= spots; n++) await circle(page, n).click();
+    await btn(page, 'Deal').click();
+  }
+  // Three spots: each is asked in turn (even money for a natural, else insurance).
+  async function decline(page) {
+    const none = page.getByRole('group', { name: 'Offers' }).getByRole('button', { name: /^No thanks/ });
+    for (const n of [1, 2, 3]) {
+      await expect(page.locator('.msg')).toHaveText(new RegExp(`^Spot ${n}: `), { timeout: 20_000 });
+      await none.click();
+    }
+  }
+  // Every animation over, then the boxes: the first hand's total pill and result tag, its cards, every bet circle and the felt.
+  async function measure(page) {
+    await expect(page.locator('.flight-layer > *')).toHaveCount(0, { timeout: 10_000 });
+    await page.evaluate(() => document.fonts.ready);
+    await page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished)));
+    return page.evaluate(() => {
+      const box = (el) => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom }; };
+      // how far two boxes lie on each other: the smaller side of what they share
+      const on = (a, b) => Math.max(0, Math.min(Math.min(a.right, b.right) - Math.max(a.left, b.left), Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top)));
+      const first = document.querySelector('.seat:first-child');
+      const felt = box(document.querySelector('.felt'));
+      const outside = (r) => Math.max(0, felt.left - r.left, r.right - felt.right, felt.top - r.top, r.bottom - felt.bottom);
+      // how far the first letter's bottom-left (on the baseline, 1 px in for its side bearing) reaches past the felt's round corner
+      const pastCorner = (el) => {
+        const mark = document.createElement('span');
+        mark.style.cssText = 'display:inline-block;width:0;height:0'; // its bottom is the baseline
+        el.prepend(mark);
+        const letter = document.createRange();
+        letter.setStart(mark.nextSibling, 0);
+        letter.setEnd(mark.nextSibling, 1);
+        const x = letter.getBoundingClientRect().left + 1, y = mark.getBoundingClientRect().bottom;
+        mark.remove();
+        const r = parseFloat(getComputedStyle(document.querySelector('.felt')).borderBottomLeftRadius);
+        const dx = felt.left + r - x, dy = y - (felt.bottom - r);
+        return dx > 0 && dy > 0 ? Math.hypot(dx, dy) - r : 0;
+      };
+      const read = (el) => el && {
+        text: el.textContent, font: parseFloat(getComputedStyle(el).fontSize), outside: outside(box(el)), cut: el.scrollWidth - el.clientWidth,
+        onCircles: Math.max(0, ...[...document.querySelectorAll('.seat .spot')].map((c) => on(box(el), box(c)))),
+        onCards: Math.max(0, ...[...first.querySelectorAll('.card')].map((c) => on(box(el), box(c)))),
+      };
+      const tag = first.querySelector('.amt > .tag');
+      return {
+        seats: document.querySelectorAll('.seat').length, cards: first.querySelectorAll('.card').length, pill: read(first.querySelector('.pill')),
+        tag: tag && { ...read(tag), pastCorner: pastCorner(tag), under: tag.getBoundingClientRect().top - first.querySelector('.spot').getBoundingClientRect().bottom },
+      };
+    });
+  }
+
+  for (const help of ['off', 'coach']) {
+    for (const [hands, seed] of [[1, 24], [2, 397], [3, 397]]) {
+      test(`the first hand's "Blackjack!" pill stops short of every bet circle, ${hands} hand(s), help ${help} (L28)`, async ({ page }) => {
+        await bet(page, seed, hands, help);
+        if (hands === 3) await decline(page);
+        await stayToTheResults(page);
+        const { seats, pill } = await measure(page);
+        expect(seats).toBe(hands);
+        expect(pill.text).toBe('Blackjack!');
+        expect(pill.onCircles, 'px over a bet circle').toBeLessThanOrEqual(1.5); // 1.7 px clear on Windows; Linux draws the word wider
+        expect(pill.font).toBeGreaterThanOrEqual(12);
+        expect(pill.outside, 'px off the felt').toBeLessThanOrEqual(0.5);
+      });
+    }
+
+    for (const [word, seed] of [['BLACKJACK', 397], ['SURRENDER', 8956]]) {
+      test(`three uninsured hands: the first hand's ${word} tag leaves its cards uncovered, help ${help} (L29)`, async ({ page }) => {
+        await bet(page, seed, 3, help);
+        await decline(page);
+        if (word === 'SURRENDER') await page.getByRole('button', { name: /^Surrender/ }).click({ timeout: 20_000 }); // spot 1: 8,8 against the ace
+        await stayToTheResults(page);
+        const { cards, tag } = await measure(page);
+        expect(cards).toBeGreaterThanOrEqual(2);
+        expect(tag.text).toBe(word);
+        expect(tag.onCards, 'px over a card').toBeLessThanOrEqual(2.5); // Linux draws each word over 1 px wider (#256)
+        expect(tag.pastCorner, 'px of the first letter past the round corner').toBeLessThanOrEqual(1); // room for Linux's baseline
+        expect(tag.under, 'px under the bet circle').toBeGreaterThanOrEqual(1);
+        expect(tag.outside, 'px off the felt').toBeLessThanOrEqual(0.5);
+        expect(tag.cut, 'px of the word cut off').toBeLessThanOrEqual(1);
+        expect(tag.font).toBeGreaterThanOrEqual(12);
+      });
+    }
+  }
+
+  // No deal reaches this today (#260 L34): one spot, split, with the results put under the cards by hand, as useSeatsScroll's class does.
+  test('one spot split, Coach on: results under the cards start at their circle, not centred on it (L34)', async ({ page }) => {
+    await bet(page, 11892, 1, 'coach'); // 8,8 against a 4
+    await btn(page, 'Split').click({ timeout: 20_000 });
+    await expect(page.locator('.player-hand')).toHaveCount(2);
+    await stayToTheResults(page);
+    await measure(page);
+    await expect(page.locator('.board')).toHaveClass(/\btips\b/);
+    const read = (under) => page.locator('.seats').evaluate((row, forced) => {
+      row.classList.toggle('under', forced);
+      const seat = row.querySelector('.seat');
+      const [amt, circle] = [seat.querySelector(':scope > .amt'), seat.querySelector('.spot-row')];
+      const tag = amt.querySelector('.tag');
+      tag.className = 'tag surrender';
+      tag.textContent = 'SURRENDER'; // wider than the circle
+      const [a, c, t] = [amt, circle, tag].map((el) => el.getBoundingClientRect());
+      return { scroll: row.classList.contains('scroll'), justify: getComputedStyle(amt).justifySelf, width: a.width - c.width, amt: a.left - c.left, tag: t.left - c.left, wider: t.width - c.width };
+    }, under);
+    const centred = await read(false);
+    expect(centred.scroll).toBe(false);
+    expect(centred.justify).toBe('center'); // the Coach rule, as long as the results are beside the circle
+    const under = await read(true);
+    expect(under.wider).toBeGreaterThan(0);
+    expect(under.justify).toBe('end');
+    expect(Math.abs(under.width), 'as wide as the circle').toBeLessThanOrEqual(0.5);
+    expect(under.tag, 'the word starts at the circle, px from its left edge').toBeGreaterThanOrEqual(-0.5);
+  });
+});

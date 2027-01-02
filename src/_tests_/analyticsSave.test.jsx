@@ -327,7 +327,6 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     ["the Settings button", () => press("Settings"), "/settings"],
     ["the menu's Settings", () => menu("Settings"), "/settings"],
     ["the menu's Home", () => menu("Home"), "/"],
-    ["the menu's Log out", () => menu("Log out"), "/stats"],
   ])("%s asks Discard your changes? first", async (_, leave, to) => {
     const ctx = await mount();
     await flip(/^Show odds/);
@@ -338,8 +337,21 @@ describe("C18: the choices are drafts until the bar saves them", () => {
     await leave();
     await inDialog("Discard and leave");
     expect(ctx.at).toBe(to);
-    if (to === "/stats") expect(dialog("Log out?").textContent).not.toContain("Unsaved"); // nothing is left to lose
     expect([settingsSaves(), ctx.state.settings.showOdds, unload()]).toEqual([[], false, false]);
+  });
+
+  it("the menu's Log out asks only 'Log out?', which says the changes will be lost, and discards nothing before the yes (#260)", async () => {
+    const ctx = await mount();
+    await flip(/^Show odds/);
+    await menu("Log out");
+    expect(dialog("Discard your changes?")).toBeNull();
+    expect(dialog("Log out?").textContent).toContain("Your balance stays on your account. Unsaved changes will be lost.");
+    expect([odds(), count(), unload()]).toEqual([true, 1, true]);
+    await inDialog("Stay logged in");
+    expect([ctx.at, dialog(), odds(), count()]).toEqual(["/stats", null, true, 1]);
+    await menu("Log out");
+    await inDialog("Log out");
+    expect([ctx.at, settingsSaves(), ctx.state.settings.showOdds, unload()]).toEqual(["/", [], false, false]);
   });
 
   it("the rules sheet's Change rules link asks too", async () => {
@@ -355,6 +367,98 @@ describe("C18: the choices are drafts until the bar saves them", () => {
   });
 });
 
+const words = () => document.getElementById(dialog("Log out?").getAttribute("aria-describedby")).textContent;
+
+describe("L10: Log out with unsaved work (#260)", () => {
+  it("on Analytics with changed choices and an edited draft it says 'Unsaved changes', and keeps both on Stay logged in", async () => {
+    const ctx = await mount();
+    await flip(/^Show odds/);
+    await press("New strategy");
+    rename("Strategy editor", "Half done");
+    await menu("Log out");
+    expect(words()).toContain(" Unsaved changes will be lost.");
+    expect(words()).not.toContain("strategy changes");
+    await inDialog("Stay logged in");
+    expect([count(), odds(), ctx.strategies.draft.name]).toEqual([2, true, "Half done"]);
+  });
+
+  it("on Settings with its own changes and a strategy draft it says 'Unsaved changes', and keeps both on Stay logged in", async () => {
+    const ctx = await mount();
+    await press("New strategy");
+    rename("Strategy editor", "Half done");
+    await ctx.go("/settings");
+    await toggle("Gameplay");
+    await flip(/show the count/i);
+    await menu("Log out");
+    expect(words()).toContain(" Unsaved changes will be lost.");
+    expect(words()).not.toContain("strategy changes");
+    await inDialog("Stay logged in");
+    expect([count(), ctx.strategies.draft.name, sessionStorage.getItem("bj.strategyDraft") !== null]).toEqual([1, "Half done", true]);
+  });
+});
+
+describe("L11: an untouched new draft (#260)", () => {
+  const dirtyText = () => bar().querySelector(".dirty-txt").textContent;
+
+  it.each(KINDS)("a new $noun is named and not counted, asks nothing on leaving, and Discard drops it", async ({ noun, create, editor, puts }) => {
+    const ctx = await mount();
+    await press(create);
+    expect([dirtyText(), savable(), unload()]).toEqual([`New ${noun} not saved`, true, false]);
+    await press("Discard");
+    expect([bar(), screen.queryByRole("group", { name: editor }), puts()]).toEqual([null, null, []]);
+    await press(create);
+    await press("Table");
+    expect([dialog(), ctx.at]).toEqual([null, "/game"]);
+  });
+
+  it.each(KINDS)("Save sends an untouched new $noun", async ({ create, puts }) => {
+    await mount();
+    await press(create);
+    await save();
+    expect([puts().length, note(), bar()]).toEqual([1, "Saved", null]);
+  });
+
+  it("says 'New strategies' for both, and counts only real changes beside them", async () => {
+    await mount();
+    await press("New strategy");
+    await press("New betting strategy");
+    expect([dirtyText(), unload()]).toEqual(["New strategies not saved", false]);
+    await flip(/^Show odds/);
+    expect(dirtyText()).toBe("1 unsaved change");
+    rename("Strategy editor", "Mine");
+    expect(dirtyText()).toBe("2 unsaved changes");
+  });
+
+  it("Log out does not claim unsaved changes for it", async () => {
+    await mount();
+    await press("New strategy");
+    await menu("Log out");
+    expect(words()).not.toContain("Unsaved");
+  });
+});
+
+describe("L25: the automatic chunk reload and Analytics' unsaved work (#260)", () => {
+  // lazyReload's own question before it reloads
+  const reloadBlocked = () => { const e = Object.assign(new Event("beforeunload", { cancelable: true }), { autoReload: true }); window.dispatchEvent(e); return e.defaultPrevented; };
+
+  it.each(KINDS)("a kept $noun draft alone does not block it, and still warns a closed tab", async ({ create, editor }) => {
+    await mount();
+    await press(create);
+    rename(editor, "Changed");
+    expect([reloadBlocked(), unload()]).toEqual([false, true]);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("full"); });
+    rename(editor, "Not kept");
+    expect([reloadBlocked(), unload()]).toEqual([true, true]);
+    vi.restoreAllMocks();
+  });
+
+  it("unsaved choices still block it and warn a closed tab", async () => {
+    await mount();
+    await flip(/^Show odds/);
+    expect([reloadBlocked(), unload()]).toEqual([true, true]);
+  });
+});
+
 // One bar saves three parts: the choices, the strategy draft and the betting strategy draft. `fails` names the parts the server refuses.
 describe("C18: a part that fails is kept and named, the rest still saves", () => {
   const CHOICES = "Couldn't save your strategy settings to your account. They apply here until you reload.";
@@ -364,7 +468,9 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     const ctx = await mount();
     await flip(/^Show odds/);
     await press("New strategy");
+    rename("Strategy editor", "Mine");
     await press("New betting strategy");
+    rename("Betting strategy editor", "Ladder two");
     expect(count()).toBe(3);
     return ctx;
   };
@@ -417,7 +523,8 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
     fireEvent.click(within(screen.getByRole("group", { name: "Strategy editor" })).getByRole("button", { name: "Close" }));
     await flush();
     expect(screen.queryByRole("group", { name: "Strategy editor" })).toBeNull();
-    expect([note(), count()]).toEqual([PLAN, 1]);
+    // the other, still as it was opened, is named in the bar and not counted (#260)
+    expect([note(), bar().querySelector(".dirty-txt").textContent]).toEqual([PLAN, "New betting strategy not saved"]);
   });
 
   it("opens the Strategy section to show a refused editor while it was closed", async () => {

@@ -34,15 +34,15 @@ describe("guardImport (#169)", () => {
     expect(settled).not.toHaveBeenCalled();
   });
 
-  it("rethrows when the flag is already set, so a second failure does not loop", async () => {
+  it("answers stuck() when the flag is already set, so a second failure does not loop (#260)", async () => {
     sessionStorage.setItem(KEY, "1");
-    await expect(guardImport(() => Promise.reject(boom))()).rejects.toBe(boom);
+    expect(await guardImport(() => Promise.reject(boom), () => "stuck")()).toBe("stuck");
     expect(reload).not.toHaveBeenCalled();
   });
 
-  it("rethrows when the flag cannot be read or kept", async () => {
-    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => { throw new Error("blocked"); });
-    await expect(guardImport(() => Promise.reject(boom))()).rejects.toBe(boom);
+  it.each(["getItem", "setItem"])("answers stuck() when the flag cannot be kept (%s blocked) (#260)", async (method) => {
+    vi.spyOn(Storage.prototype, method).mockImplementation(() => { throw new Error("blocked"); });
+    expect(await guardImport(() => Promise.reject(boom), () => "stuck")()).toBe("stuck");
     expect(reload).not.toHaveBeenCalled();
   });
 });
@@ -70,13 +70,15 @@ describe("guardImport while a reload is not safe (#256)", () => {
     expect(load).toHaveBeenCalledOnce();
   });
 
-  it("after the one reload is used up: stuck() while unsafe, the chunk's own error once safe", async () => {
+  it("after the one reload is used up: stuck() while unsafe and once safe, never the chunk's error (#260)", async () => {
     sessionStorage.setItem(KEY, "1");
     const online = offline();
-    const guarded = guardImport(() => Promise.reject(boom), stuck);
+    const load = vi.fn(() => Promise.reject(boom));
+    const guarded = guardImport(load, stuck);
     expect(await guarded()).toBe("stuck");
     online.mockReturnValue(true);
-    await expect(guarded()).rejects.toBe(boom);
+    expect(await guarded()).toBe("stuck");
     expect(reload).not.toHaveBeenCalled();
+    expect(load).toHaveBeenCalledOnce();
   });
 });

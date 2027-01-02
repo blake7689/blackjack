@@ -84,7 +84,7 @@ test('a saved betting strategy is loaded with the account, and a 21st is refused
   await save(page);
   await expect(editor(page).getByRole('alert')).toHaveText('You can save at most 20 betting strategies.');
   await expect(note(page)).toHaveText("Your betting strategy isn't saved yet.");
-  await expect(page.getByRole('region', { name: 'Unsaved changes', exact: true })).toContainText('1 unsaved change');
+  await expect(page.getByRole('region', { name: 'Unsaved changes', exact: true })).toContainText('New betting strategy not saved'); // untouched: not counted (#260)
   expect(api.bettingPuts).toHaveLength(1);
 });
 
@@ -160,7 +160,7 @@ test('the simulator runs a preset beside basic strategy at a flat bet on the sam
   await btn(page, 'Run').click();
   await expect(page.locator('.sim-res .figs')).toBeVisible({ timeout: 45_000 });
   await expect(page.getByText('This run beside basic strategy at a flat bet on the same shoes')).toBeVisible();
-  await expect(page.locator('.sim-res .figs tr', { hasText: 'Average bet' }).locator('td').last()).toHaveText('$25');
+  await expect(page.locator('.sim-res .figs tr', { hasText: 'Average bet' }).locator('td').last()).toHaveText('$10'); // 1% of the $1,000 bankroll (#260)
   await expect(page.locator('.sim-res')).toContainText('bets by Martingale');
   await lightToo(page, 'a betting strategy run');
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
@@ -205,6 +205,59 @@ test('Overview over stored rounds: the best and worst dealer card and a part est
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
 });
 
+// #260: the built-in strategies bet in units of about 1% of the balance.
+const SHARE = 'One unit is about 1% of your balance and moves with it.';
+const pickerNote = (page) => page.locator('#nt-bettingId');
+
+test('the suggested bet and the picker\'s note follow the balance, and a run keeps its unit (#260)', async ({ page }) => {
+  await sit(page, { startCredits: 10_000 }, { bettingId: 'martingale', strategyHelp: 'coach' });
+  await expect(line(page)).toHaveText('Suggested bet $100');
+  await analytics(page, 'Strategy');
+  await expect(pickerNote(page)).toHaveText(`$100, doubled after each loss up to $3,200; a win goes back to $100. After six losses in a row it starts again at $100 without winning them back. If your balance can't cover a bet, it is smaller. ${SHARE}`);
+  await btn(page, 'Table').click();
+  await placeBet(page);
+  await btn(page, 'Deal').click();
+  await btn(page, 'Stand').click({ timeout: 20_000 });
+  await btn(page, 'Next hand').click({ timeout: 30_000 });
+  await placeBet(page);
+  await expect(line(page)).toContainText('Suggested bet $200'); // this seed's stand loses: the second step, of the same unit
+});
+
+// The longest amounts a built-in note states, on the narrowest phone, with Bet suggestions on and off; the simulator's note too.
+test('at 320 px the note with the largest amounts is whole, suggestions on or off, with no sideways scroll (#260)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await sit(page, { startCredits: 3_000_000 }, { bettingId: 'martingale', strategyHelp: 'coach' });
+  await expect(line(page)).toHaveText('Suggested bet $25,000');
+  const words = `$25,000, doubled after each loss up to $800,000; a win goes back to $25,000. After six losses in a row it starts again at $25,000 without winning them back. If your balance can't cover a bet, it is smaller. ${SHARE}`;
+  const whole = async (locator) => {
+    await locator.scrollIntoViewIfNeeded();
+    const box = await locator.boundingBox();
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(320);
+    expect(await locator.evaluate((el) => [el.scrollWidth - el.clientWidth, el.scrollHeight - el.clientHeight].filter((over) => over > 1)), 'text cut').toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
+  };
+
+  await analytics(page, 'Strategy');
+  await expect(pickerNote(page)).toHaveText(words);
+  await whole(pickerNote(page));
+  const toggle = page.getByRole('switch', { name: /^Bet suggestions/ });
+  const label = page.locator('label', { has: toggle });
+  for (const control of [picker(page).getByRole('radio', { name: 'Martingale' }), label]) expect((await control.boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await toggle.press('Space');
+  await expect(toggle).not.toBeChecked();
+  await expect(pickerNote(page)).toHaveText(`${words} Bet suggestions are off.`);
+  await whole(pickerNote(page));
+
+  await section(page, 'Simulator').click();
+  await page.getByRole('textbox', { name: 'Bankroll' }).fill('3000000');
+  await page.getByLabel('Betting strategy').and(page.locator('select')).selectOption('martingale');
+  const sim = page.locator('#sim-betting-note');
+  await expect(sim).toContainText('up to $800,000;');
+  await expect(sim).toContainText('One unit is about 1% of the bankroll.');
+  await whole(sim);
+});
+
 // The choice that follows the strategy is named after it (#252), and a 40-character name with no spaces must not push anything off a 320 px phone.
 test('the betting choice says whose own bets it is; a 40-character name fits at 320 px (#252)', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
@@ -238,4 +291,48 @@ test('the betting choice says whose own bets it is; a 40-character name fits at 
   await expect(select.locator('option', { hasText: 'own bets' })).toHaveCount(0);
   await page.getByLabel('Strategy', { exact: true }).and(page.locator('select')).selectOption('basic');
   await expect(select.locator('option').first()).toHaveText('None');
+});
+
+// #260: the save bar's words for untouched new drafts, and the dialog for a save that failed after /stats was left, on a phone.
+test('the new-draft save bar and the failed-save dialog fit a narrow phone, with 44 px buttons (#260)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await sit(page);
+  let refuse;
+  const refused = new Promise((resolve) => { refuse = resolve; });
+  await page.route('**/player/me/settings', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await refused;
+    return route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: '{"message":"Boom"}' });
+  });
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const bar = page.getByRole('region', { name: 'Unsaved changes', exact: true });
+  const tall = async (locator) => expect((await locator.boundingBox()).height).toBeGreaterThanOrEqual(44);
+
+  await analytics(page, 'Strategy');
+  await btn(page, 'New betting strategy').click();
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 667 });
+    await expect(bar).toContainText('New betting strategy not saved');
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    for (const name of ['Discard', 'Save changes']) await tall(bar.getByRole('button', { name }));
+  }
+  await btn(page, 'New strategy').click();
+  await expect(bar).toContainText('New strategies not saved');
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await bar.getByRole('button', { name: 'Discard' }).click();
+  await expect(bar).toHaveCount(0);
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.locator('label', { has: page.getByRole('switch', { name: /^Show odds/ }) }).click();
+  await save(page);
+  await btn(page, 'Table').click(); // left while the save is out
+  await expect(btn(page, '$10 chip')).toBeVisible();
+  refuse();
+  const dialog = page.getByRole('dialog', { name: "Couldn't save your strategy settings to your account. They apply here until you reload." });
+  await expect(dialog).toBeVisible();
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await tall(dialog.getByRole('button', { name: 'Close' }));
+  await expectNoSeriousA11y(page, 'the failed-save dialog');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });
