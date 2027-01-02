@@ -159,15 +159,33 @@ async function dealKing(page) {
 }
 const kingCard = (page) => page.locator('.seats .card', { has: page.getByRole('img', { name: 'king of diamonds' }) });
 const pictureWidth = (img) => img.evaluate((el) => (el.complete ? el.naturalWidth : 0));
-// The corner as text is on screen when taking it away changes the card's pixels, and covered by the picture when it does not.
+// The corner as text is on screen when taking it away changes the pixels where it is written, and covered by the picture when it does not.
+// Only strong changes count: under load two shots of one card can differ faintly, which a byte comparison read as the corner showing.
 async function cornerShows(card) {
-  const shot = () => card.screenshot({ animations: 'disabled' });
+  const page = card.page();
   const corner = card.locator('.cf-idx');
+  const boxes = await corner.locator('text').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().toJSON()));
+  const x = Math.min(...boxes.map((b) => b.left)), y = Math.min(...boxes.map((b) => b.top));
+  const clip = { x, y, width: Math.max(...boxes.map((b) => b.right)) - x, height: Math.max(...boxes.map((b) => b.bottom)) - y };
+  const shot = async () => (await page.screenshot({ clip, animations: 'disabled' })).toString('base64');
   const before = await shot();
   await corner.evaluate((el) => { el.style.visibility = 'hidden'; });
   const without = await shot();
   await corner.evaluate((el) => { el.style.visibility = ''; });
-  return !before.equals(without);
+  // The share of the area's pixels with a channel more than 64 of 255 apart. Decoded from bytes, so no data: URL or fetch for a CSP to block.
+  const changed = await page.evaluate(async (pngs) => {
+    const [a, b] = await Promise.all(pngs.map(async (png) => {
+      const image = await createImageBitmap(new Blob([Uint8Array.from(atob(png), (c) => c.charCodeAt(0))], { type: 'image/png' }));
+      const canvas = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      return context.getImageData(0, 0, image.width, image.height).data;
+    }));
+    let strong = 0;
+    for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((c) => Math.abs(a[i + c] - b[i + c]) > 64)) strong++;
+    return strong / (a.length / 4);
+  }, [before, without]);
+  return changed > 0.05;
 }
 
 test('a picture still on its way: the card shows its rank and suit until it arrives, and a face-down card has neither (#260)', async ({ page }) => {
