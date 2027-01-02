@@ -12,7 +12,7 @@ import { useBetting } from "../hooks/useStrategies";
 import { logoutPlayer } from "../utils/playerEngine";
 import { initialGameState } from "../utils/gameReducer";
 import { basicChart } from "../utils/strategy/charts";
-import { STANDARD_RULES } from "../utils/strategy/deviations";
+import { rulesFor, ruleText, STANDARD_RULES } from "../utils/strategy/deviations";
 import { recommend, card } from "../utils/strategy/recommend";
 import { SurrenderOptions } from "../utils/constants/ruleOptions";
 import { RULE_PRESETS } from "../utils/rulePresets";
@@ -784,7 +784,6 @@ describe("the simulator", () => {
 
 // #256: where the dealer hits soft 17 four standard figures differ from the stored ones; the picker shows the table's and writes the stored text.
 describe("count rules at a table where the dealer hits soft 17", () => {
-  const REFUSED = "That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.";
   const h17 = (patch, settings) => editing(patch, { dealerHitsSoft17: true, surrender: "late", ...settings });
   const list = STANDARD_RULES.split(",");
   // [cell, row as shown, the form's count, applies, move, the text it is stored as]
@@ -813,30 +812,34 @@ describe("count rules at a table where the dealer hits soft 17", () => {
     expect(strategyPuts()).toEqual([]);
   });
 
-  // 11 v A is the exception (#260 L12, below): its H17 figure is another shape, so changing it adds a rule
-  it.each(FOUR.filter(([id]) => id !== "h11vA"))("%s: Change leaves one rule, in the stored one's place", async (id, _, __, applies, ___, stored) => {
-    await h17();
+  it.each(FOUR)("%s: a change is for this table only, the stored rule stays, and changing back leaves nothing to save (#260 L13)", async (id, _, count, applies, action, stored) => {
+    await h17({ countRules: STANDARD_RULES }); // a list already written out, so a change and back is the same text
     openCell(id);
     await click(change());
     set("Count", 6);
     await inDialog("Save rule");
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toContain(applies === "true" ? "Under +6" : "At +6 or more");
+    await click(change());
+    set("Count", count);
+    await inDialog("Save rule");
+    await inDialog("Cancel"); // the text is the one opened with
+    expect(bar()).toBeNull();
+    openCell(id);
+    await click(change());
+    set("Count", 6);
+    await inDialog("Save rule");
     await inDialog("Done");
     await saveStrategy();
-    const saved = strategyPuts()[0].countRules.split(",");
-    expect(saved).toHaveLength(list.length);
-    expect(saved.filter((r) => r.startsWith(id))).toHaveLength(1);
-    expect(saved[list.indexOf(stored)].startsWith(id)).toBe(true);
-    expect(saved).not.toContain(stored);
+    const added = `${id}${applies === "true" ? "b" : "g"}6${{ double: "D", hit: "H", surrender: "R" }[action]}h`;
+    expect(strategyPuts()[0].countRules).toBe(list.flatMap((r) => (r === stored ? [r, added] : [r])).join(","));
   });
 
   // #260 L12-L14: the one stored list, as the editor saves it, played at both kinds of table.
-  const NOTE = "A change from the standard count applies whether the dealer hits or stands on soft 17.";
+  const NOTE = (hits) => `Changes here are for tables like yours: the dealer ${hits ? "hits" : "stands on"} soft 17.`;
   const table = (dealerHitsSoft17) => ({ ...initialGameState.settings, ...RULE_PRESETS.Vegas, dealerHitsSoft17, surrender: SurrenderOptions.LATE });
   const elevenVsAce = (countRules, dealerHitsSoft17, tc) => recommend({ cards: ["6", "5"].map(card) }, card("ace"),
     { hit: true, stand: true, double: true, split: false, surrender: false }, { ...strat(), chart: null, countRules }, tc, table(dealerHitsSoft17)).action;
-  const without = (text) => list.filter((r) => r !== text).join(",");
   const focused = (text) => { expect(document.activeElement.getAttribute("data-change")).toBe(text); };
   const saveAll = async () => {
     await inDialog("Done");
@@ -860,48 +863,35 @@ describe("count rules at a table where the dealer hits soft 17", () => {
     set("Count", -3);
     await inDialog("Save rule");
     expect(rows()).toEqual(["Under -3, hit"]);
-    focused("h11vAb-3H");
+    focused("h11vAb-3Hh");
     const saved = await saveAll();
-    expect(saved).toBe(`${STANDARD_RULES},h11vAb-3H`); // 23 rules: h11vAg1D kept in its place
+    expect(saved).toBe(STANDARD_RULES.replace("h11vAg1D", "h11vAg1D,h11vAb-3Hh")); // 23 rules: h11vAg1D kept in its place
     expect([-4, -3, -2, 1].map((tc) => elevenVsAce(saved, true, tc))).toEqual(["hit", "double", "double", "double"]);
     expect([-4, 0, 1, 2].map((tc) => elevenVsAce(saved, false, tc))).toEqual(["hit", "hit", "double", "double"]);
   });
 
-  it.each(FOUR)("%s: only 11 v A's H17 figure locks Applies and Move, until a count of the player's takes its place (#260 L12)", async (id) => {
-    const locked = () => ["Count", "Applies", "Move"].map((label) => within(form()).getByLabelText(label).disabled);
-    const said = () => !!within(form()).queryByText("Only the count of this rule can change.");
-    await h17();
-    openCell(id);
-    await click(change());
-    expect(locked()).toEqual([false, id === "h11vA", id === "h11vA"]);
-    expect(said()).toBe(id === "h11vA");
-    set("Count", 6);
-    await inDialog("Save rule");
-    expect(form()).toBeNull();
-    await click(change());
-    expect(locked()).toEqual([false, false, false]);
-    expect(said()).toBe(false);
-  });
-
-  it("h11vA: an added 'hit under' takes the H17 figure's place on show too (#260 L12)", async () => {
+  it("h11vA: an added 'hit under' takes the H17 figure's place on show, for this table only (#260 L12)", async () => {
     await h17();
     openCell("h11vA");
     await addRule(-3, true, "hit");
     expect(rows()).toEqual(["Under -3, hit"]);
-    expect(elevenVsAce((await saveAll()), true, -2)).toBe("double");
+    const saved = await saveAll();
+    expect(saved).toBe(`${STANDARD_RULES},h11vAb-3Hh`);
+    expect([elevenVsAce(saved, true, -2), elevenVsAce(saved, false, -2), elevenVsAce(saved, false, 1)]).toEqual(["double", "hit", "double"]);
   });
 
-  it.each(FOUR)("%s removed: typing the table's figure brings the stored rule back (#260 L14)", async (id, row, count, applies, action, stored) => {
-    await h17({ countRules: without(stored) });
+  it.each(FOUR)("%s removed: typing the table's figure again leaves nothing to save (#260 L14)", async (id, row, count, applies, action, stored) => {
+    await h17({ countRules: STANDARD_RULES });
     openCell(id);
-    expect(rows()).toEqual([]);
+    await click(remove());
     await addRule(count, applies, action);
     expect(rows().map((r) => r.replace(/ when you can't surrender$/, ""))).toEqual([row]);
     focused(stored);
-    expect((await saveAll()).split(",")).toEqual([...without(stored).split(","), stored]);
+    await inDialog("Cancel"); // the text is the one opened with
+    expect(bar()).toBeNull();
   });
 
-  it("h11vA: back to the table's figure with the stored rule listed stores what was typed (#260 L14)", async () => {
+  it("h11vA: back to the table's figure leaves the other table's 'hit under' to it (#260 L14)", async () => {
     await h17({ countRules: `${STANDARD_RULES},h11vAb-3H` });
     openCell("h11vA");
     expect(rows()).toEqual(["Under -3, hit"]);
@@ -909,8 +899,21 @@ describe("count rules at a table where the dealer hits soft 17", () => {
     set("Count", -1);
     await inDialog("Save rule");
     expect(rows()).toEqual(["Under -1, hit"]);
-    focused("h11vAb-1H");
-    expect(await saveAll()).toBe(`${STANDARD_RULES},h11vAb-1H`);
+    focused("h11vAg1D");
+    expect(await saveAll()).toBe(`${STANDARD_RULES},h11vAb-3Hs`);
+  });
+
+  it("a removal that would make the text too long for the server is refused in words, and changes nothing", async () => {
+    await h17({ countRules: ["h10vAg4D", ...Array(37).fill("p10v10b-20Ph"), "h9v10b-10H"].join(",") }); // 500 characters
+    openCell("h10vA");
+    await click(remove());
+    expect(within(dialog()).getByRole("alert").textContent).toBe("Your count rules would be too long to save. Remove another rule first.");
+    expect(rows()).toEqual(["At +3 or more, double"]);
+    await click(change());
+    expect(within(dialog()).queryByRole("alert")).toBeNull();
+    await inDialog("Cancel rule");
+    await inDialog("Cancel");
+    expect(bar()).toBeNull();
   });
 
   it("at 40 rules, changing 11 v A is refused: it would be the 41st (#260 L12)", async () => {
@@ -926,22 +929,22 @@ describe("count rules at a table where the dealer hits soft 17", () => {
     expect(bar()).toBeNull();
   });
 
-  it.each([["hits", true], ["stands on", false]])("says a change applies to both tables on the four cells, and no other, where the dealer %s soft 17 (#260 L13)", async (_, dealerHitsSoft17) => {
+  it.each([["hits", true], ["stands on", false]])("says a change is for tables like this one on the four cells, and no other, where the dealer %s soft 17 (#260 L13)", async (_, dealerHitsSoft17) => {
     await editing({}, { dealerHitsSoft17, surrender: "late" });
     const noted = [];
     const ids = ["h10vA", "h11vA", "h15vA", "h12v6", "h10v10", "h11v10", "h12v5", "h15v10", "h16vA", "h9v2", "h16v10", "p5vA"];
     for (const id of ids) {
       openCell(id);
-      if (within(dialog()).queryByText(NOTE)) noted.push(id);
+      if (within(dialog()).queryByText(NOTE(dealerHitsSoft17))) noted.push(id);
       await inDialog("Cancel");
       if (id[0] === "p") fireEvent.click(screen.getByRole("radio", { name: /^Hard/ }));
     }
     await press("Insurance rule");
-    expect(within(dialog()).queryByText(NOTE)).toBeNull();
+    expect(within(dialog()).queryByText(NOTE(dealerHitsSoft17))).toBeNull();
     expect(noted).toEqual(["h10vA", "h11vA", "h15vA", "h12v6"]);
   });
 
-  it.each(FOUR)("%s: Remove leaves none", async (id, _, __, ___, ____, stored) => {
+  it.each(FOUR)("%s: Remove leaves none here, and the stored rule for a dealer who stands", async (id, _, __, ___, ____, stored) => {
     await h17();
     openCell(id);
     await click(remove());
@@ -950,19 +953,57 @@ describe("count rules at a table where the dealer hits soft 17", () => {
     await inDialog("Done");
     expect(cell(id).dataset.count).toBeUndefined();
     await saveStrategy();
-    expect(strategyPuts()[0].countRules).toBe(list.filter((r) => r !== stored).join(","));
+    expect(strategyPuts()[0].countRules).toBe(list.map((r) => (r === stored ? `${r}s` : r)).join(","));
   });
 
-  it("refuses the stands-on-17 figure and takes another count", async () => {
+  it("takes the stands-on-17 figure as this table's own", async () => {
     await h17();
     openCell("h10vA");
     await click(change());
     set("Count", 4);
     await inDialog("Save rule");
-    expect(within(dialog()).getByRole("alert").textContent).toBe(REFUSED);
-    set("Count", 5);
+    expect(rows()).toEqual(["At +4 or more, double"]);
+    await inDialog("Done");
+    await saveStrategy();
+    expect(strategyPuts()[0].countRules.split(",").filter((r) => r.startsWith("h10vA"))).toEqual(["h10vAg4D", "h10vAg4Dh"]);
+  });
+
+  it.each([["hits", true], ["stands on", false]])("the three a cell are counted for each kind of table, and said so, where the dealer %s soft 17 (#260)", async (_, dealerHitsSoft17) => {
+    // three for this table, and one for the other that takes no room here
+    const [mine, other] = dealerHitsSoft17 ? ["h", "s"] : ["s", "h"];
+    await editing({ countRules: `h15vAg2R${mine},h15vAg4S${mine},h15vAg6H${mine},h15vAg8H${other}` }, { dealerHitsSoft17, surrender: "late" });
+    openCell("h15vA");
+    expect(rows()).toHaveLength(3);
+    const add = () => within(dialog()).getByRole("button", { name: "Add count rule" });
+    expect(add().getAttribute("aria-disabled")).toBe("true");
+    expect(within(dialog()).getByText("A cell takes up to 3 count rules for each kind of table.")).toBeTruthy();
+    await click(add());
+    expect(form()).toBeNull();
+    await click(within(dialog()).getAllByRole("button", { name: /^Remove rule/ })[0]);
+    expect(rows()).toHaveLength(2);
+    expect(add().getAttribute("aria-disabled")).toBe("false");
+  });
+
+  it.each(FOUR)("%s: at a stand-on-17 table a change and a removal leave the H17 figure as it was (#260 L13)", async (id, _, __, ___, ____, stored) => {
+    await editing({ countRules: STANDARD_RULES }, { dealerHitsSoft17: false, surrender: "late" });
+    const h17Shown = () => {
+      const { own, standard } = rulesFor(strategyPuts().at(-1).countRules, table(true));
+      return [...own, ...standard].filter((r) => r.cell === id).map(ruleText);
+    };
+    const figure = rulesFor(STANDARD_RULES, table(true)).standard.find((r) => r.cell === id);
+    openCell(id);
+    await click(change());
+    set("Count", 7);
     await inDialog("Save rule");
-    expect(rows()).toEqual(["At +5 or more, double"]);
+    expect(document.activeElement).toBe(change());
+    await saveAll();
+    expect(strategyPuts().at(-1).countRules.split(",")).toContain(`${stored.replace(/-?\d+(?=.$)/, "7")}s`);
+    expect(h17Shown()).toEqual([ruleText(figure)]);
+    openCell(id);
+    await click(remove());
+    expect(rows()).toEqual([]);
+    await saveAll();
+    expect(h17Shown()).toEqual([ruleText(figure)]);
   });
 
   it("marks all four cells with the table's figures, and leaves moved and own ones as written", async () => {

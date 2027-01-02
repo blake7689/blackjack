@@ -121,7 +121,7 @@ test('a count rule added to a cell is saved and is what Coach says at the table 
   await expect(line(page)).toContainText('Hit');
 });
 
-test('where the dealer hits soft 17 the picker shows the table\'s count and refuses the other one (#256)', async ({ page }) => {
+test('where the dealer hits soft 17 the picker shows the table\'s count and saves a change for that table only (#256, #260)', async ({ page }) => {
   await page.setViewportSize({ width: 375, height: 667 });
   const api = await sit(page); // Vegas: the dealer hits soft 17
   await analytics(page, 'Strategy');
@@ -136,8 +136,10 @@ test('where the dealer hits soft 17 the picker shows the table\'s count and refu
   await dialog.getByRole('button', { name: /^Change rule/ }).click();
   await dialog.getByRole('combobox', { name: 'Count' }).selectOption('4');
   await dialog.getByRole('button', { name: 'Save rule' }).click();
-  await expect(dialog.getByRole('alert')).toHaveText('That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.');
-  await lightToo(page, 'the cell picker with the soft 17 refusal');
+  await expect(dialog.locator('.rules li span')).toHaveText(['At +4 or more, double']);
+  await expect(dialog.getByText('Changes here are for tables like yours: the dealer hits soft 17.')).toBeVisible();
+  await dialog.getByRole('button', { name: /^Change rule/ }).click();
+  await lightToo(page, 'the cell picker with the soft 17 note and form');
   expect(await dialog.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((e) => e.clientWidth && e.scrollWidth - e.clientWidth > 1 && getComputedStyle(e).overflowX !== 'visible' && !e.matches('select, .sr-only')).map((e) => e.className))).toEqual([]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
   for (const name of ['Save rule', 'Cancel rule']) expect((await dialog.getByRole('button', { name }).boundingBox()).height).toBeGreaterThanOrEqual(44);
@@ -148,7 +150,52 @@ test('where the dealer hits soft 17 the picker shows the table\'s count and refu
   await save(page);
   await expect.poll(() => api.strategyPuts.length).toBe(1);
   const saved = api.strategyPuts[0].body.countRules.split(',').filter((r) => r.startsWith('h10vA'));
-  expect(saved).toEqual(['h10vAg5D']);
+  expect(saved).toEqual(['h10vAg4D', 'h10vAg5Dh']);
+});
+
+test('a count rule saved for one soft 17 rule is still that table\'s after a reload, and the other table keeps its own (#260)', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  const api = await sit(page); // Vegas: the dealer hits soft 17
+  await analytics(page, 'Strategy');
+  await btn(page, 'New strategy').click();
+  const form = page.getByRole('group', { name: 'Strategy editor' });
+  await form.getByLabel('Name', { exact: true }).fill('Soft');
+  await form.locator('label', { has: page.getByRole('switch', { name: /Deviations/ }) }).click();
+  const tenVsAce = page.locator('[data-cell="h10vA"]');
+  const dialog = page.getByRole('dialog');
+  const rows = dialog.locator('.rules li span');
+  const sideways = async () => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
+    expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  };
+  await tenVsAce.click();
+  await dialog.getByRole('button', { name: /^Change rule/ }).click();
+  await dialog.getByRole('combobox', { name: 'Count' }).selectOption('5');
+  await sideways(); // the form
+  await dialog.getByRole('button', { name: 'Save rule' }).click();
+  await expect(rows).toHaveText(['At +5 or more, double']);
+  await sideways(); // the row and the note
+  for (const name of [/^Change rule/, /^Remove rule/, 'Add count rule']) expect((await dialog.getByRole('button', { name }).boundingBox()).height).toBeGreaterThanOrEqual(44);
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await save(page);
+  await expect(note(page)).toHaveText('Saved');
+  const [{ body }] = api.strategyPuts;
+  expect(body.countRules.split(',').filter((r) => r.startsWith('h10vA'))).toEqual(['h10vAg4D', 'h10vAg5Dh']);
+
+  // a reload reads the list back from the account; the table's soft 17 rule decides which figure is on show
+  for (const [hits, mark, row] of [[true, '+5', 'At +5 or more, double'], [false, '+4', 'At +4 or more, double'], [true, '+5', 'At +5 or more, double']]) {
+    api.account.settings = { ...api.account.settings, dealerHitsSoft17: hits };
+    await page.reload();
+    await section(page, 'Strategy').click();
+    await btn(page, 'Edit Soft').click();
+    await expect(tenVsAce).toHaveAttribute('data-count', mark);
+    await tenVsAce.click();
+    await expect(rows).toHaveText([row]);
+    await expect(dialog.getByText(`Changes here are for tables like yours: the dealer ${hits ? 'hits' : 'stands on'} soft 17.`)).toBeVisible();
+    await sideways();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  }
+  expect(api.strategyPuts).toHaveLength(1); // looking writes nothing
 });
 
 test('the simulator runs a preset beside basic strategy at a flat bet on the same shoes (#252)', async ({ page }) => {
