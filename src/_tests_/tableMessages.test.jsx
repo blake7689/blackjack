@@ -170,7 +170,7 @@ describe("Hints (the default)", () => {
   it("every result shows at once, with its screen reader line", () => {
     const { container } = hints({ gamePhase: GamePhases.RESULTS, verdict, heard: "You win, 19 to 18" });
     expect(container.querySelector(".verdict.win b").textContent).toBe("WIN");
-    expect(container.querySelector(".sr-only").textContent).toBe("You win, 19 to 18");
+    expect(container.querySelector(".msg > .sr-only").textContent).toBe("You win, 19 to 18");
   });
 
   it("a line that is not shown is not in the page at all: no text, no hidden copy for a screen reader; the live region stays", () => {
@@ -295,7 +295,7 @@ describe("the board with an earlier round's late refusal", () => {
     const line = draw(state);
     expect(line.getAttribute("aria-live")).toBe("polite");
     expect(line.querySelector(".verdict b").textContent).toBe("WIN");
-    expect(line.querySelector(".sr-only").textContent).toBe("Hand 1: win, 19. Dealer: 17.");
+    expect(line.querySelector(":scope > .sr-only").textContent).toBe("Hand 1: win, 19. Dealer: 17.");
     expect(line.textContent).not.toContain("refused");
     expect(line.querySelector(".notice")).toBeNull();
   });

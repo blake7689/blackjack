@@ -26,7 +26,7 @@ export function handKind(hand) {
 export const tagOf = (hand) => { const kind = handKind(hand); return kind && { kind, text: WORDS[kind].replace("!", "") }; };
 
 // The round's verdict once every hand is settled, else null. One hand names its result (and says how its insurance went); several show the net
-// (WIN, LOSE or PUSH). `amt` is the signed net, null when it is 0.
+// (WIN, LOSE or PUSH). `amt` is the signed net, null when it is 0; the line only says it (#260: the dock shows it).
 export function verdictOf(hands) {
   if (!hands.length || hands.some((h) => h.result === HandResult.NONE)) return null;
   const net = roundNet(hands);

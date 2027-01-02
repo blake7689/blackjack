@@ -399,7 +399,7 @@ test('a refusal that arrives a round late never replaces the new round\'s verdic
   await expect(line).toHaveText(notice);
   await stay.click();
   await expect(line.locator('.verdict')).toBeVisible({ timeout: 30_000 });
-  await expect(line.locator('.sr-only')).toHaveText(/^Hand 1: .+ Dealer: .+\.$/);
+  await expect(line.locator(':scope > .sr-only')).toHaveText(/^Hand 1: .+ Dealer: .+\.$/);
   await expect(line).not.toContainText('refused');
   await page.getByRole('button', { name: 'Next hand' }).click();
   await expect(line).toHaveText(notice, { timeout: 15_000 }); // back at the betting step

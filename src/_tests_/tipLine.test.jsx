@@ -235,7 +235,7 @@ describe("the table with Strategy help", () => {
     rerender(<GameBoard />);
     const line = "Worth knowing. Next time: hit 16 against a 10.";
     expect(tipText(container)).toBe(line);
-    const heard = () => container.querySelector(".msg .sr-only:last-child").textContent;
+    const heard = () => container.querySelector(".msg > .sr-only:last-child").textContent;
     expect(heard()).toBe(`Round tip: ${line}`);
     expect(screen.getByText(`Round tip: ${line}`)).toBeTruthy();
     expect(screen.getByText(line)).toBeTruthy(); // the line's exact words are found once
