@@ -7,7 +7,7 @@ import { canHit, canSplit, canDouble, canSurrender, cents, handActions, insuranc
 import { cardsRemaining, shownTrueCount } from "./cards";
 import { RESET_SETTINGS, SETTING_RANGES } from "./constants/settingKeys";
 import { gradeDecision, STRATEGIES, strategyOf, UNLOADED } from "./strategy/recommend";
-import { nextStep, PRESETS, samePlan } from "./strategy/betting";
+import { nextStep, nextUnit, PRESETS, samePlan } from "./strategy/betting";
 import { roundSummary } from "./strategy/roundSummary";
 import { naturals, sessionMarks } from "./strategy/roundTips";
 import { DEFAULT_CHIP_VALUES, parseChipValues } from "./chips";
@@ -113,6 +113,8 @@ export const initialGameState = {
   betting: null,
   betStep: 0,
   stepBefore: null, // the step the latest settle moved from, in case its payout is refused; null once the plan changes
+  betUnit: 0, // the presets' unit in money (#260, SIZE_BETS); 0 = not worked out yet. Session only.
+  unitBefore: 0, // its value at that settle, put back with the step
   betTc: 0, // the shown true count the round was bet at
   betShoe: 0, // the shoe it was bet in: it may run out mid-round, and the round is still filed under this one (#238)
   // Since sign-in (FINISH_RESULTS adds the round's; SIGN_OUT clears it): graded choices, and settled rounds with their net money,
@@ -494,7 +496,7 @@ function finishResults(state) {
   const net = roundNet(hands);
   const { beat, ...marks } = marksOf(state, net);
   const session = { ...tallied(state.ungraded ? state.session : addToSession(state.session, played), net), ...marks, rounds: n, last: { seq: state.creditSeq + 1, staked } };
-  return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: stepAfter(state.betting, state.betStep, net), stepBefore: state.betStep,
+  return credit({ ...state, phase: GamePhases.POST_ROUND, session, betStep: stepAfter(state.betting, state.betStep, net), stepBefore: state.betStep, unitBefore: state.betUnit,
     lastRound: state.ungraded ? null : { n, decisions, hands, dealer, strategy, settings, marks: { beat, ...marks } } },
     { kind: "settle", amount: payout, ...(round && { round }) });
 }
@@ -524,6 +526,12 @@ export function gameReducer(state, action) {
 
     case "SET_BETTING": // the step belongs to the way of betting: another one starts at its first
       return { ...state, betting: action.plan, ...(!samePlan(state.betting, action.plan) && { betStep: 0, stepBefore: null }) };
+
+    case "SIZE_BETS": { // `balance` (credits and circles) from GameProvider: the unit moves only between runs and before a deal, never under one
+      if (state.betStep !== 0 || (state.phase !== GamePhases.NONE && state.phase !== GamePhases.PRE_DEAL)) return state;
+      const betUnit = nextUnit(state.betUnit, cents(action.balance)); // not state.betCircle: it may be newer than the sender's credits
+      return betUnit === state.betUnit ? state : { ...state, betUnit };
+    }
 
     case "SIGN_OUT": // no credit event: the chips on the table leave with the player (#195); both counters are remembered outside this state, so they never restart
       return { ...initialGameState, settings: state.settings, creditSeq: state.creditSeq, shoeSeq: state.shoeSeq };
@@ -690,7 +698,8 @@ export function gameReducer(state, action) {
           notice: state.autoDealBroke ? refusedAndBroke(action.payout, state.brokeRebet) : null, // the newest message wins the line, but never loses why auto deal paused
           ...(unpaid && { session: { ...tallied(tallied(state.session, cents(action.payout - last.staked), -1), -last.staked), streak: 0 }, lastRound: null }), // no run spans a refused payout
           // The round netted -staked, so the plan's step moves as for that.
-          ...(unpaid && state.stepBefore !== null && { betStep: stepAfter(state.betting, state.stepBefore, -last.staked) }) };
+          // The unit goes back with it: it may have moved after the round looked like it ended the run.
+          ...(unpaid && state.stepBefore !== null && { betStep: stepAfter(state.betting, state.stepBefore, -last.staked), betUnit: state.unitBefore }) };
       }
       const bet = state.pendingBets.find((b) => b.seq === action.seq);
       if (!bet) return state; // answered already, or the table was reset

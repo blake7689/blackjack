@@ -1641,7 +1641,7 @@ describe("GameProvider: a chosen strategy or betting plan that has not loaded (#
 
   it("a preset plan needs no list: it suggests its bet while the strategies load", async () => {
     const { ctx } = await table({ strategyId: ID, bettingId: "martingale" });
-    expect(tip(ctx).text).toBe("Suggested bet $25");
+    expect(tip(ctx).text).toBe("Suggested bet $10"); // 1% of the 1,000 balance (#260)
   });
 });
 

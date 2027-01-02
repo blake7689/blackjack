@@ -209,15 +209,16 @@ describe("between rounds", () => {
     expect(tip(between({ session: { ...sofar, net: -1234.5 } }, "check")).text).toMatch(/^Session -\$1,234\.50 · /);
   });
 
-  const ramp = { ...STRATEGIES["basic-dev"], betRamp: "10:1,2,3,4,5" };
+  const ramp = { ...STRATEGIES["basic-dev"], id: "own-ramp", betRamp: "10:1,2,3,4,5" };
   it.each([[-3, "$10"], [0, "$10"], [1, "$10"], [2, "$20"], [3, "$30"], [4, "$40"], [5, "$50"], [11, "$50"]])(
     "Coach with a ramp at TC %i suggests %s", (count, bet) => {
       expect(tip(between({ strategy: ramp, runningCount: count })).text).toBe(`Suggested bet ${bet}`);
     });
 
-  it("the built-in deviations ramp is 25 x 1, 1, 2, 4, 8 units", () => {
-    const at = (count) => tip(between({ strategy: STRATEGIES["basic-dev"], runningCount: count })).text.split(" · ")[0];
-    expect([1, 2, 3, 4, 5].map(at)).toEqual(["$25", "$25", "$50", "$100", "$200"].map((bet) => `Suggested bet ${bet}`));
+  it("the built-in deviations ramp is 1, 1, 2, 4, 8 of the table's unit (#260)", () => {
+    const at = (betUnit) => (count) => tip(between({ strategy: STRATEGIES["basic-dev"], betUnit, runningCount: count })).text.split(" · ")[0];
+    expect([1, 2, 3, 4, 5].map(at(25))).toEqual(["$25", "$25", "$50", "$100", "$200"].map((bet) => `Suggested bet ${bet}`));
+    expect([1, 2, 3, 4, 5].map(at(10))).toEqual(["$10", "$10", "$20", "$40", "$80"].map((bet) => `Suggested bet ${bet}`));
   });
 
   it("uses the true count, not the running one, and puts the suggestion on its own row under the session", () => {
@@ -236,7 +237,7 @@ describe("between rounds", () => {
 
 // Before the deal the first row is what happened and the second what to bet (#252 round 2): the round's tip no longer hides the bet.
 describe("the two rows before the deal", () => {
-  const ramp = { ...STRATEGIES["basic-dev"], betRamp: "10:1,2,3,4,5" };
+  const ramp = { ...STRATEGIES["basic-dev"], id: "own-ramp", betRamp: "10:1,2,3,4,5" };
   // a round played with Coach, then the next betting step, the round's tip still kept (auto deal)
   const swept = (extra) => {
     const done = finish(act(dealt(["10", "10", "9", "7"], { rules: { resetInitialBet: true, autoDeal: true } }), "STAND"));
@@ -325,7 +326,7 @@ describe("a custom strategy", () => {
 
 // Round 1 (#250): the suggestion never asks more of a spot than the balance covers over the spots in play.
 describe("the suggested bet and the balance", () => {
-  const ramp = (unit) => ({ ...STRATEGIES["basic-dev"], betRamp: `${unit}:1,1,1,1,1` });
+  const ramp = (unit) => ({ ...STRATEGIES["basic-dev"], id: "own-ramp", betRamp: `${unit}:1,1,1,1,1` });
   const line = ({ unit = 100, credits, spots = 1, circle = 0, chips }) => {
     const s = between({ strategy: ramp(unit), betCircle: circle });
     return tip({ ...s, settings: { ...s.settings, handSpots: spots, ...(chips && { chipValues: chips }) } }, { credits }).text;

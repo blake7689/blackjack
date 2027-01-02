@@ -121,6 +121,13 @@ export function GameProvider({ children }) {
     }
   }, [state.creditEvents, applyCreditEvent]);
 
+  // The built-in betting strategies' unit follows the balance (#260). Declared after the credit events, so the credits and this render's circle agree;
+  // they are added here, as the reducer's circle may already hold a bet queued ahead of this action.
+  const { betCircle, phase, betStep, betUnit } = state;
+  useEffect(() => {
+    if (signedIn) dispatch({ type: "SIZE_BETS", balance: getCredits() + betCircle });
+  }, [signedIn, player?.credits, betCircle, phase, betStep, betUnit, getCredits]);
+
   // A sign-out asks for the settle it would lose (#256): the reducer is pure, so this is what paying the results on show would emit.
   // At Log out stateRef still holds them: resetGame's render comes after logout() has asked.
   useEffect(() => holdUnsettled?.(() => gameReducer(stateRef.current, { type: "FINISH_RESULTS" })

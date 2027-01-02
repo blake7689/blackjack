@@ -7,7 +7,7 @@ import { useBetting, useStrategies } from "../../hooks/useStrategies";
 import { APP_SETTINGS, bettingNote, loadingWords, strategyNote } from "../../utils/ruleCatalog";
 import { RULE_PRESETS } from "../../utils/rulePresets";
 import { cleanParams } from "../../utils/sim/params";
-import { bettingChoices, planFor, UNLOADED_PLAN } from "../../utils/strategy/betting";
+import { bettingChoices, planFor, sized, unitFor, UNLOADED_PLAN } from "../../utils/strategy/betting";
 import { strategyFor, UNLOADED } from "../../utils/strategy/recommend";
 import { defaultName, LENGTHS } from "../../utils/sim/view";
 import SavedRuns from "./SavedRuns";
@@ -64,7 +64,10 @@ export default function Simulator({ scope }) {
   const strategy = strategyFor(strategies, form.strategyId);
   const { options: bets, chosen } = bettingChoices(strategy, plans.all, form.bettingId);
   const noPlan = planFor(plans, form.bettingId) === UNLOADED_PLAN;
-  const betting = noPlan || chosen.id === "strategy" ? null : chosen; // null: the strategy's own bets (#252)
+  const bankroll = numberOf(form.bankroll);
+  // null: the strategy's own bets (#252). A preset is sized from the bankroll (#260).
+  // shortcut: the unit is fixed for the whole run, unlike the table's; move it in sim/driver.js (and store that in the params) if runs should follow the money.
+  const betting = noPlan || chosen.id === "strategy" ? null : sized(chosen, unitFor(bankroll));
   const off = running || noPlan || strategy === UNLOADED; // never run as basic strategy, or with other bets, in place of one that has not loaded (#238)
   const rules = form.preset ? RULE_PRESETS[form.preset] : settings;
   const decks = form.decks || String(rules.deckCount); // follows the rules until picked
@@ -74,7 +77,7 @@ export default function Simulator({ scope }) {
     e.preventDefault();
     if (off) return;
     const params = cleanParams({
-      v: 1, rules: { ...rules, deckCount: Number(decks) }, spots: Number(form.spots), rounds: Number(form.rounds), bankroll: numberOf(form.bankroll),
+      v: 1, rules: { ...rules, deckCount: Number(decks) }, spots: Number(form.spots), rounds: Number(form.rounds), bankroll,
       bet: betting || strategy.betRamp ? DEFAULT_BET : numberOf(form.bet), seed: numberOf(form.seed), strategy, betting,
     });
     setInvalid(!params);
@@ -109,7 +112,7 @@ export default function Simulator({ scope }) {
             {noPlan && <option value={UNLOADED_PLAN.id}>{loadingWords(plans.status, "betting strategies")}</option>}
             {bets.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
           </select>
-          {betting && <p className="note" id="sim-betting-note">{bettingNote(betting, strategy)}</p>}
+          {betting && <p className="note" id="sim-betting-note">{bettingNote(betting, strategy, undefined, true, { bankroll })}</p>}
         </div>
         <div className="wide">
           <label htmlFor="sim-preset">Rules to play</label>

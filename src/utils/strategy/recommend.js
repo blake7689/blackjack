@@ -8,7 +8,8 @@ import { holds, inForce, INSURANCE, rulesFor } from "./deviations";
 
 export const STRATEGIES = {
   basic: { id: "basic", name: "Basic strategy", chart: null, deviations: false, betRamp: null },
-  "basic-dev": { id: "basic-dev", name: "Basic + deviations", chart: null, deviations: true, betRamp: "25:1,1,2,4,8" },
+  // betRamp is in units (#260): the table and the simulator bet it as the Count spread preset (betting.js SAME_AS), sized to the money.
+  "basic-dev": { id: "basic-dev", name: "Basic + deviations", chart: null, deviations: true, betRamp: "1:1,1,2,4,8" },
 };
 
 // Stands in for a saved strategy whose list has not arrived (#238): it is known to be another one, so nothing is suggested or graded by it.

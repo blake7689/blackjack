@@ -71,15 +71,19 @@ export function dealerFault(cards, hands, rules) {
 export const hiLo = (rank) => (valueOf(rank) <= 6 ? 1 : valueOf(rank) >= 10 ? -1 : 0);
 export const trueCount = (running, cardsLeft) => Math.round(running / Math.max(1, cardsLeft / 52));
 
-// The built-in ways of betting as the bet at each step, in dollars, and where a win and a loss lead ("next" past the last step is the first).
+// The built-in ways of betting as the bet at each step, in units, and where a win and a loss lead ("next" past the last step is the first).
 // `spread`: the bet at a true count of 1 or less, 2, 3, 4, 5 or more.
 export const BETTING = {
-  flat: { bets: [25] },
-  count: { spread: [25, 25, 50, 100, 200] },
-  martingale: { bets: [25, 50, 100, 200, 400, 800], win: "first", loss: "next" },
-  paroli: { bets: [25, 50, 100], win: "next", loss: "first" },
-  1326: { bets: [25, 75, 50, 150], win: "next", loss: "first" },
+  flat: { bets: [1] },
+  count: { spread: [1, 1, 2, 4, 8] },
+  martingale: { bets: [1, 2, 4, 8, 16, 32], win: "first", loss: "next" },
+  paroli: { bets: [1, 2, 4], win: "next", loss: "first" },
+  1326: { bets: [1, 3, 2, 6], win: "next", loss: "first" },
 };
+// One unit in money (#260): 1% of the balance, rounded down to one of these, at least 1. The one held stays while it is 0.5% to 2% of the balance.
+const UNIT_SIZES = [25000, 20000, 10000, 5000, 2500, 2000, 1000, 500, 250, 200, 100, 50, 25, 20, 10, 5, 2, 1];
+export const unitOf = (balance) => UNIT_SIZES.find((unit) => balance >= unit * 100) ?? 1;
+export const heldUnit = (held, balance) => (held > 0 && balance >= held * 50 && balance <= held * 200 ? held : unitOf(balance));
 export const nextBet = ({ bets, spread }, step, count) => (spread ? spread[Math.max(1, Math.min(5, count)) - 1] : bets[step]);
 export function nextStep({ bets = [0], win, loss }, step, net) {
   const move = net > 0 ? win : net < 0 ? loss : undefined;
