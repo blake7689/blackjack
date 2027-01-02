@@ -587,6 +587,38 @@ describe("C18: a part that fails is kept and named, the rest still saves", () =>
   });
 });
 
+// A live region put on the page with its text already in it is not announced: both are there first, and only their text changes (#260).
+describe("the spoken lines are on the page before their words", () => {
+  const heard = () => document.querySelector(".settings-screen > [aria-live]");
+  const status = () => within(document.querySelector(".s-head")).getByRole("status");
+
+  it("first change, second change, Discard, a failed save, Saved, and an untouched new draft", async () => {
+    server.saveSettings = boom;
+    await mount();
+    const [live, head] = [heard(), status()];
+    const same = () => expect([heard() === live, status() === head]).toEqual([true, true]);
+    expect([live.textContent, head.textContent]).toEqual(["", ""]);
+    await pick("Strategy", "Alpha");
+    expect(live.textContent).toBe("Unsaved changes: 1");
+    await flip(/^Show odds/);
+    expect(live.textContent).toBe("Unsaved changes: 2");
+    await press("Discard");
+    expect(live.textContent).toBe("");
+    same();
+    await flip(/^Show odds/);
+    await save();
+    expect(head.textContent).toBe("Couldn't save your strategy settings to your account. They apply here until you reload.");
+    same();
+    server.saveSettings = ok({});
+    await save();
+    expect([head.textContent, live.textContent]).toEqual(["Saved", ""]);
+    same();
+    await press("New strategy");
+    expect([live.textContent, head.textContent]).toEqual(["New strategy not saved", ""]);
+    same();
+  });
+});
+
 // The head's message is about the last save. Once the player has changed something and thrown it away, "Saved" (or the old failure) must not
 // come back as if it were about that.
 describe("C18: the head never talks about work that was thrown away", () => {

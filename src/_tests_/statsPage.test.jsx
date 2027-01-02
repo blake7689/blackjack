@@ -155,10 +155,10 @@ describe.each([
     server[endpoint] = () => answer.promise;
     await view();
     await open(name);
-    expect(screen.getByRole("status").textContent).toBe("Loading your stats...");
+    expect(within(body(name.toLowerCase())).getByRole("status").textContent).toBe("Loading your stats...");
     await act(async () => { answer.resolve(data); });
     await flush();
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(within(body(name.toLowerCase())).queryByRole("status")).toBeNull();
     expect(shown()).toBeTruthy();
   });
 
@@ -190,7 +190,7 @@ describe.each([
     const again = () => { const button = screen.getByRole("button", { name: "Try again" }); button.focus(); fireEvent.click(button); };
     const kept = () => document.activeElement !== document.body && body(name.toLowerCase()).contains(document.activeElement);
     again();
-    expect(screen.getByRole("status").textContent).toBe("Loading your stats...");
+    expect(within(body(name.toLowerCase())).getByRole("status").textContent).toBe("Loading your stats...");
     expect(kept(), "loading").toBe(true);
     await flush();
     expect(screen.getByRole("alert")).toBeTruthy();

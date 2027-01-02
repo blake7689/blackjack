@@ -623,3 +623,51 @@ test('Tab to a control below the fold keeps its hint bubble on show, until the p
   await scroller.evaluate((el) => { el.scrollTop -= 40; });
   await expect(bubble).toHaveCount(0);
 });
+
+// #260: a live region is only heard if it was on the page before its words, so the head's status line is always there. Empty, it adds no height.
+for (const width of [320, 1280]) {
+  test(`the head's status line takes no height until it has a message, ${width} px (#260)`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 720 });
+    await stubApi(page);
+    // [what the status line adds to the head, its message's own height]
+    const added = () => page.locator('.s-head').evaluate((head) => {
+      const line = head.querySelector('[role="status"]');
+      const all = head.getBoundingClientRect().height;
+      line.style.display = 'none';
+      const without = head.getBoundingClientRect().height;
+      line.style.display = '';
+      return [all - without, head.querySelector('.s-note')?.getBoundingClientRect().height ?? 0];
+    });
+    const check = async () => {
+      expect(await added()).toEqual([0, 0]);
+      await saveChanges(page).click();
+      await expect(page.locator('.s-head [role="status"]')).toHaveText('Saved');
+      const [more, message] = await added();
+      expect(message).toBeGreaterThan(0);
+      expect(more).toBeCloseTo(message, 1);
+    };
+    await openSettings(page, 'Chips');
+    await page.getByRole('button', { name: '$1 chip' }).click();
+    await check();
+    await page.goto('/stats#strategy');
+    await page.getByRole('radiogroup', { name: 'Strategy help' }).getByRole('radio', { name: 'Coach' }).click();
+    await check();
+  });
+}
+
+// With nothing to send, the old line and the new one would be the same node, and a screen reader says nothing (#260).
+test('the same message a second time is put on the page again (#260)', async ({ page }) => {
+  await stubApi(page);
+  await openSettings(page, 'Account');
+  await page.getByLabel('Username', { exact: true }).fill('renamed');
+  await saveChanges(page).click();
+  const line = page.locator('.s-head [role="status"]');
+  await expect(line).toHaveText("Your profile isn't saved yet.");
+  await line.evaluate((el) => {
+    window.linesAdded = 0;
+    new MutationObserver((records) => records.forEach((r) => { window.linesAdded += r.addedNodes.length; })).observe(el, { childList: true });
+  });
+  await saveChanges(page).click();
+  await expect.poll(() => page.evaluate(() => window.linesAdded)).toBe(1);
+  await expect(line).toHaveText("Your profile isn't saved yet.");
+});

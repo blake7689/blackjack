@@ -66,9 +66,8 @@ function Analytics() {
   const toTable = () => nav("/game");
   return (
     <HintLayer className="settings-screen stats">
-      <PageHead title="Analytics" onBack={() => (leaveGuard.ask ? leaveGuard.ask(toTable) : toTable())}>
+      <PageHead title="Analytics" onBack={() => (leaveGuard.ask ? leaveGuard.ask(toTable) : toTable())} notice={form.notice}>
         <button type="button" className="icon-btn" aria-label="Settings" onClick={() => goSettings()}><Icon id="i-settings" /></button>
-        {form.notice && <div role="status" className={`s-note${form.notice.error ? " error" : ""}`}>{form.notice.text}</div>}
       </PageHead>
       <div className="s-body">
         <div className="st-filters">
