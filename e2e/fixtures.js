@@ -83,7 +83,7 @@ function history(rounds, url) {
 
 // #252: what PUT /player/me/betting-strategies/{id} and countRules refuse, as BettingStrategyDtos.cs and StrategyDtos.cs do.
 const MOVE = /^(first|next|back|stay)$/;
-const COUNT_RULE = '(?:(?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A)[gb](?:0|-?(?:[1-9]|1[0-9]|20))[HSDPR]|insg(?:0|-?(?:[1-9]|1[0-9]|20))I)';
+const COUNT_RULE = '(?:(?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A)[gb](?:0|-?(?:[1-9]|1[0-9]|20))[HSDPR][hs]?|insg(?:0|-?(?:[1-9]|1[0-9]|20))I)';
 export const COUNT_RULES = new RegExp(`^${COUNT_RULE}(,${COUNT_RULE}){0,39}$`);
 const whole = (v, min, max) => Number.isInteger(v) && v >= min && v <= max;
 const bettingErrors = (b) => [

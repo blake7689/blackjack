@@ -7,8 +7,8 @@ import { SurrenderOptions, BlackjackPayouts } from "../constants/ruleOptions";
 import { DealerHoleOptions } from "../constants/dealerHoleOptions";
 import { GamePhases } from "../constants/gamePhases";
 import { card, gradeDecision, recommend, recommendOffer, STRATEGIES } from "../strategy/recommend";
-import { chartBeats, DEVIATIONS, differsAtH17, inForce, listRules, MAX_CELL_RULES, MAX_RULES, parseRule, rulesFor, ruleText, STANDARD_RULES, surrendersFirst, validRules } from "../strategy/deviations";
-import { afterSurrender, changeRules, countRulesAt, draftOf, isCovered, isDirty, noRoom, recordOf, ruleProblem, saveRule, unusedRule } from "../strategy/draft";
+import { chartBeats, DEVIATIONS, differsAtH17, inForce, listRules, MAX_CELL_RULES, MAX_RULES, MAX_TEXT, parseRule, rulesFor, ruleText, STANDARD_RULES, surrendersFirst, validRules } from "../strategy/deviations";
+import { afterSurrender, changeRules, countRulesAt, draftOf, isCovered, isDirty, noRoom, recordOf, removeRule, ruleProblem, saveRule, unusedRule } from "../strategy/draft";
 import { keepDraft, takeDraft } from "../strategy/savedDraft";
 import { basicChart } from "../strategy/charts";
 import { tipFor } from "../strategy/advice";
@@ -42,7 +42,7 @@ const ROWS = [
 
 describe("the rule text", () => {
   // The expression the API validates with (BlackJackAPI Dtos/StrategyDtos.cs), copied: both sides must agree on one rule.
-  const API = /^(?:(?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A)[gb](?:0|-?(?:[1-9]|1[0-9]|20))[HSDPR]|insg(?:0|-?(?:[1-9]|1[0-9]|20))I)$/;
+  const API = /^(?:(?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A)[gb](?:0|-?(?:[1-9]|1[0-9]|20))[HSDPR][hs]?|insg(?:0|-?(?:[1-9]|1[0-9]|20))I)$/;
 
   it("reads and writes every move, both directions and insurance", () => {
     for (const [text, rule] of [
@@ -52,6 +52,8 @@ describe("the rule text", () => {
       ["p10v6g0P", { cell: "p10v6", index: 0, action: "split" }],
       ["h15v10b-20R", { cell: "h15v10", index: -20, action: "surrender", below: true }],
       ["insg3I", { cell: "insurance", index: 3, action: "insurance" }],
+      ["h15vAg2Rh", { cell: "h15vA", index: 2, action: "surrender", table: "h" }],
+      ["h11vAb-3Hs", { cell: "h11vA", index: -3, action: "hit", below: true, table: "s" }],
     ]) {
       expect(parseRule(text)).toEqual(rule);
       expect(ruleText(parseRule(text))).toBe(text);
@@ -60,9 +62,9 @@ describe("the rule text", () => {
   });
 
   it("takes exactly what the API takes", () => {
-    const good = ["h5v2g1H", "h20vAb-20S", "s13v10g19D", "s20v9b10S", "pAvAg0P", "p2v2g1P", "insg-20I", "insg0I"];
+    const good = ["h5v2g1H", "h20vAb-20S", "s13v10g19D", "s20v9b10S", "pAvAg0P", "p2v2g1P", "insg-20I", "insg0I", "h15vAg1Rh", "h16v10g1Ss"];
     const bad = ["h4v2g1S", "h21v2g1S", "s12v2g1S", "s21v2g1S", "p11v2g1P", "h16v1g1S", "h16v11g1S", "h16v10g+1S", "h16v10g-0S", "h16v10g01S",
-      "h16v10g21S", "h16v10g-21S", "h16v10x1S", "h16v10g1I", "h16v10g1X", "insb1I", "insg1H", "insurance", " h16v10g1S", "h16v10g1S ", "h16v10g1S,", "h١٦v10g1S"];
+      "h16v10g21S", "h16v10g-21S", "h16v10x1S", "h16v10g1I", "h16v10g1X", "insb1I", "insg1H", "insurance", "insg3Ih", "insg3Is", "h16v10g1Sx", "h16v10g1Shs", "h16v10g1SH", "h16v10hg1S", " h16v10g1S", "h16v10g1S ", "h16v10g1S,", "h١٦v10g1S"];
     for (const text of good) expect([text, validRules(text), API.test(text)]).toEqual([text, true, true]);
     for (const text of bad) expect([text, validRules(text), API.test(text)]).toEqual([text, false, false]);
   });
@@ -295,14 +297,14 @@ describe("the editor's working copy", () => {
     expect(why("pAv6g1D", table({ doubleOn: "9-11" }))).toBe("your table doesn't allow doubling this hand");
   });
 
-  it("H17: shows its own figure under the stored text, and refuses a count that would be stored as the standard rule", () => {
+  it("H17: shows its own figure under the stored text, and takes any count", () => {
     const h17 = table({ dealerHitsSoft17: true });
     const shown = rulesFor(null, h17).standard.find((r) => r.cell === "h10vA");
     expect([ruleText(shown), shown.stored]).toEqual(["h10vAg3D", "h10vAg4D"]);
     expect(rulesFor("h10vAg5D", h17).standard[0]).toEqual({ cell: "h10vA", index: 5, action: "double", own: true });
     expect(rulesFor(null, table())).toBe(rulesFor(null));
     expect(ruleProblem(null, "h10vAg4D", "h10vAg5D", h17)).toBeNull();
-    expect(ruleProblem(null, "h10vAg4D", "h10vAg4D", h17)).toMatch("Pick another count");
+    expect(ruleProblem(null, "h10vAg4D", "h10vAg4D", h17)).toBeNull(); // the S17 figure, for this table
     expect(ruleProblem(null, null, "h10vAg3H", h17)).toBe("There is already a rule for that count.");
   });
 
@@ -739,73 +741,125 @@ describe("the H17 figures, followed everywhere", () => {
     for (let tc = -6; tc <= 6; tc++) expect(move(id === "h10vA" ? ["6", "4"] : ["6", "5"], "A", STRATEGIES["basic-dev"], tc, ALL, enhc), `count ${tc}`).toBe("hit");
   });
 
-  it.each(["h10vAg4D", "h11vAg1D", "h15vAg1R", "h12v6b-1H"])("%s, the stands-on-17 figure, is refused only where the dealer hits soft 17", (text) => {
-    const refused = "That is the standard figure for a dealer who stands on soft 17; your table has its own. Pick another count.";
-    expect(ruleProblem("", null, text, h17)).toBe(refused);
-    expect(ruleProblem("", null, text, table())).toBeNull();
+  it.each(["h10vAg4D", "h11vAg1D", "h15vAg1R", "h12v6b-1H"])("%s, the stands-on-17 figure, can be typed at either table", (text) => {
+    for (const settings of [h17, table()]) expect(ruleProblem("", null, text, settings)).toBeNull();
   });
 });
 
-// #260 L12-L14: one stored list serves a table where the dealer stands on soft 17 and one where they hit it.
+// #260 L12-L14: one stored list serves a table where the dealer stands on soft 17 and one where they hit it; a rule ending in h or s is for one.
 describe("one count list for both soft 17 rules (#260)", () => {
   const h17 = table({ dealerHitsSoft17: true });
   const s17 = table();
   const ace = (countRules, tc, settings) => move(["6", "5"], "A", own(countRules), tc, ALL, settings);
-  const ELEVEN = (countRules, settings) => rulesFor(countRules, settings).standard.filter((r) => r.cell === "h11vA").map(ruleText);
-  const without = (text) => STANDARD_RULES.split(",").filter((r) => r !== text).join(",");
+  const at = (cell, countRules, settings) => {
+    const { own: mine, standard } = rulesFor(countRules, settings);
+    return [...mine, ...standard].filter((r) => r.cell === cell).map((r) => (r.own ? `${ruleText(r)}*` : ruleText(r))); // * = the player's own
+  };
+  const std = (text, ...put) => STANDARD_RULES.split(",").flatMap((r) => (r === text ? put : [r])).join(",");
+  const remove = (countRules, cell, settings) => {
+    const { own: mine, standard } = rulesFor(countRules, settings);
+    return removeRule(countRules, [...mine, ...standard].find((r) => r.cell === cell), settings);
+  };
 
-  it("L12: a player's own 'hit under' on 11 v A stands in for the H17 figure, even where it is lower", () => {
+  it("a lettered rule takes the place of the one for both at its table, and is not read at the other", () => {
+    expect([at("h15vA", "h15vAg1R,h15vAg2Rh", h17), at("h15vA", "h15vAg1R,h15vAg2Rh", s17)]).toEqual([["h15vAg2R*"], ["h15vAg1R"]]);
+    expect([at("h16v10", "h16v10g1S,h16v10g5Ss", h17), at("h16v10", "h16v10g1S,h16v10g5Ss", s17)]).toEqual([["h16v10g1S"], ["h16v10g5S*"]]);
+    // a typed figure is never replaced by the H17 one; equal to the table's own, it is the standard rule
+    expect(at("h15vA", "h15vAg1Rh", h17)).toEqual(["h15vAg1R*"]);
+    expect([at("h15vA", "h15vAg-1Rh", h17), at("h11vA", "h11vAb-1Hh", h17), at("h15vA", "h15vAg1Rs", s17)]).toEqual([["h15vAg-1R"], ["h11vAb-1H"], ["h15vAg1R"]]);
+    expect(rulesFor("h11vAb-1Hh", h17).standard[0]).toMatchObject({ doubles: true, stored: "h11vAb-1Hh" });
+    // L12 hides only the figure read from the rule for both, never one typed for this table
+    expect(at("h11vA", "h11vAg1D,h11vAb-3Hh,h11vAb-1Hh", h17)).toEqual(["h11vAb-3H*", "h11vAb-1H"]);
+  });
+
+  it("a change is for this table only, and changing it back gives the text there was", () => {
+    const two = saveRule(null, "h15vAg1R", "h15vAg2Rh".slice(0, -1), h17);
+    expect(two).toEqual({ countRules: std("h15vAg1R", "h15vAg1R", "h15vAg2Rh"), text: "h15vAg2Rh" });
+    expect(saveRule(two.countRules, "h15vAg2Rh", "h15vAg-1R", h17).countRules).toBe(STANDARD_RULES);
+    // the other way round: the stand-on-17 player's change leaves the H17 figure
+    const s = saveRule(null, "h10vAg4D", "h10vAg5D", s17);
+    expect(s).toEqual({ countRules: std("h10vAg4D", "h10vAg4D", "h10vAg5Ds"), text: "h10vAg5Ds" });
+    expect(at("h10vA", s.countRules, h17)).toEqual(["h10vAg3D"]);
+    expect(saveRule(s.countRules, "h10vAg5Ds", "h10vAg4D", s17).countRules).toBe(STANDARD_RULES);
+    // the other table's figure, typed here, is this table's own
+    expect(saveRule(null, "h15vAg1R", "h15vAg1R", h17).countRules).toBe(std("h15vAg1R", "h15vAg1R", "h15vAg1Rh"));
+    // a figure of the player's for both tables: the other table's stays with no letter
+    expect(saveRule("h15vAg5R", "h15vAg5R", "h15vAg7R", s17)).toEqual({ countRules: "h15vAg5R,h15vAg7Rs", text: "h15vAg7Rs" });
+  });
+
+  // the stand-on-17 player wrote this one: their rule has the letter, the other table's has none
+  it("a rule with no letter that only this table sees stays so when it is changed, and changed back", () => {
+    const changed = saveRule("h15vAg7R,h15vAg5Rs", "h15vAg7R", "h15vAg8R", h17);
+    expect(changed).toEqual({ countRules: "h15vAg8R,h15vAg5Rs", text: "h15vAg8R" });
+    expect(saveRule(changed.countRules, "h15vAg8R", "h15vAg7R", h17).countRules).toBe("h15vAg7R,h15vAg5Rs");
+  });
+
+  it("L12: another 'hit under' over the H17 figure keeps the double for a dealer who stands", () => {
+    const saved = saveRule(null, "h11vAg1D", "h11vAb-3H", h17);
+    expect(saved).toEqual({ countRules: std("h11vAg1D", "h11vAg1D", "h11vAb-3Hh"), text: "h11vAb-3Hh" });
+    expect(COUNT_RULES.test(saved.countRules)).toBe(true);
+    expect([-4, -3, -2, -1].map((tc) => ace(saved.countRules, tc, h17))).toEqual(["hit", "double", "double", "double"]);
+    expect([-4, 0, 1].map((tc) => ace(saved.countRules, tc, s17))).toEqual(["hit", "hit", "double"]);
+    expect(saveRule(saved.countRules, "h11vAb-3Hh", "h11vAb-1H", h17).countRules).toBe(STANDARD_RULES);
+  });
+
+  it("L12: a list saved without letters plays as it did", () => {
     const mine = `${STANDARD_RULES},h11vAb-3H`;
     expect([-4, -3, -2, -1].map((tc) => ace(mine, tc, h17))).toEqual(["hit", "double", "double", "double"]);
-    expect([ELEVEN(mine, h17), ELEVEN(mine, s17)]).toEqual([[], ["h11vAg1D"]]);
-    // a stand-on-17 table keeps its own figure
-    expect([-4, 0, 1].map((tc) => ace(mine, tc, s17))).toEqual(["hit", "hit", "double"]);
-  });
-
-  it("L12: no other rule of the player's on that cell moves the H17 figure aside", () => {
-    for (const other of ["h11vAb-3S", "h11vAg-3H", "h11vAg5S"]) expect(ELEVEN(`${STANDARD_RULES},${other}`, h17), other).toEqual(["h11vAb-1H"]);
-    expect(ELEVEN("h11vAg2D,h11vAb-3H", h17)).toEqual(["h11vAg2D"]); // a moved figure is the player's: it stays
-  });
-
-  it("L12: saving another 'hit under' over the H17 figure keeps the double for a dealer who stands", () => {
-    const saved = saveRule(null, "h11vAg1D", "h11vAb-3H", h17);
-    expect(saved).toEqual({ countRules: `${STANDARD_RULES},h11vAb-3H`, text: "h11vAb-3H" });
-    expect(COUNT_RULES.test(saved.countRules)).toBe(true);
-  });
-
-  it("any other change replaces the rule in its place, at either table", () => {
-    for (const [old, next, settings] of [["h11vAg1D", "h11vAg2D", s17], ["h11vAg1D", "h11vAb-3H", s17], ["h10vAg4D", "h10vAg5D", h17], ["h12v6b-1H", "h12v6b-4H", h17]]) {
-      expect(saveRule(null, old, next, settings).countRules, `${old} -> ${next}`).toBe(STANDARD_RULES.replace(old, next));
-    }
+    expect([at("h11vA", mine, h17), at("h11vA", mine, s17)]).toEqual([["h11vAb-3H*"], ["h11vAb-3H*", "h11vAg1D"]]);
+    for (const other of ["h11vAb-3S", "h11vAg-3H", "h11vAg5S"]) expect(at("h11vA", `${STANDARD_RULES},${other}`, h17), other).toContain("h11vAb-1H");
+    // back to the table's figure: the stand-on-17 table keeps its 'hit under', and the stored rule says this table's
+    const saved = saveRule(mine, "h11vAb-3H", "h11vAb-1H", h17);
+    expect(saved).toEqual({ countRules: `${STANDARD_RULES},h11vAb-3Hs`, text: "h11vAg1D" });
   });
 
   it.each([["h10vAg4D", "h10vAg3D"], ["h15vAg1R", "h15vAg-1R"], ["h12v6b-1H", "h12v6b-3H"], ["h11vAg1D", "h11vAb-1H"]])(
-    "L14: %s removed, typing the table's own figure (%s) brings the stored rule back", (stored, shown) => {
-      const saved = saveRule(without(stored), null, shown, h17);
-      expect(saved).toEqual({ countRules: `${without(stored)},${stored}`, text: stored });
-      expect(COUNT_RULES.test(saved.countRules)).toBe(true);
-      expect(saveRule("", null, shown, s17)).toEqual({ countRules: shown, text: shown }); // a dealer who stands has no other figure: as typed
+    "L14: %s removed at H17 stays for a dealer who stands, and typing %s brings the standard rule back", (rule, shown) => {
+      const cell = rule.split(/[gb]/)[0];
+      const removed = remove(null, cell, h17);
+      expect(removed).toEqual({ countRules: std(rule, `${rule}s`) });
+      expect(saveRule(removed.countRules, null, shown, h17)).toEqual({ countRules: STANDARD_RULES, text: rule });
+      // with no rule for the other table there is none to share: this table's alone
+      expect(saveRule("", null, shown, h17)).toEqual({ countRules: `${shown}h`, text: `${shown}h` });
     });
 
-  it("L14: with the stored text already listed, the typed text is stored", () => {
-    const mine = `${STANDARD_RULES},h11vAb-3H`;
-    expect(saveRule(mine, "h11vAb-3H", "h11vAb-1H", h17)).toEqual({ countRules: `${STANDARD_RULES},h11vAb-1H`, text: "h11vAb-1H" });
+  it("L12: an added 'hit under' takes the H17 figure's place also where that is stored for this table alone", () => {
+    const removed = remove(null, "h11vA", s17).countRules; // the S17 double goes: the H17 figure is now h11vAb-1Hh
+    expect(at("h11vA", removed, h17)).toEqual(["h11vAb-1H"]);
+    const added = saveRule(removed, null, "h11vAb-3H", h17).countRules;
+    expect([at("h11vA", added, h17), at("h11vA", added, s17)]).toEqual([["h11vAb-3H*"], []]);
+    const changed = saveRule(added, "h11vAb-3Hh", "h11vAb-4H", h17).countRules;
+    expect(saveRule(changed, "h11vAb-4Hh", "h11vAb-3H", h17).countRules).toBe(added);
   });
 
-  it("L14: stores the typed text where an own 'hit under' would hide the stored rule", () => {
-    const saved = saveRule("h11vAb-3H", null, "h11vAb-1H", h17);
-    expect(saved).toEqual({ countRules: "h11vAb-3H,h11vAb-1H", text: "h11vAb-1H" });
-    expect(rulesFor(saved.countRules, h17).own.map(ruleText)).toContain(saved.text);
+  it("a removal brings nothing back into view", () => {
+    // 'under -3' hides the H17 figure; removing it must not show that again
+    const saved = remove("h11vAg1D,h11vAb-3H", "h11vA", h17).countRules;
+    expect([at("h11vA", saved, h17), at("h11vA", saved, s17)]).toEqual([[], ["h11vAb-3H*", "h11vAg1D"]]);
   });
 
-  it("refuses the stand-on-17 figure, a 41st rule and a 4th in a cell", () => {
-    expect(saveRule(null, "h10vAg3D", "h10vAg4D", h17).error).toMatch("Pick another count");
+  it("changes an unlettered figure equal to the H17 one, though at this table only the standard rule can then say it", () => {
+    const saved = remove("h15vAg-1R", "h15vA", s17).countRules;
+    expect([saved, at("h15vA", saved, h17)]).toEqual(["h15vAg-1Rh", ["h15vAg-1R"]]);
+  });
+
+  it("other cells are changed in place, with no letter", () => {
+    expect(saveRule(null, "h16v10g1S", "h16v10g4S", h17).countRules).toBe(std("h16v10g1S", "h16v10g4S"));
+    expect(remove(null, "h16v10", h17).countRules).toBe(std("h16v10g1S"));
+    // (a lettered rule there is not the editor's: one added beside it is hidden at that table)
+    expect(saveRule("h9v3g1Dh", null, "h9v3g3D", h17)).toEqual({ countRules: "h9v3g1Dh,h9v3g3D", text: "h9v3g3D" });
+  });
+
+  it("refuses a 41st rule, a 4th shown in a cell, and a text the server would not take, on a removal too", () => {
     const forty = `${STANDARD_RULES},${Array.from({ length: 18 }, (_, i) => `h${5 + (i % 9)}v${3 + Math.floor(i / 9)}g7H`).join(",")}`;
     expect(forty.split(",")).toHaveLength(MAX_RULES);
-    expect(COUNT_RULES.test(forty)).toBe(true);
     expect(saveRule(forty, "h11vAg1D", "h11vAb-3H", h17)).toEqual({ error: "A strategy holds up to 40 count rules. Remove one first." });
-    expect(saveRule(forty, "h10vAg4D", "h10vAg5D", h17).countRules.split(",")).toHaveLength(MAX_RULES); // one in place of another
-    expect(saveRule("h11vAg1D,h11vAg3H,h11vAg5S", "h11vAg1D", "h11vAb-3H", h17)).toEqual({ error: "A cell takes up to 3 count rules." });
+    expect(saveRule(forty, "h16v10g1S", "h16v10g4S", h17).countRules.split(",")).toHaveLength(MAX_RULES); // one in place of another
+    expect(noRoom("h15vAg1R,h15vAg3S,h15vAg5H", "h15vA", h17)).toBe("A cell takes up to 3 count rules for each kind of table.");
+    expect(noRoom("h15vAg1Rh,h15vAg3Sh,h15vAg5H", "h15vA", s17)).toBeNull(); // one shown there
+    const long = ["h10vAg4D", ...Array(37).fill("p10v10b-20Ph"), "h9v10b-10H"].join(",");
+    expect(long).toHaveLength(MAX_TEXT);
+    expect(remove(long, "h10vA", h17)).toEqual({ error: "Your count rules would be too long to save. Remove another rule first." });
   });
 
   it("L13: names the four cells whose figure differs, and no other", () => {
@@ -813,5 +867,79 @@ describe("one count list for both soft 17 rules (#260)", () => {
       .flatMap((row) => UPS.map((up) => `${row}v${up}`))];
     expect(cells).toHaveLength(341);
     expect(cells.filter(differsAtH17).sort()).toEqual(["h10vA", "h11vA", "h12v6", "h15vA"]);
+  });
+});
+
+// #260: everything that reads rules reads the table's letter. The oracle: at a table, a list with rules for each table behaves as the list
+// that holds that table's rules with no letter (no figure here is a standard one, so nothing is replaced by the H17 figure).
+describe("a list with rules for each table, followed everywhere (#260)", () => {
+  const LETTERED = [["h10vAg5Dh", "h10vAg2Ds"], ["h11vAb4Hh", "h11vAg3Ds"], ["h15vAg4Rh", "h15vAg-2Rs"], ["h12v6b2Hh", "h12v6b-4Hs"]];
+  const replaced = ["h10vAg4D", "h11vAg1D", "h15vAg1R", "h12v6b-1H"];
+  const rest = STANDARD_RULES.split(",").filter((r) => !replaced.includes(r));
+  const both = [...rest, ...LETTERED.flat()].join(",");
+  const HANDS = [["h10vA", ["6", "4"], "A"], ["h11vA", ["6", "5"], "A"], ["h15vA", ["10", "5"], "A"], ["h12v6", ["10", "2"], "6"]];
+  const TABLES = [["hits", true, 0], ["stands on", false, 1]].map(([name, dealerHitsSoft17, column]) => [
+    name, table({ dealerHitsSoft17 }), [...rest, ...LETTERED.map((pair) => pair[column].slice(0, -1))].join(","),
+  ]);
+
+  it("the two tables do play it differently", () => {
+    for (const [, ranks, against] of HANDS) {
+      const moves = TABLES.map(([, settings]) => Array.from({ length: 21 }, (_, i) => move(ranks, against, own(both), i - 10, ALL, settings)).join());
+      expect(moves[0], ranks.join()).not.toBe(moves[1]);
+    }
+  });
+
+  describe.each(TABLES)("where the dealer %s soft 17", (_, settings, plain) => {
+    const mine = own(both);
+    const like = own(plain);
+
+    it("Coach, grading, the round's tip and its mistakes, at every count", () => {
+      for (const [cell, ranks, against] of HANDS) {
+        for (let tc = -8; tc <= 8; tc++) {
+          const [got, wanted] = [mine, like].map((strategy) => recommend(hand(...ranks), up(against), ALL, strategy, tc, settings));
+          expect([got.action, got.deviation?.index], `${cell} ${tc}`).toEqual([wanted.action, wanted.deviation?.index]);
+          expect(explain(got)).toBe(explain(wanted));
+          for (const made of ["hit", "stand", "double", "surrender"]) {
+            const decision = { tag: 1, spot: 0, phase: "play", action: made, ranks, up: against === "A" ? "ace" : against, tc, legal: ALL, stake: 10 };
+            expect(gradeDecision(decision, mine, settings)).toEqual(gradeDecision(decision, like, settings));
+            const round = (strategy) => ({
+              n: 0, strategy, settings, hands: [{ tag: 1, spot: 0, cards: ranks.map(card), bet: 10, payout: 0, result: "Lose" }],
+              dealer: { cards: ["10", "9"].map(card), total: 19 }, decisions: [decision],
+            });
+            expect(roundTip(round(mine), {})).toBe(roundTip(round(like), {}));
+            expect(findMistakes([decision], mine, settings, {}).length).toBe(findMistakes([decision], like, settings, {}).length);
+          }
+        }
+      }
+    });
+
+    it("insurance and the chart's marks", () => {
+      for (let tc = -8; tc <= 8; tc++) {
+        expect(recommendOffer("insurance", hand("10", "6"), up("A"), ALL, mine, tc, settings).action).toBe(recommendOffer("insurance", hand("10", "6"), up("A"), ALL, like, tc, settings).action);
+      }
+      for (const [cell] of [...HANDS, ["p5vA"], ["p6v6"]]) {
+        for (const code of ["H", "S", "D", "R"]) {
+          expect(countRulesAt(cell, code, true, settings, both), `${cell} ${code}`).toEqual(countRulesAt(cell, code, true, settings, plain));
+        }
+      }
+    });
+
+    it("the simulator keeps the letters and plays this table's", () => {
+      const raw = (countRules) => ({ v: 1, rules: { ...settings }, spots: 1, rounds: 10000, bankroll: 1_000_000, bet: 10, seed: 7, strategy: { name: "Mine", chart: null, deviations: true, betRamp: null, countRules } });
+      const params = cleanParams(raw(both));
+      expect(params.strategy.countRules).toBe(both);
+      expect(params.rules.dealerHitsSoft17).toBe(settings.dealerHitsSoft17);
+      expect(playRun(params)).toEqual(playRun(cleanParams(raw(plain))));
+    }, 60_000);
+  });
+
+  it("the working copy and a kept draft hold the letters, and a letter alone makes it dirty", () => {
+    const draft = draftOf({ id: "id", name: "Mine", chart: "S".repeat(340), deviations: true, betRamp: null, countRules: both }, true);
+    expect([recordOf(draft).countRules, isDirty(draft)]).toEqual([both, false]);
+    expect(isDirty({ ...draft, countRules: both.replace("h10vAg5Dh", "h10vAg5Ds") })).toBe(true);
+    keepDraft("alice", draft);
+    expect(takeDraft("alice").countRules).toBe(both);
+    sessionStorage.clear();
+    expect(strategyNote(own(both))).toBe(strategyNote(own(TABLES[0][2])));
   });
 });

@@ -35,24 +35,25 @@ export const DEVIATIONS = [
 export const holds = ({ index, below }, tc) => (below ? tc < index : tc >= index);
 
 // ---- the player's own count rules (#252, strategy.countRules) ----
-// "<cell><g|b><index><action>" joined by ",": g = at the index or above, b = under it. null = the standard list above; "" = none. The API
-// takes the same pattern.
+// "<cell><g|b><index><action>[h|s]" joined by ",": g = at the index or above, b = under it; h / s = only where the dealer hits / stands on
+// soft 17, no letter = both (#260). null = the standard list above; "" = none. The API takes the same pattern.
 export const MAX_RULES = 40;
-export const MAX_CELL_RULES = 3;
+export const MAX_TEXT = 500; // characters, as the API
+export const MAX_CELL_RULES = 3; // for each kind of table
 const LETTERS = { H: "hit", S: "stand", D: "double", P: "split", R: "surrender", I: "insurance" };
 const INDEX = "0|-?(?:[1-9]|1[0-9]|20)";
-const RULE = new RegExp(`^(?:((?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A))([gb])(${INDEX})([HSDPR])|insg(${INDEX})I)$`);
+const RULE = new RegExp(`^(?:((?:h(?:[5-9]|1[0-9]|20)|s(?:1[3-9]|20)|p(?:[2-9]|10|A))v(?:[2-9]|10|A))([gb])(${INDEX})([HSDPR])([hs]?)|insg(${INDEX})I)$`);
 
 export function parseRule(text) {
   const parts = RULE.exec(text);
   if (!parts) return null;
-  const [, cell, way, index, letter, insurance] = parts;
+  const [, cell, way, index, letter, table, insurance] = parts;
   if (!cell) return { cell: INSURANCE.cell, index: Number(insurance), action: INSURANCE.action };
-  return { cell, index: Number(index), action: LETTERS[letter], ...(way === "b" && { below: true }) };
+  return { cell, index: Number(index), action: LETTERS[letter], ...(way === "b" && { below: true }), ...(table && { table }) };
 }
 
-export const ruleText = ({ cell, index, action, below }) =>
-  `${cell === INSURANCE.cell ? "ins" : cell}${below ? "b" : "g"}${index}${Object.keys(LETTERS).find((letter) => LETTERS[letter] === action)}`;
+export const ruleText = ({ cell, index, action, below, table = "" }) =>
+  `${cell === INSURANCE.cell ? "ins" : cell}${below ? "b" : "g"}${index}${Object.keys(LETTERS).find((letter) => LETTERS[letter] === action)}${table}`;
 
 export const STANDARD_RULES = DEVIATIONS.map(ruleText).join(",");
 
@@ -74,49 +75,54 @@ const H17 = {
 
 export const differsAtH17 = (cell) => Object.hasOwn(H17, cell);
 
-// An unmoved standard rule takes the H17 figure and keeps the text it is stored as (`stored`); a moved one keeps the player's count.
-function atH17(rule) {
-  const figure = H17[rule.cell];
-  if (!figure) return rule;
-  if (!rule.own) return { ...rule, ...figure, stored: ruleText(rule) };
-  return figure.noneBelow ? { ...rule, noneBelow: true } : rule;
-}
+const H17_FIGURES = DEVIATIONS.map((d) => (H17[d.cell] ? { ...d, ...H17[d.cell] } : d));
+export const sameMove = (a, b) => a.cell === b.cell && !a.below === !b.below && a.action === b.action;
 
-const STANDARD = { own: [], standard: DEVIATIONS };
-const parsed = new Map(); // text -> rules: each strategy's text is parsed once, not per decision
+// What one stored rule is at a table with these standard `figures`: [the list it goes in, the rule]. `stored` is its text, where the rule
+// read does not spell it. A rule with no letter is the standard one by its stored text (so takes the table's figure); a lettered one is the
+// figure as typed, and the standard one only where it equals the table's.
+function readRule({ table, ...rule }, figures) {
+  const stored = ruleText({ ...rule, table });
+  const named = table && { stored };
+  const i = DEVIATIONS.findIndex((d) => sameMove(d, rule));
+  const j = table ? figures.findIndex((d) => sameMove(d, rule) && d.index === rule.index) : DEVIATIONS[i]?.index === rule.index ? i : -1;
+  if (j >= 0) return ["standard", !table && figures[j] === DEVIATIONS[j] ? figures[j] : { ...figures[j], stored }];
+  if (i < 0) return ["own", { ...rule, own: true, ...named }];
+  // a moved standard rule keeps the player's count
+  return ["standard", { ...DEVIATIONS[i], index: rule.index, own: true, ...(figures[i].noneBelow && { noneBelow: true }), ...named }];
+}
 
 // The standard rules in the order recommend's byCount tries them: surrenders first (DEVIATIONS itself keeps its order for STANDARD_RULES).
 export const surrendersFirst = (rules) => [...rules].sort((a, b) => (b.action === "surrender") - (a.action === "surrender"));
 
-// { own, standard }. `standard`: the standard rules kept, and the moved ones (a standard rule's cell, way and move at another index, `own`
-// too). `own`: every other rule of the player's, in the order it is tried: "at or above" from the highest index down, then "under" from the
-// lowest up. With the table's `settings`, the standard figures are the ones for its soft 17 rule.
-const hitting = new WeakMap(); // what `written` gave -> the same for a dealer who hits soft 17
-export function rulesFor(countRules, settings) {
-  const found = written(countRules);
-  if (!settings?.dealerHitsSoft17) return found;
-  if (!hitting.has(found)) {
-    // #260 L12: 11 v A's H17 figure is another shape ("hit under"), so a player's own "hit under" rule there is their version of it: the
-    // standard one steps aside here only, and stays in the text for a stand-on-17 table
-    const theirs = found.own.some((r) => r.cell === "h11vA" && r.below && r.action === "hit");
-    hitting.set(found, { own: found.own, standard: found.standard.map(atH17).filter((r) => !(theirs && r.doubles)) });
+// { own, standard } at a kind of table ("h" dealer hits soft 17, "s" stands). `standard`: the standard rules kept, and the moved ones (a
+// standard rule's cell, way and move at another index, `own` too). `own`: every other rule of the player's, in the order it is tried: "at or
+// above" from the highest index down, then "under" from the lowest up.
+export function readRules(countRules, table) {
+  const here = listRules(countRules).filter((r) => !r.table || r.table === table);
+  const typed = here.filter((r) => r.table);
+  const figures = table === "h" ? H17_FIGURES : DEVIATIONS;
+  const found = { own: [], standard: [] };
+  for (const rule of here) {
+    const [list, read] = readRule(rule, figures);
+    // a rule for this table alone takes the place of the one for both: same cell, way and move, as stored or as read here
+    if (!rule.table && typed.some((t) => sameMove(t, rule) || sameMove(t, read))) continue;
+    found[list].push(read);
   }
-  return hitting.get(found);
+  // #260 L12: 11 v A's H17 figure is another shape ("hit under"), so a player's own "hit under" rule there is their version of it: the
+  // figure read from the standard rule steps aside here only, and stays in the text for a stand-on-17 table
+  if (found.own.some((r) => r.cell === "h11vA" && r.below && r.action === "hit")) found.standard = found.standard.filter((r) => r.stored !== "h11vAg1D");
+  found.own.sort((a, b) => !!a.below - !!b.below || (a.below ? a.index - b.index : b.index - a.index));
+  return found;
 }
 
-function written(countRules) {
-  if (typeof countRules !== "string") return STANDARD;
-  let found = parsed.get(countRules);
-  if (found) return found;
-  found = { own: [], standard: [] };
-  for (const rule of listRules(countRules)) {
-    const like = DEVIATIONS.find((d) => d.cell === rule.cell && !d.below === !rule.below && d.action === rule.action);
-    if (!like) found.own.push({ ...rule, own: true });
-    else found.standard.push(like.index === rule.index ? like : { ...like, index: rule.index, own: true });
-  }
-  found.own.sort((a, b) => !!a.below - !!b.below || (a.below ? a.index - b.index : b.index - a.index));
-  parsed.set(countRules, found);
-  return found;
+const parsed = { h: new Map(), s: new Map() }; // text -> rules: each strategy's text is parsed once, not per decision
+// readRules for the table's `settings` (none = the dealer stands on soft 17); null or missing = the standard list.
+export function rulesFor(countRules, settings) {
+  const table = settings?.dealerHitsSoft17 ? "h" : "s";
+  const text = typeof countRules === "string" ? countRules : STANDARD_RULES;
+  if (!parsed[table].has(text)) parsed[table].set(text, readRules(text, table));
+  return parsed[table].get(text);
 }
 
 // Against a ten or an ace a surrender index is for late surrender, and a double or split index needs a dealer blackjack that cannot take

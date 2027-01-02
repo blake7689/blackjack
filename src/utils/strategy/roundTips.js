@@ -102,7 +102,7 @@ function handWords(cell) {
 function deviationsAt(cell, strategy, settings) {
   const pair = /^p(\d+)v(.+)$/.exec(cell);
   const cells = pair ? [cell, `h${pair[1] * 2}v${pair[2]}`] : [cell];
-  const { own, standard } = rulesFor(strategy.countRules);
+  const { own, standard } = rulesFor(strategy.countRules, settings);
   return [...own, ...standard].filter((d) => cells.includes(d.cell) && inForce(d, strategy.chart, settings, cell));
 }
 
