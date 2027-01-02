@@ -229,7 +229,9 @@ test('a picture that fails: the card shows its corner, and gets the picture when
   await expect.poll(() => cornerShows(card), { message: 'the picture covers the corner' }).toBe(false); // painted a frame or so after it loads
 });
 
-test('with the deck loaded, a round is dealt, played and swept with no further request for a card (#260)', async ({ page }) => {
+test('with the deck loaded, a round is dealt, played and swept with no further request for a card (#260)', async ({ page, browserName }) => {
+  // Measured with the cache on: no request in Chromium 161 either (#267).
+  test.skip(browserName === 'chromium', 'page.route turns the browser cache off, and Chromium 161 then fetches a loaded picture again for each new <img>');
   const asked = [];
   let loaded = 0;
   page.on('request', (r) => { if (r.url().includes('/cards/')) asked.push(r.url()); });
