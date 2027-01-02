@@ -2,6 +2,9 @@ import { afterEach } from "vitest";
 import { cleanup } from "@testing-library/react";
 import { resetCardStage } from "../utils/cardAnimation";
 
+// jsdom 31.3 added matchMedia, answering for a 1024x768 window (the landscape layout): every test starts without it and stubs its own.
+delete globalThis.matchMedia;
+
 // Vitest globals are off, so Testing Library cannot register its own cleanup.
 afterEach(() => {
   cleanup();
