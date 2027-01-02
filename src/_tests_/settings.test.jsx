@@ -905,7 +905,7 @@ describe("Settings: the unsaved-changes guard", () => {
     expect(location()).toBe("/game");
   });
 
-  it("the Home, Settings and Log out moves each ask first, and carry on after Discard and leave", () => {
+  it("the Home and Settings moves ask to discard first; Log out asks only 'Log out?', which says the changes will be lost (#260)", () => {
     const { gameActions, playerCtx } = renderUI(<><NavButtons /><Settings /></>, { path: "/settings" });
     dirty();
     fireEvent.click(screen.getByRole("button", { name: "Nav Home" }));
@@ -919,9 +919,12 @@ describe("Settings: the unsaved-changes guard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Keep editing" }));
 
     fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
-    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
+    expect(screen.queryByRole("dialog", { name: "Discard your changes?" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Log out?" }).textContent).toContain("Unsaved changes will be lost.");
     expect(playerCtx.logout).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stay logged in" }));
+    expect([location(), screen.getByText("1 unsaved change")]).toEqual(["/settings", expect.anything()]);
+    fireEvent.click(screen.getByRole("button", { name: "Nav Log out" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Log out?" })).getByRole("button", { name: "Log out" }));
     expect(playerCtx.logout).toHaveBeenCalledTimes(1);
     expect(location()).toBe("/");
@@ -945,14 +948,17 @@ describe("Settings: the unsaved-changes guard", () => {
     expect(location()).toBe("/settings");
   });
 
-  it("the page's own Log out asks first too, then asks 'Log out?' in its own dialog", () => {
+  it("the page's own Log out asks 'Log out?' only, says the changes will be lost, and keeps them on Stay logged in (#260)", () => {
     const { playerCtx } = open();
     dirty();
     show("Account");
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
-    expect(screen.getByRole("dialog", { name: "Discard your changes?" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Discard and leave" }));
+    expect(screen.queryByRole("dialog", { name: "Discard your changes?" })).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Log out?" }).textContent).toContain("Unsaved changes will be lost.");
     expect(playerCtx.logout).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Stay logged in" }));
+    expect(screen.getByText("1 unsaved change")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     fireEvent.click(within(screen.getByRole("dialog", { name: "Log out?" })).getByRole("button", { name: "Log out" }));
     expect(playerCtx.logout).toHaveBeenCalled();
   });

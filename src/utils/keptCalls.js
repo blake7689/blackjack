@@ -31,7 +31,17 @@ export function loadKept() {
   return kept;
 }
 
+// The stored text as it is, null when there is none or storage is blocked: to see whether another page of this tab has written since.
+export function keptText() {
+  try { return sessionStorage.getItem(KEY); } catch { return null; }
+}
+
+let stopped = false;
+// For a page about to be replaced (utils/restoredPage.js): what it holds is old, and must not go over what is stored.
+export function stopSaving() { stopped = true; }
+
 export function saveKept(kept) {
+  if (stopped) return;
   try {
     if (kept.size) sessionStorage.setItem(KEY, JSON.stringify(Object.fromEntries(kept)));
     else sessionStorage.removeItem(KEY);

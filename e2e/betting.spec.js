@@ -84,7 +84,7 @@ test('a saved betting strategy is loaded with the account, and a 21st is refused
   await save(page);
   await expect(editor(page).getByRole('alert')).toHaveText('You can save at most 20 betting strategies.');
   await expect(note(page)).toHaveText("Your betting strategy isn't saved yet.");
-  await expect(page.getByRole('region', { name: 'Unsaved changes', exact: true })).toContainText('1 unsaved change');
+  await expect(page.getByRole('region', { name: 'Unsaved changes', exact: true })).toContainText('New betting strategy not saved'); // untouched: not counted (#260)
   expect(api.bettingPuts).toHaveLength(1);
 });
 
@@ -238,4 +238,48 @@ test('the betting choice says whose own bets it is; a 40-character name fits at 
   await expect(select.locator('option', { hasText: 'own bets' })).toHaveCount(0);
   await page.getByLabel('Strategy', { exact: true }).and(page.locator('select')).selectOption('basic');
   await expect(select.locator('option').first()).toHaveText('None');
+});
+
+// #260: the save bar's words for untouched new drafts, and the dialog for a save that failed after /stats was left, on a phone.
+test('the new-draft save bar and the failed-save dialog fit a narrow phone, with 44 px buttons (#260)', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 });
+  await sit(page);
+  let refuse;
+  const refused = new Promise((resolve) => { refuse = resolve; });
+  await page.route('**/player/me/settings', async (route) => {
+    if (route.request().method() !== 'PATCH') return route.fallback();
+    await refused;
+    return route.fulfill({ status: 500, headers: { 'Access-Control-Allow-Origin': '*' }, contentType: 'application/json', body: '{"message":"Boom"}' });
+  });
+  const sideways = () => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  const bar = page.getByRole('region', { name: 'Unsaved changes', exact: true });
+  const tall = async (locator) => expect((await locator.boundingBox()).height).toBeGreaterThanOrEqual(44);
+
+  await analytics(page, 'Strategy');
+  await btn(page, 'New betting strategy').click();
+  for (const width of [375, 320]) {
+    await page.setViewportSize({ width, height: 667 });
+    await expect(bar).toContainText('New betting strategy not saved');
+    expect(await sideways()).toBeLessThanOrEqual(0);
+    for (const name of ['Discard', 'Save changes']) await tall(bar.getByRole('button', { name }));
+  }
+  await btn(page, 'New strategy').click();
+  await expect(bar).toContainText('New strategies not saved');
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await bar.getByRole('button', { name: 'Discard' }).click();
+  await expect(bar).toHaveCount(0);
+
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.locator('label', { has: page.getByRole('switch', { name: /^Show odds/ }) }).click();
+  await save(page);
+  await btn(page, 'Table').click(); // left while the save is out
+  await expect(btn(page, '$10 chip')).toBeVisible();
+  refuse();
+  const dialog = page.getByRole('dialog', { name: "Couldn't save your strategy settings to your account. They apply here until you reload." });
+  await expect(dialog).toBeVisible();
+  expect(await sideways()).toBeLessThanOrEqual(0);
+  await tall(dialog.getByRole('button', { name: 'Close' }));
+  await expectNoSeriousA11y(page, 'the failed-save dialog');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
 });

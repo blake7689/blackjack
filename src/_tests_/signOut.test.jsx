@@ -437,8 +437,7 @@ describe("a late account answer does not act on the next account (#212)", () => 
     await click("Save changes");
     expect(net.sent).toContain("PUT /player/me alice");
     // the page's own way out while the save waits
-    await click("Log out");
-    await click("Discard and leave");
+    await click("Log out"); // one question (#260)
     await act(async () => { fireEvent.click(screen.getAllByRole("button", { name: "Log out" }).at(-1)); });
     await flush();
     expect([ctx.player.player, ctx.path]).toEqual([null, "/"]);

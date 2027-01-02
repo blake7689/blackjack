@@ -98,7 +98,7 @@ function Analytics() {
         })}
       </div>
 
-      <SaveBar count={form.count} canSave={form.canSave} saving={form.saving} onSave={form.save} onDiscard={form.discard} section={open ?? "strategy"} />
+      <SaveBar count={form.count} note={form.note} canSave={form.canSave} saving={form.saving} onSave={form.save} onDiscard={form.discard} section={open ?? "strategy"} />
       {/* here, not in an editor: one at a time, and the section may be closed. Neither button is safe to press blind: the heading takes the focus */}
       {form.conflict && !form.leaving && (
         <ConfirmDialog key={`${form.conflict.noun} ${form.conflict.deleted}`} title={form.conflict.title} body={form.conflict.message}

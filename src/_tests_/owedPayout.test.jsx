@@ -192,12 +192,13 @@ describe("a payout owed at a sign-out goes out after the same player signs in ag
     else await ctx.logOut();
     if (fault === "hold") await release(); // the server applies it, and nobody is waiting
     await tick();
-    expect(guarded()).toBe(true);
+    const paid = fault === "hold"; // that late yes forgets the kept call (#260)
+    expect(guarded()).toBe(!paid);
 
     await ctx.login();
     await tick();
     expect(new Set(settles().map((r) => r.raw)).size).toBe(1);
-    expect(settles()).toHaveLength(3);
+    expect(settles()).toHaveLength(paid ? 2 : 3);
     expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
   });
 
@@ -370,6 +371,88 @@ describe("account deletion drops it (#256)", () => {
     expect(settles()).toHaveLength(1);
   });
 
+  const NEW = { userName: "alice2", email: "alice2@t.test" };
+  // A payout owed, then a delete and a rename both out; the rename is answered first.
+  async function deleteWithRename({ revoked }) {
+    const ctx = await setup();
+    await ctx.owe();
+    server.faults.profile.push("hold");
+    act(() => { ctx.player.updatePlayer({ userName: "alice", email: "alice@t.test", ...NEW }); });
+    await flush();
+    server.faults.delete.push("hold");
+    let result;
+    act(() => { result = ctx.player.deletePlayer("dummy"); });
+    await flush();
+    if (revoked) await ctx.revoke();
+    await release(); // the rename's answer
+    await release(); // the delete's
+    return { ctx, result };
+  }
+
+  it.each([["still signed in", false], ["a 401 in between", true]])("nothing is left when a rename is answered while the delete is out, %s (#260)", async (_, revoked) => {
+    const { ctx, result } = await deleteWithRename({ revoked });
+    await expect(result).resolves.toBe(revoked ? false : undefined);
+    expect([ctx.player.player, guarded(), sessionStorage.getItem("bj.owed")]).toEqual([null, false, null]);
+    await tick();
+    const sent = settles().length;
+    await ctx.login("alice2"); // the new name, taken again
+    await tick();
+    expect(settles()).toHaveLength(sent);
+  });
+
+  it.each(["alice", "alice2"])("the same account signing back in (as %s) while the delete is out is signed out with it, and nothing is left (#260)", async (name) => {
+    const ctx = await setup();
+    await ctx.owe();
+    server.faults.delete.push("hold");
+    let result;
+    act(() => { result = ctx.player.deletePlayer("dummy"); });
+    await flush();
+    if (name === "alice2") {
+      server.faults.profile.push("hold");
+      act(() => { ctx.player.updatePlayer({ userName: "alice", email: "alice@t.test", ...NEW }); });
+      await flush();
+    }
+    await ctx.revoke();
+    if (name === "alice2") {
+      const answerDelete = server.waiting.shift(); // the rename is answered first
+      await release();
+      server.waiting.push(answerDelete);
+    }
+    server.faults.settle.push("down"); // the re-send after the sign-in is still unanswered
+    await ctx.login(name);
+    expect(ctx.player.player.userName).toBe(name);
+    await release();
+    await expect(result).resolves.toBe(false);
+    expect([ctx.player.player, sessionStorage.getItem("bj.token"), guarded(), sessionStorage.getItem("bj.owed")]).toEqual([null, null, false, null]);
+    const sent = settles().length;
+    await tick();
+    await ctx.login(name);
+    await tick();
+    expect(settles()).toHaveLength(sent);
+  });
+
+  it("a rename of another account, answered while the delete is out, does not sign that account out", async () => {
+    const ctx = await setup();
+    server.faults.delete.push("hold");
+    act(() => { ctx.player.deletePlayer("dummy"); });
+    await flush();
+    await ctx.revoke();
+    await ctx.login("bob");
+    server.faults.profile.push("apply");
+    await act(async () => { await ctx.player.updatePlayer({ userName: "bob2", email: "bob2@t.test" }); });
+    await release(); // alice's delete
+    expect([ctx.player.player?.userName, sessionStorage.getItem("bj.token")]).toEqual(["bob2", "bob"]);
+  });
+
+  it("a refused delete drops nothing", async () => {
+    const ctx = await setup();
+    await ctx.owe();
+    server.faults.delete.push(400);
+    await act(async () => { await expect(ctx.player.deletePlayer("wrong")).rejects.toThrow("refused"); });
+    await tick();
+    expect([ctx.player.player.credits, alice().balance]).toEqual([1010, 1010]); // the retry went on and paid
+  });
+
   it("another player's deletion does not drop it", async () => {
     const ctx = await setup();
     await ctx.owe();
@@ -380,6 +463,110 @@ describe("account deletion drops it (#256)", () => {
     await ctx.login();
     await tick();
     expect(alice().balance).toBe(1010);
+  });
+});
+
+describe("a queued call on the wire at a sign-out, answered later (#260)", () => {
+  // The settle of a $10 round is out, unanswered, when the player signs out.
+  async function onWire(signOut) {
+    const ctx = await setup();
+    await ctx.bet();
+    server.faults.settle.push("hold");
+    await ctx.settle(20);
+    await SIGN_OUTS[signOut](ctx);
+    expect([ctx.player.player, guarded()]).toEqual([null, true]);
+    return ctx;
+  }
+  const forgotten = async (ctx) => {
+    expect([guarded(), sessionStorage.getItem("bj.owed")]).toEqual([false, null]);
+    await ctx.login();
+    await tick();
+    expect([settles().length, alice().balance, ctx.player.player.credits]).toEqual([1, 1010, 1010]);
+  };
+
+  it.each(Object.keys(SIGN_OUTS))("%s, then a yes with nobody signed in: forgotten", async (signOut) => {
+    const ctx = await onWire(signOut);
+    await release();
+    await forgotten(ctx);
+  });
+
+  it("a yes with another player signed in: forgotten, and nothing reaches them", async () => {
+    const ctx = await onWire("Log out");
+    await ctx.login("bob");
+    await release();
+    expect([ctx.player.player.userName, ctx.player.player.credits]).toEqual(["bob", 500]);
+    await ctx.logOut();
+    await forgotten(ctx);
+  });
+
+  it("a yes during a sign-in that then fails: forgotten", async () => {
+    const ctx = await onWire("Log out");
+    server.faults.me.push("hold");
+    act(() => { ctx.player.login({ usernameOrEmail: "alice", password: "dummy" }).catch(() => {}); });
+    await flush();
+    await release(); // the yes
+    await release("down"); // the sign-in gets no answer
+    expect(ctx.player.player).toBeNull();
+    await forgotten(ctx);
+  });
+
+  it.each([["while the same player signs in", "hold"], ["after the same player signed in, their re-send still out", undefined]])("a yes %s: sent again, and the balance read after it", async (_, meFault) => {
+    const ctx = await onWire("Log out");
+    if (meFault) {
+      server.faults.me.push(meFault);
+      act(() => { ctx.player.login({ usernameOrEmail: "alice", password: "dummy" }); });
+      await flush();
+      await release(); // the first send's yes
+      server.faults.settle.push("down");
+      await release(); // the sign-in's /me
+    } else {
+      server.faults.settle.push("down");
+      await ctx.login();
+      await release();
+    }
+    expect(guarded()).toBe(true); // still owed to them until the re-send and its read are through
+    await tick();
+    expect(new Set(settles().map((r) => r.raw)).size).toBe(1);
+    expect(settles().length).toBeGreaterThan(1);
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+  });
+
+  it("a yes after the same player's re-send was given up: still kept for them, and sent again at their next sign-in", async () => {
+    const ctx = await onWire("Log out");
+    server.faults.settle.push(503, 503, 503, 503, 503, 503, 503);
+    await ctx.login();
+    await tick(23_000);
+    await tick(8000); // the re-send is kept again
+    expect([ctx.player.reconnecting, ctx.player.hasUnpaidPayout()]).toEqual([false, true]);
+    await release(); // the first send's yes
+    expect([ctx.player.hasUnpaidPayout(), guarded()]).toEqual([true, true]);
+    await ctx.logOut();
+    await ctx.login();
+    await tick();
+    expect(new Set(settles().map((r) => r.raw)).size).toBe(1);
+    expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
+  });
+
+  it("a refusal with nobody signed in stays kept", async () => {
+    const ctx = await onWire("Log out");
+    await release(400);
+    expect(guarded()).toBe(true);
+    await ctx.login();
+    await tick();
+    expect([settles().length, alice().balance, ctx.player.player.credits]).toEqual([2, 1010, 1010]);
+  });
+
+  it("the bet's yes forgets the bet alone: the settle queued behind it stays kept and owed", async () => {
+    const ctx = await setup();
+    server.faults.bet.push("hold");
+    await ctx.bet();
+    await ctx.settle(20);
+    await ctx.logOut();
+    await release();
+    expect([JSON.parse(sessionStorage.getItem("bj.owed"))[JSON.stringify(["alice", "alice@t.test"])].map((j) => j.kind), guarded()]).toEqual([["settle"], true]);
+    await ctx.login();
+    await tick();
+    expect([server.sent.map((r) => r.kind), ctx.player.player.credits, guarded()]).toEqual([["bet", "settle"], 1010, false]);
   });
 });
 
@@ -492,9 +679,9 @@ describe("a re-send and the balance read after it are one retried pair (#256)", 
     ctx.shown.length = 0;
 
     await ctx.login();
-    expect([settles().length, ctx.player.reconnecting, guarded()]).toEqual([2, true, true]);
+    expect([settles().length, ctx.player.reconnecting, guarded()]).toEqual([2, true, false]); // the yes is in: no warning (#260)
     await tick(1000);
-    expect([settles().length, ctx.player.reconnecting, guarded()]).toEqual([3, true, true]);
+    expect([settles().length, ctx.player.reconnecting, guarded()]).toEqual([3, true, false]);
     await tick();
 
     expect(settles()).toHaveLength(4);
@@ -513,22 +700,22 @@ describe("a re-send and the balance read after it are one retried pair (#256)", 
     await noMore(ctx);
   });
 
-  it("a 401 from /player/me signs out, keeps the job, and it goes once on the next sign-in", async () => {
+  it("a 401 from /player/me signs out; the settle had its yes, so nothing is kept, named or sent again (#260)", async () => {
     const ctx = await owedOut();
     server.faults.me.push(undefined, 401);
     await ctx.login();
     await tick();
-    expect([ctx.player.player, ctx.player.notice, settles().length, guarded()]).toEqual([null, OUT + OWED, 2, true]);
+    expect([ctx.player.player, ctx.player.notice, settles().length, guarded()]).toEqual([null, OUT, 2, false]);
 
     await ctx.login();
     await tick();
-    expect(settles()).toHaveLength(3);
+    expect(settles()).toHaveLength(2);
     expect(new Set(settles().map((r) => r.raw)).size).toBe(1);
     expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
     await noMore(ctx);
   });
 
-  it.each([["between two tries", "down"], ["with the balance read on the wire", "hold"]])("a second sign-out %s keeps it, and it is paid once", async (_, fault) => {
+  it.each([["between two tries", "down"], ["with the balance read on the wire", "hold"]])("a second sign-out %s keeps nothing, the settle having had its yes, and it is paid once (#260)", async (_, fault) => {
     const ctx = await owedOut();
     server.faults.me.push(undefined, fault);
     await ctx.login();
@@ -536,12 +723,12 @@ describe("a re-send and the balance read after it are one retried pair (#256)", 
     await ctx.logOut();
     if (fault === "hold") await release();
     await tick();
-    expect(guarded()).toBe(true);
+    expect(guarded()).toBe(false);
     expect(settles()).toHaveLength(2);
 
     await ctx.login();
     await tick();
-    expect(settles()).toHaveLength(3);
+    expect(settles()).toHaveLength(2);
     expect([alice().balance, ctx.player.player.credits, guarded()]).toEqual([1010, 1010, false]);
     await noMore(ctx);
   });
@@ -1131,17 +1318,35 @@ describe("a sign-out between the results and their payment (#256 D2)", () => {
     await paidOnce(ctx);
   });
 
-  it("the yes lands during another player's sign-in: nothing reaches them, and the first player's return re-sends it once, harmlessly", async () => {
+  it("the yes lands during another player's sign-in: nothing reaches them, and the payout is forgotten (#260)", async () => {
     const ctx = await yesDuringSignIn("bob");
     expect([[...new Set(ctx.shown)], ctx.player.notice, ctx.state.payoutNotice, ctx.player.hasUnpaidPayout()]).toEqual([[500], null, null, false]);
     expect(server.sent.filter((r) => r.who === "bob")).toEqual([]);
-    expect(guarded()).toBe(true); // still kept: nothing read the balance after the yes
+    expect([guarded(), sessionStorage.getItem("bj.owed")]).toEqual([false, null]); // bob is signed in: the yes forgets it
     await ctx.logOut();
 
     await ctx.login();
     await tick();
 
-    expect(settles()).toHaveLength(2);
+    expect(settles()).toHaveLength(1);
+    await paidOnce(ctx);
+  });
+
+  it("the yes lands during a sign-in that then fails: forgotten, no warning, nothing sent again (#260)", async () => {
+    const ctx = await until(GamePhases.RESULTS);
+    server.faults.settle.push("hold");
+    await confirmLogOut(ctx);
+    server.faults.me.push("hold");
+    let refused;
+    act(() => { ctx.player.login({ usernameOrEmail: "alice", password: "dummy" }).catch((err) => { refused = err; }); });
+    await flush();
+    await release(); // the payout's yes
+    await release("down"); // then the sign-in gets no answer
+    expect([!!refused, ctx.player.player, guarded(), sessionStorage.getItem("bj.owed")]).toEqual([true, null, false, null]);
+
+    await ctx.login();
+    await tick();
+    expect(settles()).toHaveLength(1);
     await paidOnce(ctx);
   });
 

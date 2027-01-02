@@ -345,7 +345,7 @@ describe("the betting strategy editor", () => {
     await save();
     expect(inEditor().getByRole("alert").textContent).toBe(words);
     expect(note()).toBe("Your betting strategy isn't saved yet."); // never "Saved"
-    expect(bar().textContent).toContain("1 unsaved change");
+    expect(bar().querySelector(".dirty-txt").textContent).toBe("New betting strategy not saved"); // untouched: not counted, still savable (#260)
     expect(field("Name").value).toBe("Custom");
     expect(names()).toEqual([]);
     expect(of("PUT")).toHaveLength(times);
@@ -465,8 +465,10 @@ describe("the betting strategy editor", () => {
     await press("New betting strategy");
     type("Name", "Typed");
     await press("Nav Log out");
-    expect(dialog("Discard your changes?")).toBeTruthy(); // on /stats that question comes first (#256)
-    await inDialog("Keep editing");
+    expect(dialog("Discard your changes?")).toBeNull(); // one question, also on /stats (#260)
+    expect(dialog("Log out?").textContent).toContain("Unsaved changes will be lost."); // /stats holds them (#260)
+    await press("Stay logged in");
+    expect(field("Name").value).toBe("Typed");
     await ctx.go("/settings");
     await press("Nav Log out");
     expect(dialog("Log out?").textContent).toContain("Unsaved betting changes will be lost.");

@@ -75,6 +75,29 @@ describe("a page or sheet that cannot be loaded (#256)", () => {
     await answered();
     expect(screen.getByRole("alert").textContent).toBe("Couldn't load this page.");
     expect(screen.getByRole("link", { name: "Back to the table" }).getAttribute("href")).toBe("/game");
+    expect(screen.queryByRole("button", { name: "Reload" })).toBeNull(); // offline: a reload would land on the browser's offline page (#260)
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the one reload is used up", () => sessionStorage.setItem("bj.chunkReload", "1")],
+    ["no flag can be kept", () => vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("blocked"); })],
+  ])("online with %s, the page and the sheet say they couldn't load instead of crashing (#260)", async (_, prepare) => {
+    online.mockReturnValue(true);
+    prepare();
+    const page = renderUI(<App />, { path: "/settings" });
+    await answered();
+    expect(screen.getByRole("alert").textContent).toBe("Couldn't load this page.");
+    expect(reload).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Reload" })); // the page's own way out (#260)
+    expect(reload).toHaveBeenCalledOnce();
+    reload.mockClear();
+    page.unmount();
+    renderUI(<TableMenu />);
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+    fireEvent.click(screen.getByRole("button", { name: "Table rules" }));
+    await answered();
+    expect(screen.getByRole("dialog", { name: "Couldn't load the table rules." })).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
   });
 
