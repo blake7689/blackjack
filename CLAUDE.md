@@ -56,7 +56,7 @@ Blackjack front end (React + Vite) for desktop and mobile; talks to the blackJac
   effect that applies each balance change once. Two contexts: `useGameState()` and `useGameActions()`
   (stable; components that only act, like TopBar, use just this).
 - Sign-in (ADR-0002): `api.js` sends the bearer token from `sessionStorage` (`bj.token`), or from memory, until the page goes, only when the
-  storage refuses to hold it (#238). A 401 clears it and signs out, also when the request had no token (it was removed from the storage); a refused log-in or sign-up does not. A page restored from the back/forward cache with another token than it left with sends nothing more and reloads (`utils/restoredPage.js`, #260). `PlayerProvider` restores the session on load via
+  storage refuses to hold it (#238). A 401 clears it and signs out, also when the request had no token (it was removed from the storage); a refused log-in or sign-up does not. A page restored from the back/forward cache with another token or other stored kept payouts (`bj.owed`, written by a later page of this tab) than it left with sends nothing more, stops writing `bj.owed` and reloads (`utils/restoredPage.js`, #260). `PlayerProvider` restores the session on load via
   `GET /api/player/me`.
 - Credits (ADR-0003): the reducer emits `local` / `bet` / `settle` credit events; `PlayerProvider.applyCreditEvent`
   sends ledger calls one at a time and shows server balance + chips still on the table + optimistic

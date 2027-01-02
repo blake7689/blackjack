@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { chromium } from '@playwright/test';
 import { test, expect, stubApi, seedRandom, login, placeBet } from './fixtures';
 
-// #260: a page the browser brings back from its back/forward cache still holds the player it had. If the tab has signed in again since, it reloads
-// (utils/restoredPage.js). Chromium only, with the cache turned back on: Playwright starts the browser with it off.
+// #260: a page the browser brings back from its back/forward cache still holds the player it had. If the tab has signed in again since, or a later
+// page of it has changed the kept payouts, it reloads (utils/restoredPage.js). Chromium only, with the cache turned back on: Playwright starts the browser with it off.
 // CI installs only the headless shell, which never restores (BackForwardCacheDisabledForDelegate): restoredPage.test.js covers the logic there.
 test.skip(!existsSync(chromium.executablePath()), 'needs the full Chromium build (npx playwright install chromium); the headless shell has no back/forward cache');
 test.use({ channel: 'chromium', launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] } });
@@ -52,6 +52,30 @@ test('Back to a page left with another sign-in since reloads it, past its own "L
   await expect(btn(page, 'Hit')).toHaveCount(0);
   expect(dialogs).toEqual(['beforeunload']); // the reload asked nothing
   expect(api.requests.slice(before).filter((r) => !r.endpoint.startsWith('GET '))).toEqual([]);
+});
+
+test('Back to a page older than a payout a later page of the tab kept reloads it, and the payout is sent (#260)', async ({ page }) => {
+  const { api, dialogs, depth } = await sitAtTable(page);
+  const owed = () => page.evaluate(() => sessionStorage.getItem('bj.owed')).catch(() => '');
+
+  // a later page of the tab, same sign-in, plays a hand whose settle gets no answer: the round is kept in the tab's storage
+  await page.goto('/settings');
+  let lost = true;
+  await page.route('**/ledger/settle', (route) => (lost ? undefined : route.fallback()));
+  await btn(page, 'Table').click();
+  await placeBet(page);
+  await btn(page, 'Deal').click();
+  await page.getByRole('button', { name: /^Surrender/ }).click(); // pays half back whatever the cards
+  await expect.poll(owed).toContain('"settle"');
+  const kept = Object.values(JSON.parse(await owed()))[0].find((job) => job.kind === 'settle');
+  expect(kept.amount).toBe(5);
+
+  lost = false;
+  await page.evaluate((d) => history.go(d - history.length), depth); // back to the first document, which knows nothing of that round
+  await expect.poll(() => read(page)).toEqual({ restores: 1, first: false }); // restored from the cache, then loaded anew
+  await expect.poll(() => api.settles.map((s) => [s.requestId, s.payout])).toEqual([[kept.requestId, kept.amount]]);
+  await expect.poll(owed).toBeNull();
+  expect(dialogs).toEqual(['beforeunload']); // leaving the later page asked once; the reload asked nothing
 });
 
 test('Back to a page left with the same sign-in keeps it as it was (#260)', async ({ page }) => {
